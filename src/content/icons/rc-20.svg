@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- 读论文提问卡 · 三遍见核 · 20 px 单色：颜色由 Zotero 给（context-fill），内弧淡一些 -->
+  <path d="M10 1 A9 9 0 1 1 1 10 A0.875 0.875 0 0 1 2.75 10 A7.25 7.25 0 1 0 10 2.75 A0.875 0.875 0 0 1 10 1 Z" fill="context-fill"/>
+  <path d="M15.75 10 A5.75 5.75 0 1 1 10 4.25 A0.875 0.875 0 0 1 10 6 A4 4 0 1 0 14 10 A0.875 0.875 0 0 1 15.75 10 Z" fill="context-fill" opacity="0.7"/>
+  <circle cx="10" cy="10" r="2" fill="context-fill"/>
+</svg>

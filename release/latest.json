@@ -1,0 +1,11 @@
+{
+ "id": "reading-card@local.zotero",
+ "version": "1.4.1",
+ "file": "reading-card-1.4.1.xpi",
+ "sha256": "238eb95e01afaeead460f968abb111f5eca702b274f1081ff588afe83a26192c",
+ "size": 168612,
+ "minZotero": "7.0",
+ "date": "2026-12-17T18:23:13+0900",
+ "notes": "更新改走 GitHub；专注时右侧图标都在；吸顶头重排；EPUB 和网页快照的提示按实际文件写",
+ "history": []
+}

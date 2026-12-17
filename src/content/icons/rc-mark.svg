@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="12 12 72 72">
+  <!-- 读论文提问卡 · 三遍见核 · 彩色标记（卡里的新手引导、收获卡用）。深色界面：弧换成浅色，核换成 #FF7A42 -->
+  <style>@media (prefers-color-scheme: dark) { .ink { fill: #EDEDEF; } .core { fill: #FF7A42; } }</style>
+  <path class="ink" d="M48 16 A32 32 0 1 1 16 48 A3 3 0 0 1 22 48 A26 26 0 1 0 48 22 A3 3 0 0 1 48 16 Z" fill="#18181B"/>
+  <path class="ink" d="M68 48 A20 20 0 1 1 48 28 A3 3 0 0 1 48 34 A14 14 0 1 0 62 48 A3 3 0 0 1 68 48 Z" fill="#18181B" opacity="0.5"/>
+  <circle class="core" cx="48" cy="48" r="8" fill="#FF5A1C"/>
+</svg>

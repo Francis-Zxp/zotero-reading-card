@@ -1,0 +1,995 @@
+/* 读论文提问卡 1.4
+   底色跟着 Zotero 的侧栏走（--material-sidepane），深浅色也跟着 Zotero 走。不做主题、不做彩色背景。
+   只有一个强调色：太阳橙，只给“正在进行”的东西——在走的表、正在写的那一问、进度条。
+   AI 写的字用墨水蓝。其余一律中性色。完成用中性色的实心勾，不用绿色。
+   字号以 Zotero 的字号为 1em，全部写成 em；间距是 4 的倍数；圆角 6 / 8 / 12 / 胶囊（1.4.1：吸顶头 14，它里面 tab 的轨道 10）。
+   兼容 Zotero 7（Gecko 115）：新写的规则不用 :has()，要按条件生效的，由 readingcard.js 在宿主元素上记属性（rc-focus-host 等）。 */
+.rc, .rc-menu {
+  --rc-surface: #ffffff;
+  --rc-field: #ffffff;
+  --rc-subtle: #f1f1f3;
+  --rc-line: #e4e4e8;
+  --rc-line-strong: #cdcdd4;
+  --rc-ink: #18181b;
+  --rc-ink-2: #5b5b64;
+  --rc-ink-3: #8a8a94;
+  --rc-sun: #ff5a1c;
+  --rc-sun-deep: #e0490f;
+  --rc-sun-ink: #c2410c;
+  --rc-on-sun: #18181b;
+  --rc-ai: #1d5fa9;
+  --rc-ai-bg: #f1f5fb;
+  --rc-ai-line: #96b8e2;
+  --rc-sel: rgba(24, 24, 27, 0.07);
+  /* 直接放在 Zotero 侧栏底色上的浅底（原文、题号、次要按钮）：侧栏本身就是浅灰，subtle 放上去看不出来，用一层很淡的墨色 */
+  --rc-well: rgba(24, 24, 27, 0.055);
+  --rc-well-2: rgba(24, 24, 27, 0.09);
+  --rc-tab-on: #ffffff;
+  /* 1.4.1：吸顶头里三遍 tab 的轨道，比 subtle 再浅一档 */
+  --rc-seg-track: #f5f5f7;
+  /* 次要小字（例句、tab 第二行、菜单里的说明行、“建议 15 分钟”）：浅色就是 ink-3；深色单独调亮，对比度不低于 4.5:1 */
+  --rc-ink-sub: #8a8a94;
+  /* 进度条单独一组，不借文字的颜色。超出建议时间的那段一律比正常那段深一档（浅色深色都是） */
+  --rc-meter-track: #ebebef;
+  /* 1.4.1：这一遍还没有用时、表也没走时的轨道，比 meter-track 再淡一档（和卡片底色的对比度大约只有它的一半） */
+  --rc-meter-idle: #f4f4f7;
+  --rc-meter: #8a8a94;
+  --rc-meter-over: #5b5b64;
+  --rc-meter-run: #ff5a1c;
+  --rc-meter-run-over: #e0490f;
+  --rc-warn: #b45309;
+  --rc-warn-bg: #fef7ec;
+  --rc-err: #c8372d;
+  --rc-err-bg: #fdf1f0;
+  --rc-ground: var(--material-sidepane, #f5f5f7);
+  --rc-ring: var(--color-accent, var(--accent-blue, #4072e5));
+  --rc-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --rc-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-color-scheme: dark) {
+  .rc, .rc-menu {
+    --rc-surface: #2e2e32;
+    --rc-field: #1e1e21;
+    --rc-subtle: #2a2a2e;
+    --rc-line: #3a3a40;
+    --rc-line-strong: #4e4e56;
+    --rc-ink: #ededef;
+    --rc-ink-2: #a1a1aa;
+    --rc-ink-3: #71717a;
+    --rc-sun: #ff7a42;
+    --rc-sun-deep: #cc5220;
+    --rc-sun-ink: #ff8a57;
+    --rc-on-sun: #18181b;
+    --rc-ai: #8dbcf0;
+    --rc-ai-bg: #232c39;
+    --rc-ai-line: #43648b;
+    --rc-sel: rgba(255, 255, 255, 0.1);
+    --rc-well: rgba(255, 255, 255, 0.06);
+    --rc-well-2: rgba(255, 255, 255, 0.1);
+    --rc-tab-on: #3a3a3f;
+    --rc-seg-track: #2b2b2f;
+    --rc-ink-sub: #9a9aa3;
+    --rc-meter-track: #36363b;
+    --rc-meter-idle: #333338;
+    --rc-meter: #8a8a94;
+    --rc-meter-over: #5d5d66;
+    --rc-meter-run: #ff7a42;
+    --rc-meter-run-over: #cc5220;
+    --rc-warn: #eab354;
+    --rc-warn-bg: #332b1e;
+    --rc-err: #e56a61;
+    --rc-err-bg: #362222;
+    --rc-ground: var(--material-sidepane, #242426);
+  }
+}
+.rc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0 12px;
+  color: var(--rc-ink);
+  line-height: 1.5;
+}
+.rc *, .rc *::before, .rc *::after, .rc-menu * { box-sizing: border-box; min-width: 0; }
+.rc [hidden] { display: none !important; }
+.rc-loading { color: var(--rc-ink-2, var(--fill-secondary)); padding: 6px 0; }
+.rc button { cursor: default; }
+.rc :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 1px; }
+.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 只给读屏软件看的字（图标按钮的名字、核对圆圈的状态） */
+.rc-sr, .rc-iconbtn .rc-btn-t {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+}
+
+/* ---------- 按钮：主按钮（深色底，一屏最多一个）、次要（浅底）、文字 ---------- */
+.rc-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  font: inherit;
+  font-size: 0.923em;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color var(--rc-fast), border-color var(--rc-fast), color var(--rc-fast), transform var(--rc-fast);
+}
+.rc-btn .rc-ico { width: 16px; height: 16px; flex: none; }
+/* 1.3.2：按钮再长也不超出卡片；真放不下时字收成省略号，不把侧栏撑宽 */
+.rc-btn-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rc-btn:hover:not(:disabled) { background: var(--rc-well-2); }
+.rc-btn:active:not(:disabled) { transform: scale(0.98); }
+.rc-btn:disabled { opacity: 0.45; }
+.rc-btn.rc-primary {
+  min-height: 36px;
+  padding: 0 16px;
+  background: var(--rc-ink);
+  color: var(--rc-field);
+  font-weight: 600;
+}
+.rc-btn.rc-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-ink) 86%, var(--rc-field)); }
+.rc-btn.rc-ghost { padding: 0 8px; background: transparent; color: var(--rc-ink-2); }
+.rc-btn.rc-ghost:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
+.rc-btn.ask, .rc-btn.ask:hover { color: var(--rc-err); }
+.rc-btn.rc-danger { background: var(--rc-err-bg); color: var(--rc-err); }
+.rc-btn.rc-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-err) 14%, var(--rc-err-bg)); }
+.rc-iconbtn.rc-btn { width: 32px; padding: 0; }
+
+/* ---------- 吸顶头：专注时的标题行、计时一行、紧贴其下的进度条、三遍的 tab ----------
+   1.4.1（用户：太挤，和下面松散的内容不协调）：一张卡片，四周 10–12 px 的内边距，圆角 14；
+   里面不再套框：标题行没有线、没有底色，靠字号和间距分开；进度条缩进在内边距里，是上面那块表的进度 */
+.rc-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--rc-surface);
+  box-shadow: 0 0 0 1px var(--rc-line);
+  overflow: clip;
+  transition: box-shadow 200ms var(--rc-ease), border-radius 200ms var(--rc-ease);
+}
+/* 吸住没有，由 readingcard.js 比吸顶头和它本来的位置（卡片顶上 1 px 的哨兵 .rc-stick）算，不靠 IntersectionObserver 的比例。
+   吸住以后：四角都成直角（像一条工具栏），底下一道发丝线加一层很淡的影；上面再用侧栏的底色盖一截，滚过去的字从哪儿都露不出来 */
+.rc-stick { position: absolute; top: 2px; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; } /* top 和 .rc 的上内边距一样：吸顶头本来的位置 */
+.rc-bar.stuck {
+  border-radius: 0;
+  box-shadow: 0 1px 0 var(--rc-line), 0 8px 16px -12px rgba(0, 0, 0, 0.35), 0 -12px 0 0 var(--rc-ground);
+}
+/* 专注时的论文标题：“作者 年份 · 题目”，一行放不下就省略；点一下展开成两行。
+   1.4.1：没有线、没有底色（它就是吸顶头这张卡片的第一行），小一号、淡一档，下面空 6 px 接计时一行 */
+.rc-ptitle {
+  display: block;
+  width: 100%;
+  min-height: 16px;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rc-ink-2);
+  font: inherit;
+  font-size: 0.923em;
+  line-height: 16px;
+  text-align: start;
+  transition: color var(--rc-fast);
+}
+.rc-ptitle:hover { color: var(--rc-ink); }
+.rc-ptitle-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ptitle[aria-expanded="true"] .rc-ptitle-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.4; }
+.rc-bar-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 32px; }
+.rc-bar-btns { display: flex; align-items: center; gap: 2px; }
+/* 开始 / 暂停 / 继续：胶囊，在走时是橙色实心 */
+.rc-btn.rc-play { min-height: 32px; padding: 0 12px 0 10px; border-radius: 999px; font-weight: 600; }
+.rc-bar.run .rc-btn.rc-play { background: var(--rc-sun); color: var(--rc-on-sun); }
+.rc-bar.run .rc-btn.rc-play:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-sun) 88%, #fff); }
+.rc-clock { font-size: 1.54em; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 过了一小时（1:14:05 比 42:11 多两位）字小一档，状态一行不被挤到放不下“建议 60 分钟”（复查） */
+.rc-bar.hr .rc-clock { font-size: 1.3em; }
+.rc-bar:not(.run):not(.paused) .rc-clock { color: var(--rc-ink-sub); }
+/* 状态一行：“已读 16 分”“建议 15 分钟”各自不折行，两段之间只靠间距、不放分隔符；放不下时整段换到第二行，最多两行 */
+.rc-bar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  max-height: 32px;
+  overflow: hidden;
+  container-type: inline-size; /* 下面按这一格的宽决定放不放“第一遍”前缀 */
+  color: var(--rc-ink-2);
+  font-size: 0.923em;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.rc-goalt { display: contents; }
+.rc-pass, .rc-g { white-space: nowrap; }
+/* 第一段太长时自己折成两行，不被裁掉。过了一小时只写分钟（“已读 74 分”），两段在 357、420 宽都排得进两行（复查） */
+.rc-g.rc-g1 { white-space: normal; word-break: keep-all; text-wrap: balance; }
+/* 表在别的遍走时的“第一遍”前缀：过了建议时间、这一格又排不下“第一遍 已读 74 分”一行时不显示，免得把第二段挤出去。
+   在走的那一遍 tab 上是橙字，悬停这一格有全文（复查） */
+@container (max-width: 9.5em) {
+  .rc-bar.over .rc-pass { display: none; }
+}
+.rc-g:empty { display: none; }
+.rc-g.rc-g2 { color: var(--rc-ink-sub); font-weight: 400; }
+/* 1.4.1：Zotero 字号调大、侧栏又窄时，第二段在自己那一行也可能放不下：收成省略号，不裁掉半个字（悬停这一格有全文） */
+.rc-g.rc-g2 { overflow: hidden; text-overflow: ellipsis; }
+.rc-pass-n:not(:empty) { color: var(--rc-sun-ink); }
+/* 读完一遍的那一刻（发布前修正 V2-5）：这一格临时换成“第一遍完成”“3/3”，用正文的颜色；淡入 120 ms、淡出 160 ms，吸顶头不变高。
+   复查：两段只靠间距、不放“·”，放不下一行时从两段中间换行 */
+.rc-done-t { display: none; color: var(--rc-ink); }
+.rc-done-t > span { white-space: nowrap; }
+.rc-done-t > span:empty { display: none; }
+.rc-bar-meta.flash > :not(.rc-done-t) { display: none; }
+.rc-bar-meta.flash > .rc-done-t { display: flex; flex-wrap: wrap; column-gap: 8px; animation: rc-fade-in 120ms var(--rc-ease) both; }
+.rc-bar-meta.flash.flash-out > .rc-done-t { animation: rc-fade-out 160ms var(--rc-ease) both; }
+@keyframes rc-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rc-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.rc-live { display: none; }
+.rc-btn.rc-aibtn { min-width: 32px; padding: 0 6px; letter-spacing: 0.02em; }
+/* 开关的“开”态：浅底，不再反白 */
+.rc-btn.rc-focus[aria-pressed="true"], .rc-btn[aria-expanded="true"].rc-ghost { background: var(--rc-sel); color: var(--rc-ink); }
+
+/* 三遍：tab 轨道是很浅的底（1.4.1 比 subtle 再浅一档，少一层框的感觉），选中的那一遍抬起来；第二行小字“39 分 · 3/3”。
+   tab 自己没有颜色：只有在走的那一遍第二行是橙字 */
+.rc-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--rc-seg-track);
+}
+.rc-seg button {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rc-ink-2);
+  font: inherit;
+  font-size: 0.923em;
+  line-height: 14px;
+  transition: background-color var(--rc-fast), color var(--rc-fast);
+}
+.rc-seg button:hover { color: var(--rc-ink); }
+.rc-seg-n { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-weight: 500; white-space: nowrap; }
+.rc-seg-nt { overflow: hidden; text-overflow: ellipsis; }
+.rc-seg-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rc-ink-sub); font-variant-numeric: tabular-nums; }
+.rc-seg button[aria-pressed="true"] { background: var(--rc-tab-on); color: var(--rc-ink); box-shadow: 0 0 0 0.5px var(--rc-line-strong), 0 1px 2px rgba(0, 0, 0, 0.06); }
+.rc-seg button[aria-pressed="true"] .rc-seg-t { color: var(--rc-ink-2); }
+.rc-seg button.run .rc-seg-t { color: var(--rc-sun-ink); }
+/* 读完一遍：名称后面一个勾，刚读完时 240 ms 描出来 */
+.rc-seg-ck { display: none; width: 12px; height: 12px; flex: none; }
+.rc-seg-ck path { stroke-width: 2; stroke-dasharray: 13; stroke-dashoffset: 0; }
+.rc-seg button.done .rc-seg-ck { display: block; }
+.rc-seg-ck.fresh path { animation: rc-draw 240ms var(--rc-ease) both; }
+@keyframes rc-draw {
+  from { stroke-dashoffset: 13; }
+  to { stroke-dashoffset: 0; }
+}
+/* 读前写了猜测：第一遍的 tab 右上角一个小点 */
+.rc-seg-dot { position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--rc-ink-3); }
+
+/* 进度条：1.4.1 起在计时一行正下方，缩进在内边距里，4 px、两头圆，是上面那块表的进度（以前 6 px 贴着卡片底边横穿，看着像一块灰条）。
+   满刻度是建议时间；超过以后满刻度跟着用时变长，建议处一道刻度，超出的那段深一档。
+   这一遍还没有用时、表也没走：只留一道很淡的轨道（--rc-meter-idle，比平常的轨道还淡），按开始时吸顶头不跳 */
+.rc-track {
+  position: relative;
+  display: flex;
+  flex: none;
+  height: 4px;
+  margin: 6px 0 0;
+  border-radius: 999px;
+  background: var(--rc-meter-track);
+  overflow: hidden;
+}
+.rc-bar:not(.run):not(.paused) .rc-track { background: var(--rc-meter-idle); }
+/* 宽度一秒才变一次，不加过渡：过渡会让布局每一帧都重算 */
+.rc-fill, .rc-overseg { position: relative; flex: none; height: 100%; border-radius: 999px; overflow: hidden; }
+.rc-fill { background: var(--rc-meter); }
+.rc-overseg { background: var(--rc-meter-over); }
+.rc-bar.run .rc-fill { background: var(--rc-meter-run); }
+.rc-bar.run .rc-overseg { background: var(--rc-meter-run-over); }
+.rc-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--rc-surface); }
+@media (prefers-reduced-motion: no-preference) {
+  /* 在走、看得见的时候，一道柔光从左往右流过（用户 1.3.1 要的）：透明度 0.35，3 秒走一趟；只动 transform，交给合成线程。
+     光带固定 56 px 宽，画在和进度一样宽的层正中，整层左右平移：进度短的时候光带也不会被压扁 */
+  .rc-bar.run.in-view .rc-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0) calc(50% - 28px), rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0) calc(50% + 28px));
+    transform: translateX(-75%);
+    animation: rc-flow 3s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    pointer-events: none;
+  }
+}
+@keyframes rc-flow {
+  from { transform: translateX(-75%); }
+  to { transform: translateX(75%); }
+}
+
+/* ---------- ⋯ 菜单：卡片自己的弹层 ---------- */
+.rc-menu {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  width: 264px;
+  max-width: calc(100% - 8px);
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--rc-surface);
+  color: var(--rc-ink);
+  box-shadow: 0 0 0 1px var(--rc-line), 0 12px 28px -12px rgba(0, 0, 0, 0.35);
+  font-size: 1em;
+  line-height: 1.4;
+  overflow-y: auto; /* 矮屏：最高到侧栏看得见的那一块（openMenu 算 max-height），多的在菜单里滚，滚到头也不带着侧栏滚 */
+  overscroll-behavior: contain;
+}
+@media (prefers-color-scheme: dark) {
+  .rc-menu { box-shadow: 0 0 0 1px var(--rc-line-strong), 0 14px 28px -8px rgba(0, 0, 0, 0.65); }
+}
+.rc-menu.rc-typemenu { width: 232px; }
+.rc-menu .rc-btn.rc-mi {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--rc-ink);
+  font-size: 0.96em;
+  font-weight: 400;
+  text-align: start;
+}
+.rc-menu .rc-btn.rc-mi .rc-ico { color: var(--rc-ink-2); }
+.rc-menu .rc-btn.rc-mi:hover:not(:disabled), .rc-menu .rc-btn.rc-mi:focus { background: var(--rc-subtle); outline: none; }
+.rc-menu .rc-btn.rc-mi:focus-visible { box-shadow: inset 0 0 0 2px var(--rc-ring); }
+.rc-menu:focus { outline: none; }
+.rc .rc-menu:focus-visible { outline: none; } /* 焦点在菜单本身（鼠标点开）时不画框，框只画在某一项上 */
+/* 说明行（全篇用时、给谁、版本号）：字和菜单项的字左边对齐（10 px 内边距 + 16 px 图标 + 10 px 间距 = 36 px），小一档，颜色淡一档 */
+.rc-mi-text { display: flex; align-items: center; min-height: 28px; padding: 2px 10px 2px 36px; color: var(--rc-ink-sub); font-size: 0.885em; line-height: 1.4; font-variant-numeric: tabular-nums; word-break: keep-all; text-wrap: balance; } /* 放不下时只在标点、空格处换行，两行拉平（复查） */
+.rc-mi-sep { height: 1px; margin: 4px 6px; background: var(--rc-line); }
+.rc-mi-sec:empty { display: none; }
+.rc-mi-sec { display: flex; flex-direction: column; }
+
+/* 清零的确认：在吸顶头下面那一行 */
+.rc-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: -8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 8px;
+  background: var(--rc-err-bg);
+}
+.rc-ask { font-size: 0.923em; font-weight: 500; color: var(--rc-ink); }
+
+/* ---------- 提醒：表在别的遍、别的文献在计时、没算进去的时间、两台电脑同改一格 ---------- */
+.rc-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  margin-top: -6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  font-size: 0.923em;
+  line-height: 1.5;
+}
+.rc-note > .rc-ico { width: 16px; height: 16px; margin-top: 1px; color: var(--rc-ink-2); }
+.rc-note.rc-warn { background: var(--rc-warn-bg); }
+.rc-note.rc-warn > .rc-ico { color: var(--rc-warn); }
+.rc-note-b { display: flex; flex-direction: column; gap: 8px; }
+.rc-note-b > .rc-row:empty { display: none; }
+.rc-overnote { color: var(--rc-ink-2); }
+.rc-goal { display: flex; align-items: baseline; gap: 2px 6px; font-size: 0.923em; color: var(--rc-ink-2); }
+.rc-goal b { flex: none; color: var(--rc-ink); font-weight: 500; }
+/* 目标字长时（设计案例、方法在 357 宽）在自己那一栏里折行，类型按钮留在第一行右边，不单独掉到第二行 */
+.rc-goal-t { flex: 1 1 auto; min-width: 0; }
+.rc-goal b::after { content: "："; font-weight: 400; color: var(--rc-ink-3); }
+.rc-goal-x:empty { display: none; }
+
+/* ---------- 每一问 ---------- */
+.rc-list { display: flex; flex-direction: column; gap: 20px; padding-top: 2px; }
+.rc-q { position: relative; display: flex; flex-direction: column; }
+/* 橙线只跟着真正在写的那一问：画在题号下面那一条空里（框里面），不伸到卡片外面 */
+/* 正在写的那一问左边一道橙线。1.4.0：画在答题区（.rc-qb）上，从标题行下面开始：
+   第 5 问上面多“读前你猜”、第 7 问上面多“我的题目”（还会开着小框）时，线不再从题号上面穿过去 */
+.rc-qb::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 200ms var(--rc-ease);
+}
+.rc-q:focus-within .rc-qb::before { background: var(--rc-sun); }
+.rc-guessline { margin: 0 0 6px 28px; padding-left: 8px; border-left: 2px solid var(--rc-line-strong); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; overflow-wrap: anywhere; } /* 左边一道线：和上一题收起的“这篇不适用 · 恢复”分开 */
+.rc-qh { display: flex; align-items: flex-start; gap: 8px; }
+.rc.narrow .rc-qh { gap: 6px; }
+/* 题号：中性浅底；写了“我的话”（停手以后）变成实心 */
+.rc-no {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  margin-top: 0;
+  padding-bottom: 2px; /* 数字往上让一点，和下面的色条之间留出空隙 */
+  border-radius: 6px;
+  background: var(--rc-well-2);
+  color: var(--rc-ink-2);
+  font-size: 0.846em;
+  font-weight: 700;
+  line-height: 1;
+  transition: background-color 180ms var(--rc-ease), color 180ms var(--rc-ease);
+}
+.rc-q[data-filled="1"] .rc-no { background: var(--rc-ink); color: var(--rc-field); }
+/* 和 PDF 高亮对应的颜色：题号下沿一道 2 px 的浅色条（RC_COLORS 不动，只在这里降饱和） */
+.rc-no[data-c]::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--c) 72%, var(--rc-ink-3));
+}
+.rc-q[data-na] .rc-no { opacity: 0.4; }
+/* 题目两行时上下差不多长（balance），只在标点处换行（keep-all），不把“多少”拆成两半；一段实在放不下才随处折 */
+.rc-title { flex: 1; margin: 0; font-size: 1.077em; font-weight: 600; line-height: 1.45; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+.rc-q[data-na] .rc-title { color: var(--rc-ink-3); }
+/* 核对：标题行右端 20 px 的小圆圈（能点的范围还是 32 px）。自己写了才出现：用 visibility 显隐，位置一直占着，开始打字时题目不会重新折行 */
+.rc-ok, .rc-qmore {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -5px -4px -5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rc-ink-3);
+}
+.rc-qmore { margin-right: -6px; }
+.rc-qmore .rc-ico { width: 16px; height: 16px; }
+.rc-qmore:hover:not(:disabled), .rc-qmore[aria-expanded="true"] { background: var(--rc-well); color: var(--rc-ink); }
+.rc-ok { visibility: hidden; }
+.rc-q[data-state="mine"]:not([data-na]) .rc-ok { visibility: visible; }
+.rc-ok-c {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--rc-line-strong);
+  border-radius: 50%;
+  transition: background-color var(--rc-fast), border-color var(--rc-fast);
+}
+.rc-ok:hover:not(:disabled) .rc-ok-c { border-color: var(--rc-ink-3); }
+.rc-ok-ck { display: none; width: 14px; height: 14px; color: var(--rc-field); }
+.rc-ok-ck path { stroke-width: 1.85; }
+.rc-ok-dot { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--rc-ink-2); }
+.rc-ok[data-ok="ok"] .rc-ok-c { border-color: var(--rc-ink); background: var(--rc-ink); }
+.rc-ok[data-ok="ok"] .rc-ok-ck { display: block; }
+.rc-ok[data-ok="stale"] .rc-ok-c { border-color: var(--rc-ink-2); }
+.rc-ok[data-ok="stale"] .rc-ok-dot { display: block; }
+.rc-qb { position: relative; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding-left: 28px; }
+.rc-q[data-na] .rc-qb { display: none; }
+.rc-naline { display: flex; align-items: center; gap: 6px; margin-top: 2px; padding-left: 28px; color: var(--rc-ink-sub); font-size: 0.923em; }
+.rc-na-sep { color: var(--rc-ink-3); }
+.rc-na-undo { appearance: none; min-height: 28px; margin: -4px 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--rc-ink-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.rc-na-undo:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
+.rc-hint { font-size: 0.96em; color: var(--rc-ink-2); line-height: 1.5; }
+.rc-eg { font-size: 0.923em; color: var(--rc-ink-sub); line-height: 1.5; }
+.rc-guess { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); font-size: 0.96em; color: var(--rc-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rc-tools { flex: none; display: flex; justify-content: flex-end; }
+.rc-btn.rc-link { color: var(--rc-ink-2); }
+.rc-btn.rc-link:disabled { color: var(--rc-ink-3); opacity: 1; }
+.rc-dot { width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--c) 72%, var(--rc-ink-3)); flex: none; }
+
+.rc textarea {
+  appearance: none; /* Windows 11 的原生输入框聚焦时下沿有一道蓝线，和我们自己的边框叠在一起 */
+  display: block;
+  width: 100%;
+  margin: 0;
+  resize: none;
+  overflow: hidden;
+  color: var(--rc-ink);
+  font: inherit;
+  line-height: 1.6;
+  transition: border-color var(--rc-fast), background-color var(--rc-fast), box-shadow var(--rc-fast);
+}
+.rc textarea::placeholder, .rc input::placeholder { color: var(--rc-ink-3); opacity: 1; }
+.rc textarea:disabled, .rc input:disabled { opacity: 0.6; }
+.rc textarea:focus, .rc input:focus { outline: none; }
+/* 原文：一块浅底引文，左边一道线。空的时候只占一行，右边是“填入高亮” */
+.rc-srcbox { display: flex; align-items: flex-start; }
+.rc-srcside { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rc-tools:not(:empty) { margin-left: 6px; }
+.rc-q[data-src="1"] .rc-srcbox { flex-direction: column; align-items: stretch; }
+.rc-q[data-src="1"] .rc-srcbox > textarea.rc-src { flex: none; } /* 竖排时高度听 grow() 的，不让弹性盒按 0 算 */
+.rc-q[data-src="1"] .rc-tools { margin-left: auto; }
+.rc-q[data-src="0"] .rc-srcbox .rc-fold { display: none; }
+/* 有原文时“展开 · 共 N 行”靠上，紧贴原文框；右边“填入 N 条高亮”按钮 32 px 高，不把它往下推（复查） */
+.rc-q[data-src="1"] .rc-srcside { align-items: flex-start; }
+.rc textarea.rc-src {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 5px 10px 5px 12px;
+  border: 0;
+  border-left: 2px solid var(--rc-line-strong);
+  border-radius: 0 8px 8px 0;
+  background: var(--rc-well);
+  color: var(--rc-ink-2);
+  font-size: 1em;
+}
+.rc textarea.rc-src::placeholder { font-size: 0.923em; }
+/* 空原文只占一行：占位字不折行 */
+.rc-q[data-src="0"] textarea.rc-src { white-space: nowrap; padding-right: 6px; }
+.rc textarea.rc-src:hover:not(:disabled) { background: var(--rc-well-2); }
+.rc textarea.rc-src:focus { border-left-color: var(--rc-ink-3); color: var(--rc-ink); }
+/* 长原文没在写的时候只露 3 行 */
+.rc textarea.rc-src.fold { max-height: calc(4.8em + 8px); padding-bottom: 3px; } /* 上 5 px + 3 行 + 下 3 px：第 3 行的下伸不贴底，第 4 行还藏在框外 */
+.rc-fold { display: inline-flex; align-items: center; min-height: 24px; margin: 0 0 0 -6px; padding: 0 6px; border-radius: 6px; color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.3; font-variant-numeric: tabular-nums; cursor: default; -moz-user-select: none; user-select: none; }
+.rc-fold:hover { background: var(--rc-well); color: var(--rc-ink); }
+/* 我的话：主要写的地方，有框 */
+.rc textarea.rc-mine {
+  min-height: 62px;
+  padding: 8px 12px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 8px;
+  background: var(--rc-field);
+  font-size: 1.077em;
+}
+.rc textarea.rc-mine[rows="1"] { min-height: 40px; }
+.rc textarea.rc-mine:hover:not(:disabled) { border-color: var(--rc-ink-3); }
+.rc textarea.rc-mine:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+/* 第 8 问的积木：每块料一个抬起来的小块（surface 底、1 px 线框，深色下也看得清）；块和它后面的“+”连在一起折行；
+   “→ 新问题”整体放在最后一行，新问题用正文色加粗。第二遍里和收获卡里一样 */
+.rc-stitch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--rc-line);
+  border-radius: 8px;
+  background: var(--rc-field);
+  cursor: text;
+}
+.rc-stitch:hover { border-color: var(--rc-line-strong); }
+.rc-st-unit { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.rc-st-part { min-width: 0; padding: 1px 8px; border-radius: 6px; background: var(--rc-surface); box-shadow: 0 0 0 1px var(--rc-line-strong); color: var(--rc-ink); font-size: 0.96em; line-height: 1.5; overflow-wrap: anywhere; }
+.rc-st-op { flex: none; color: var(--rc-ink-2); font-size: 0.96em; }
+.rc-st-end { display: flex; flex: 1 0 100%; align-items: baseline; gap: 6px; margin-top: 2px; }
+.rc-st-goal { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.rc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-chip {
+  appearance: none;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rc-ink-2);
+  font: inherit;
+  font-size: 0.923em;
+  transition: background-color var(--rc-fast), border-color var(--rc-fast), color var(--rc-fast);
+}
+.rc-chip:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
+.rc-chip[aria-pressed="true"] { border-color: var(--rc-ink-2); background: var(--rc-sel); color: var(--rc-ink); font-weight: 500; }
+
+/* ---------- 没懂的地方 ---------- */
+.rc-doubts { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rc-line); }
+.rc-dh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.rc-dh .rc-title { flex: none; }
+.rc-dcount { flex: 1; font-size: 0.923em; color: var(--rc-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-doubts > .rc-hint { margin: 0; }
+.rc-dlist { display: flex; flex-direction: column; gap: 12px; }
+.rc-dlist:empty { display: none; }
+.rc-drow { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 4px; align-items: start; }
+.rc-done {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rc-field);
+}
+.rc-done:hover:not(:disabled) { background: var(--rc-well); }
+.rc-done-box { display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--rc-line-strong); border-radius: 50%; }
+.rc-done:hover:not(:disabled) .rc-done-box { border-color: var(--rc-ink-3); }
+.rc-done[aria-pressed="true"] .rc-done-box { border-color: transparent; background: var(--rc-ink-2); }
+.rc-done .rc-ico { width: 12px; height: 12px; }
+.rc-done .rc-ico path { stroke-width: 1.85; }
+.rc-dmain { display: flex; flex-direction: column; gap: 4px; }
+.rc-dtop { display: flex; align-items: center; gap: 4px; min-height: 32px; }
+.rc-pg { flex: none; font-size: 0.923em; color: var(--rc-ink-2); }
+.rc-dsp { flex: 1; }
+.rc input.rc-page {
+  appearance: none;
+  flex: none;
+  width: 3.6em;
+  height: 32px; /* 1.3.2：和别的能点的地方一样，至少 32 px */
+  margin: 0 2px;
+  padding: 0 6px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 6px;
+  background: var(--rc-field);
+  color: var(--rc-ink);
+  font: inherit;
+  font-size: 0.923em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rc input.rc-page:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc textarea.rc-dtext {
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 8px;
+  background: var(--rc-field);
+}
+.rc textarea.rc-dtext:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc-btn.rc-del { color: var(--rc-ink-3); }
+.rc-btn.rc-del .rc-btn-t { display: none; }
+.rc-btn.rc-del.ask .rc-btn-t { display: inline; }
+.rc-btn.rc-del:hover:not(:disabled) { color: var(--rc-ink); }
+.rc-dsrc { padding-left: 10px; border-left: 2px solid var(--rc-line-strong); font-size: 0.923em; color: var(--rc-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rc-drow.done :is(.rc-dtext, .rc-page, .rc-dsrc, .rc-pg) { color: var(--rc-ink-3); }
+
+/* ---------- 底部：这一遍的进度；读完一遍换成小结；主按钮 ---------- */
+.rc-foot { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 16px; border-top: 1px solid var(--rc-line); }
+.rc-prog { font-size: 0.923em; color: var(--rc-ink-2); font-variant-numeric: tabular-nums; }
+.rc-sum { display: flex; flex-direction: column; gap: 2px; }
+.rc-sum-1 { font-weight: 500; color: var(--rc-ink); font-variant-numeric: tabular-nums; }
+.rc-sum-2 { font-size: 0.923em; color: var(--rc-ink-2); }
+.rc-sum-2:empty { display: none; }
+.rc-foot-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.rc-btn.rc-next { flex: 1 1 auto; flex-direction: row-reverse; }
+.rc-btn.rc-next2 { flex: 1 1 auto; }
+/* “下次再讲”不往前走：不要箭头（发布前修正 V2-4）；读完全篇时底部只有“查看收获 ↑”（V2-6） */
+.rc-btn.rc-noico > .rc-ico { display: none; }
+.rc-btn.rc-hvgo { flex: 1 1 auto; }
+.rc-group { display: flex; flex-direction: column; gap: 8px; }
+.rc-group-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.rc-group-t { font-size: 0.923em; font-weight: 500; color: var(--rc-ink); text-wrap: balance; }
+.rc-group-d { font-size: 0.923em; color: var(--rc-ink-sub); }
+.rc-group > .rc-hint { margin: 0; }
+.rc-ledger { padding-top: 16px; border-top: 1px solid var(--rc-line); }
+.rc-ledger .rc-copyrow { width: 100%; }
+.rc-ledger-t { font-size: 0.923em; }
+.rc-check { padding-top: 16px; border-top: 1px solid var(--rc-line); }
+.rc-check .rc-row > .rc-btn { flex: 1 1 auto; }
+.rc-btn.done .rc-ico { color: inherit; }
+
+/* ---------- 1.3.3：AI 终稿（蓝字，只读） ----------
+   每一问“我的话”下面一块：左边一道蓝线，很淡的蓝底，字是墨水蓝。自己写的在上面的框里，AI 改的在下面，分得开。
+   “隐藏 AI 终稿”只是给整张卡加 ai-off，蓝字全藏起来，自测时用；数据不动。 */
+.rc-ai {
+  padding: 8px 12px 10px;
+  border-left: 2px solid var(--rc-ai-line);
+  border-radius: 0 8px 8px 0;
+  background: var(--rc-ai-bg);
+  color: var(--rc-ai);
+}
+.rc-ai-h { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 0.923em; font-weight: 500; }
+.rc-ai-t { font-size: 1em; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; -moz-user-select: text; user-select: text; cursor: text; }
+.rc.ai-off .rc-ai { display: none; }
+.rc-final-part { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px dashed var(--rc-line); }
+.rc-paste { display: flex; flex-direction: column; gap: 8px; }
+.rc textarea.rc-pastebox {
+  min-height: 112px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 8px;
+  background: var(--rc-field);
+  font-size: 0.96em;
+}
+.rc textarea.rc-pastebox:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc-paste-msg { margin: 0; }
+.rc-paste-msg.err { color: var(--rc-err); }
+.rc-check .rc-paste-act { justify-content: flex-end; }
+.rc-check .rc-paste-act > .rc-btn, .rc-check .rc-ai-stat .rc-row > .rc-btn, .rc-check .rc-ai-confirm .rc-row > .rc-btn { flex: none; }
+.rc-ai-stat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 32px; }
+.rc-ai-line { font-size: 0.923em; font-weight: 500; color: var(--rc-ai); }
+.rc-ai-stat .rc-row { gap: 0; margin-left: auto; }
+.rc-check .rc-ai-confirm { margin-top: 0; }
+.rc-ai-note { margin-top: 0; }
+
+/* ---------- 保存状态、一句话的提示 ---------- */
+.rc-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding-top: 12px; border-top: 1px solid var(--rc-line); }
+.rc-savedrow { gap: 4px !important; }
+.rc-saved { font-size: 0.923em; color: var(--rc-ink-2); }
+.rc-saved-ico { display: none; width: 14px; height: 14px; color: var(--rc-ink-2); }
+.rc-saved-ico.on { display: block; }
+.rc-saved.err { color: var(--rc-err); }
+.rc-btn.rc-retry { color: var(--rc-err); }
+.rc-toast {
+  margin-bottom: -8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  font-size: 0.923em;
+}
+.rc-toast.err { background: var(--rc-err-bg); color: var(--rc-err); }
+
+/* ---------- 1.4 第二步：交给 AI、贴回预览、文章类型、我的研究题目、新手引导、收获卡、更新 ---------- */
+/* 交给 AI 以后的一行反馈：吸顶头最下面（tab 下面）的一条，左右贴着卡片边、底下接着卡片的圆角，过一会儿自己收起 */
+.rc-feed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin: 10px -12px -10px;
+  padding: 2px 4px 2px 12px;
+  border-top: 1px solid var(--rc-line);
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  font-size: 0.923em;
+  line-height: 1.45;
+}
+.rc-feed-t { flex: 1 1 150px; padding: 4px 0; }
+.rc-feed.err .rc-feed-t { color: var(--rc-err); }
+.rc-feed-act { display: flex; align-items: center; gap: 0; margin-left: auto; }
+.rc-feed .rc-btn { font-size: 1em; }
+.rc-feed .rc-btn.rc-feed-pdf { padding: 0 8px; }
+/* 菜单：推荐的那一项加粗；打了勾的和没打勾的对齐；顶上一行小字说给谁 */
+.rc-menu .rc-btn.rc-mi.rc-mi-rec .rc-btn-t { font-weight: 600; }
+.rc-ico-blank { display: inline-block; width: 16px; height: 16px; flex: none; }
+.rc-menu .rc-mi[aria-checked="true"] .rc-ico { color: var(--rc-ink); }
+.rc-menu .rc-mi-text.rc-ai-to { min-height: 28px; }
+.rc-mi-sec:empty + .rc-mi-sep { display: none; }
+/* 底部“交给 AI ⌄”和“贴回 AI 的回复…” */
+.rc-check .rc-group-h { justify-content: space-between; }
+.rc-ai-target { white-space: nowrap; }
+.rc-btn .rc-ico.rc-aihub-chev { width: 14px; height: 14px; margin-left: -2px; color: var(--rc-ink-3); }
+.rc-btn.rc-aihub[aria-expanded="true"] { background: var(--rc-sel); }
+/* 贴回的预览：“已认出 4 问和总评：更新 1、3、5、8 · 保留 2、4、6、7 · 总评：更新” */
+.rc-paste-prev {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  font-size: 0.923em;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+/* 文章类型的小下拉：“实证 ⌄” */
+.rc-typebtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  margin: -4px 0;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rc-ink);
+  font: inherit;
+  white-space: nowrap;
+  transition: background-color var(--rc-fast), border-color var(--rc-fast);
+}
+.rc-typebtn:hover:not(:disabled), .rc-typebtn[aria-expanded="true"] { background: var(--rc-well); border-color: var(--rc-ink-3); }
+.rc-typebtn .rc-ico { width: 14px; height: 14px; color: var(--rc-ink-3); }
+.rc-goal-x { display: inline-flex; flex: none; margin-left: auto; }
+/* 第 7 问上方：我的研究题目 */
+.rc-topicline {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 6px 20px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--rc-ink-2);
+  font-size: 0.923em;
+  line-height: 1.5;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.rc-topicline:hover { background: var(--rc-well); color: var(--rc-ink); }
+.rc-topicline .rc-ico { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--rc-ink-3); }
+.rc-topic-b { flex: 1; min-width: 0; }
+.rc-topic-a { color: var(--rc-ink-sub); white-space: nowrap; }
+.rc-topicline.empty .rc-topic-a { color: var(--rc-ink); text-decoration: underline; text-underline-offset: 2px; }
+.rc-topic-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--rc-surface);
+  box-shadow: 0 0 0 1px var(--rc-line);
+}
+.rc-topic-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.rc textarea.rc-topic-ta {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--rc-line-strong);
+  border-radius: 8px;
+  background: var(--rc-field);
+}
+.rc textarea.rc-topic-ta:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc-topic-act { justify-content: flex-end; }
+/* 新手引导和收获卡：抬起来的一块面，发丝线，圆角 12 */
+.rc-onb, .rc-harvest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: var(--rc-surface);
+  box-shadow: 0 0 0 1px var(--rc-line);
+}
+.rc-onb-h, .rc-hv-t { font-size: 1.077em; font-weight: 600; line-height: 1.45; text-wrap: balance; }
+.rc-onb-h { display: flex; align-items: center; gap: 8px; }
+.rc-onb-mark, .rc-hv-mark { flex: none; display: block; width: 20px; height: 20px; }
+.rc-onb-l { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: rc-onb; }
+.rc-onb-l li { position: relative; padding-left: 28px; color: var(--rc-ink-2); line-height: 1.55; counter-increment: rc-onb; }
+.rc-onb-l li::before {
+  content: counter(rc-onb);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--rc-well-2);
+  color: var(--rc-ink-2);
+  font-size: 0.846em;
+  font-weight: 700;
+}
+.rc-onb-l b { color: var(--rc-ink); font-weight: 500; }
+.rc-onb-l b::after { content: "："; font-weight: 400; color: var(--rc-ink-3); }
+.rc-onb-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding-top: 2px; font-size: 0.923em; color: var(--rc-ink-2); }
+.rc-onb-kind .rc-typebtn { margin: 0; min-height: 28px; }
+.rc-onb-kind-d { color: var(--rc-ink-2); }
+.rc-onb-act > .rc-btn.rc-primary { flex: 1 1 auto; }
+.rc-onb-foot { padding-top: 10px; border-top: 1px solid var(--rc-line); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; }
+/* 收获卡：读完一篇。只摆写了的 */
+/* 标题行：左边 rc-mark（和新手引导一样 20×20、间距 8 px），“读完了”，右边“累计 N 篇”；三样上下居中 */
+.rc-hv-h { display: flex; align-items: center; gap: 8px; }
+.rc-hv-n { margin-left: auto; color: var(--rc-ink-2); font-size: 0.923em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* “查看收获 ↑”滚过来以后焦点在整张收获卡上（为了接着按 Tab），卡本身不画焦点框 */
+.rc .rc-harvest:focus, .rc .rc-harvest:focus-visible { outline: none; } /* 要压过通用的 .rc :is(…, [tabindex]):focus-visible（Ctrl+Enter 从输入框移过来时也算 focus-visible） */
+.rc-hv-gc { display: flex; flex-direction: column; gap: 4px; }
+.rc-hv-kv { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); column-gap: 8px; line-height: 1.55; }
+.rc-hv-k { color: var(--rc-ink-2); font-size: 0.923em; padding-top: 1px; }
+.rc-hv-v { color: var(--rc-ink); overflow-wrap: anywhere; white-space: pre-wrap; }
+.rc-hv-stitch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--rc-well); }
+
+.rc-hv-num { padding-top: 10px; border-top: 1px solid var(--rc-line); color: var(--rc-ink-2); font-size: 0.923em; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.rc-hv-lib { margin-top: -6px; color: var(--rc-ink-2); font-size: 0.923em; font-variant-numeric: tabular-nums; }
+.rc-hv-20 { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink); font-size: 0.923em; }
+.rc-hv-act > .rc-btn.rc-primary { flex: 1 1 auto; }
+.rc-harvest.fresh { animation: rc-rise 220ms var(--rc-ease) both; }
+@keyframes rc-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+/* 更新：从 1.3 升上来的一行说明（点了消失）；底部状态行右边“新版本已就绪”的小标签 */
+.rc-updnote { cursor: pointer; }
+.rc-updnote:hover { background: var(--rc-well-2); }
+.rc-upd {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--rc-well);
+  color: var(--rc-ink-2);
+  font-size: 0.923em;
+  line-height: 1.5;
+}
+
+/* ---------- 窄的时候（卡片不到 352 px 宽，侧栏不到 405 px）：开始键只留图标，吸顶头给状态一行让地方 ----------
+   1.4.1：吸顶头左右内边距 8 → 12 px 以后，窄排版的计时一行少了 8 px，357 宽、过了一小时（1:14:05）状态格只剩 67 px，放不下“建议 60 分钟”（69 px）。
+   右边 AI、专注、⋯ 三个按钮之间不留缝（它们大多时候没有底色，挨着看不出挤），补回 4 px：状态格 71 px。时钟和状态之间的 6 px 不动，免得字挤在一起 */
+.rc.narrow .rc-btn.rc-play { width: 32px; padding: 0; }
+.rc.narrow .rc-btn.rc-play .rc-btn-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rc.narrow .rc-bar-head { column-gap: 6px; }
+.rc.narrow .rc-bar-btns { gap: 0; }
+
+/* ---------- 侧栏被别的栏撑宽时，拉回看得见的宽度（1.3.2；1.4 收窄范围） ----------
+   Zotero 的侧栏是两层弹性盒：item-details > #zotero-view-item-container > .zotero-view-item-main，两层都没写 min-width: 0。
+   只要有一栏的最小宽度比侧栏宽，整列就被撑宽，右边一截被侧栏边缘切掉：提问卡、Zotero 自己的标题都跟着被切。
+   1.4（审查 K27）：只在阅读器侧栏、而且这一栏真有一张卡时生效（readingcard.js 给 item-details 记上 rc-focus-host），不用 :has()；
+   不再裁别的插件的栏：它们宽出来的部分由它们自己处理。用户装的 Translate for Zotero：语言选择那一行放不下时换到第二行（实测最窄要 345 px）。 */
+item-details[rc-focus-host] .zotero-view-item-container,
+item-details[rc-focus-host] .zotero-view-item-main {
+  min-width: 0;
+}
+item-details[rc-focus-host] #zoteropdftranslate-language {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+/* ---------- 专注：阅读器旁边只留提问卡 ----------
+   readingcard.js 在窗口上记 rc-focus，在真有一张卡、而且展开着的阅读器 item-details 上记 rc-focus-host；
+   只有两样都在时才藏别的栏。笔记标签页、资料库、卡没读出来、分区收起时都不藏（审查 F2、R08）。Zotero 自己记的展开/收起不动。 */
+:root[rc-focus] item-details[rc-focus-host] .zotero-view-item > :not(item-pane-custom-section[data-pane*="reading-card"]) {
+  display: none !important;
+}
+/* Zotero 自己那五行标题：我们那一行标题画出来了（rc-title-ready）才藏 */
+:root[rc-focus] item-details[rc-focus-host][rc-title-ready] item-pane-header {
+  display: none !important;
+}
+/* 我们分区自己的标题：只在展开时藏，收起时还要能点开 */
+:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane*="reading-card"] > collapsible-section[open] > .head {
+  display: none !important;
+}
+/* 侧边竖排的按钮：1.4.1 起专注时也全都留着（用户还要用那些栏）。点别的栏的按钮，readingcard.js 先关专注，Zotero 再滚过去 */
+
+/* ---------- 系统开了“减少动画”：没有位移、没有流动的光、没有描勾，一律瞬间切换。放在最后，只管插件自己的范围 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .rc *, .rc *::before, .rc *::after, .rc-menu, .rc-menu * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .rc .rc-btn:active:not(:disabled) { transform: none !important; }
+}

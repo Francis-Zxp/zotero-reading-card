@@ -1,0 +1,81 @@
+/* 读论文提问卡：启动与关闭。结构照 Zotero 官方 Make It Red 示例。
+   1.4：startup 还没跑完就被关掉时，后半段不再接着跑（rcAlive）；升级、降级插件时表不停（见 ReadingCard.flushAll）；
+   自动更新（content/updater.js）：自己查发布文件夹，挑空下来的时候换，见 开发\更新试验\结论.md */
+var chromeHandle;
+var rcAlive = false;
+var rcGen = 0; // 每次 startup 加一：关了又很快开，前一次 startup 的后半段不再接着跑
+
+// 还没读进 readingcard.js 时，ReadingCard 这个名字还不存在，直接写 ReadingCard?.x 会出错
+function rc() {
+  return typeof ReadingCard === "undefined" ? null : ReadingCard;
+}
+function rcUpd() {
+  return typeof RCUpdater === "undefined" ? null : RCUpdater;
+}
+
+function install() {}
+
+async function startup({ id, version, rootURI }, reason) {
+  rcAlive = true;
+  const gen = ++rcGen;
+  await Zotero.initializationPromise;
+  if (!rcAlive || gen !== rcGen) return;
+  const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
+  const manifestURI = Services.io.newURI(rootURI + "manifest.json");
+  chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
+  Services.scriptloader.loadSubScript(rootURI + "content/readingcard.js");
+  ReadingCard.init({ id, version, rootURI, reason });
+  // 自动更新：更新坏了也不能拖垮提问卡，所以包在 try 里
+  try {
+    Services.scriptloader.loadSubScript(rootURI + "content/updater.js");
+    RCUpdater.init({
+      id,
+      version,
+      rootURI,
+      isBusy: () => (rc() ? rc().updateBusy() : ""),
+      beforeInstall: () => (rc() ? rc().beforeUpdate() : { ok: false, why: "插件正在关" }),
+      onState: (s) => rc()?.onUpdateState(s),
+      onUpdated: (info) => rc()?.onUpdated(info),
+    });
+  } catch (e) {
+    Zotero.logError(e);
+  }
+  await Zotero.uiReadyPromise;
+  if (!rcAlive || gen !== rcGen || !rc()) return;
+  for (const win of Zotero.getMainWindows()) ReadingCard.addToWindow(win);
+}
+
+function onMainWindowLoad({ window }) {
+  rc()?.addToWindow(window);
+}
+
+function onMainWindowUnload({ window }) {
+  rc()?.removeFromWindow(window);
+}
+
+async function shutdown(data, reason) {
+  rcAlive = false;
+  rcGen++;
+  // 先停掉自动更新（定时器、升级监听）。暂存好的新版不取消：下次启动 Zotero 自动换上
+  try {
+    rcUpd()?.shutdown();
+  } catch (e) {
+    Zotero.logError(e);
+  }
+  const R = rc();
+  // 先把还没落盘的字存完。Zotero 会等这一步，关得再快也不丢最后一句。
+  // 1.4：升级、降级时表不停：记一笔账、存卡，计时文件写“还在走”，新版启动后自己接着走
+  if (R) await R.flushAll({ keepClock: reason === ADDON_UPGRADE || reason === ADDON_DOWNGRADE });
+  if (reason === APP_SHUTDOWN) return;
+  if (R) {
+    R.shutdown();
+    ReadingCard = undefined;
+  }
+  if (rcUpd()) RCUpdater = undefined;
+  if (chromeHandle) {
+    chromeHandle.destruct();
+    chromeHandle = null;
+  }
+}
+
+function uninstall() {}

@@ -1,0 +1,4 @@
+# 文字一律 LF；安装包和图片按原样存（release/ 里 xpi 的 sha256 要和 latest.json 对得上）
+* text=auto eol=lf
+*.xpi binary
+*.png binary
