@@ -1,4 +1,4 @@
-/* 读论文提问卡 1.4
+/* 读论文提问卡 1.4（1.4.2：吸顶头按 Gemini 的视觉复查改了六处，见各处注释；AI 指正的导入框和侧栏菜单的两项）
    底色跟着 Zotero 的侧栏走（--material-sidepane），深浅色也跟着 Zotero 走。不做主题、不做彩色背景。
    只有一个强调色：太阳橙，只给“正在进行”的东西——在走的表、正在写的那一问、进度条。
    AI 写的字用墨水蓝。其余一律中性色。完成用中性色的实心勾，不用绿色。
@@ -37,6 +37,9 @@
   --rc-meter-over: #5b5b64;
   --rc-meter-run: #ff5a1c;
   --rc-meter-run-over: #e0490f;
+  /* 1.4.2：吸顶头上“专注”开着时的底：很淡的暖色（以前是灰块）；没开始时开始键的底 */
+  --rc-warm: color-mix(in srgb, #ff5a1c 12%, transparent);
+  --rc-play-idle: var(--rc-well);
   --rc-warn: #b45309;
   --rc-warn-bg: #fef7ec;
   --rc-err: #c8372d;
@@ -47,14 +50,16 @@
   --rc-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-color-scheme: dark) {
+  /* 1.4.2（Gemini 复查：深色下底色、卡片、轨道几乎一样，层次塌了）：拉开三层——侧栏的底（Zotero 的 #303030）、
+     抬起来的卡片（surface，亮一档）、卡片里凹下去的轨道（seg-track，暗一档）；选中的 tab 再亮一档。字跟着调亮，次要小字在卡片上不低于 4.5:1 */
   .rc, .rc-menu {
-    --rc-surface: #2e2e32;
+    --rc-surface: #3a3a3f;
     --rc-field: #1e1e21;
-    --rc-subtle: #2a2a2e;
-    --rc-line: #3a3a40;
-    --rc-line-strong: #4e4e56;
+    --rc-subtle: #46464c;
+    --rc-line: #4a4a51;
+    --rc-line-strong: #5c5c64;
     --rc-ink: #ededef;
-    --rc-ink-2: #a1a1aa;
+    --rc-ink-2: #b4b4bc;
     --rc-ink-3: #71717a;
     --rc-sun: #ff7a42;
     --rc-sun-deep: #cc5220;
@@ -66,15 +71,17 @@
     --rc-sel: rgba(255, 255, 255, 0.1);
     --rc-well: rgba(255, 255, 255, 0.06);
     --rc-well-2: rgba(255, 255, 255, 0.1);
-    --rc-tab-on: #3a3a3f;
-    --rc-seg-track: #2b2b2f;
-    --rc-ink-sub: #9a9aa3;
-    --rc-meter-track: #36363b;
-    --rc-meter-idle: #333338;
+    --rc-tab-on: #45454b;
+    --rc-seg-track: #2e2e32;
+    --rc-ink-sub: #a9a9b2;
+    --rc-meter-track: #505057;
+    --rc-meter-idle: #444449;
     --rc-meter: #8a8a94;
     --rc-meter-over: #5d5d66;
     --rc-meter-run: #ff7a42;
     --rc-meter-run-over: #cc5220;
+    --rc-warm: color-mix(in srgb, #ff7a42 18%, transparent);
+    --rc-play-idle: rgba(255, 255, 255, 0.12);
     --rc-warn: #eab354;
     --rc-warn-bg: #332b1e;
     --rc-err: #e56a61;
@@ -170,12 +177,23 @@
   transition: box-shadow 200ms var(--rc-ease), border-radius 200ms var(--rc-ease);
 }
 /* 吸住没有，由 readingcard.js 比吸顶头和它本来的位置（卡片顶上 1 px 的哨兵 .rc-stick）算，不靠 IntersectionObserver 的比例。
-   吸住以后：四角都成直角（像一条工具栏），底下一道发丝线加一层很淡的影；上面再用侧栏的底色盖一截，滚过去的字从哪儿都露不出来 */
+   吸住以后：四角都成直角（像一条工具栏）；上面用侧栏的底色盖一截，滚过去的字从哪儿都露不出来。
+   1.4.2（Gemini 复查：滚上来的题号在吸顶头底边被切成半截）：下面再垫 10 px 侧栏底色的不透明缓冲、左右各伸出 8 px（盖满侧栏的宽），
+   缓冲的下沿一道通栏的发丝线、线下一层很淡的影：滚上来的字在那道线上整齐地没进去。都是阴影，不占地方、不推动下面的字；
+   卡片底下有 12 px 内边距，吸顶头最多走到那里，缓冲不会盖到下一栏 */
 .rc-stick { position: absolute; top: 2px; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; } /* top 和 .rc 的上内边距一样：吸顶头本来的位置 */
 .rc-bar.stuck {
   border-radius: 0;
-  box-shadow: 0 1px 0 var(--rc-line), 0 8px 16px -12px rgba(0, 0, 0, 0.35), 0 -12px 0 0 var(--rc-ground);
+  overflow: visible; /* 吸住时四角是直角，不用再裁；下面那块接住点击的缓冲要伸到吸顶头外面 */
+  box-shadow:
+    0 2px 0 8px var(--rc-ground),
+    0 3px 0 8px var(--rc-line),
+    0 16px 12px -10px rgba(0, 0, 0, 0.18),
+    0 -12px 0 0 var(--rc-ground);
 }
+/* 1.4.2 复查：缓冲是阴影画的，只盖住画面、挡不住鼠标：一个按钮滚到一半被盖住时，点那条“空白”会点到它。
+   这里垫一块看不见的真元素（缓冲加发丝线那 11 px、左右伸出 8 px），接住点击 */
+.rc-bar.stuck::after { content: ""; position: absolute; left: -8px; right: -8px; top: 100%; height: 11px; }
 /* 专注时的论文标题：“作者 年份 · 题目”，一行放不下就省略；点一下展开成两行。
    1.4.1：没有线、没有底色（它就是吸顶头这张卡片的第一行），小一号、淡一档，下面空 6 px 接计时一行 */
 .rc-ptitle {
@@ -202,6 +220,9 @@
 /* 开始 / 暂停 / 继续：胶囊，在走时是橙色实心 */
 .rc-btn.rc-play { min-height: 32px; padding: 0 12px 0 10px; border-radius: 999px; font-weight: 600; }
 .rc-bar.run .rc-btn.rc-play { background: var(--rc-sun); color: var(--rc-on-sun); }
+/* 1.4.2：没在走时开始键的底：深色下亮一档（以前比“专注”的灰块还暗，像点不了） */
+.rc-bar:not(.run) .rc-btn.rc-play { background: var(--rc-play-idle); }
+.rc-bar:not(.run) .rc-btn.rc-play:hover:not(:disabled) { background: var(--rc-well-2); }
 .rc-bar.run .rc-btn.rc-play:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-sun) 88%, #fff); }
 .rc-clock { font-size: 1.54em; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 过了一小时（1:14:05 比 42:11 多两位）字小一档，状态一行不被挤到放不下“建议 60 分钟”（复查） */
@@ -232,6 +253,8 @@
   .rc-bar.over .rc-pass { display: none; }
 }
 .rc-g:empty { display: none; }
+/* 1.4.2 复查：量“超时 +14 分”排成一行有多宽（RCView.tick），看不见、不占地方 */
+.rc-gprobe { position: absolute; top: 0; left: 0; visibility: hidden; white-space: nowrap; pointer-events: none; }
 .rc-g.rc-g2 { color: var(--rc-ink-sub); font-weight: 400; }
 /* 1.4.1：Zotero 字号调大、侧栏又窄时，第二段在自己那一行也可能放不下：收成省略号，不裁掉半个字（悬停这一格有全文） */
 .rc-g.rc-g2 { overflow: hidden; text-overflow: ellipsis; }
@@ -253,9 +276,13 @@
   to { opacity: 0; }
 }
 .rc-live { display: none; }
-.rc-btn.rc-aibtn { min-width: 32px; padding: 0 6px; letter-spacing: 0.02em; }
-/* 开关的“开”态：浅底，不再反白 */
-.rc-btn.rc-focus[aria-pressed="true"], .rc-btn[aria-expanded="true"].rc-ghost { background: var(--rc-sel); color: var(--rc-ink); }
+/* 1.4.2（Gemini 复查：AI、专注、⋯ 三个按钮三种样子）：三个一样大（32 × 32）、一样的文字按钮（没有底，悬停才有），圆角 8；
+   AI 两个字母放在正中。“专注”开着时是很淡的暖色底、橙色图标，不再是一块灰（菜单开着的 AI、⋯ 照旧是浅灰底） */
+.rc-bar-btns .rc-btn.rc-ghost { width: 32px; min-width: 32px; min-height: 32px; padding: 0; border-radius: 8px; }
+.rc-btn.rc-aibtn { letter-spacing: 0.02em; }
+.rc-btn[aria-expanded="true"].rc-ghost { background: var(--rc-sel); color: var(--rc-ink); }
+.rc-btn.rc-focus[aria-pressed="true"] { background: var(--rc-warm); color: var(--rc-sun-ink); }
+.rc-btn.rc-focus[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-sun) 18%, transparent); color: var(--rc-sun-ink); }
 
 /* 三遍：tab 轨道是很浅的底（1.4.1 比 subtle 再浅一档，少一层框的感觉），选中的那一遍抬起来；第二行小字“39 分 · 3/3”。
    tab 自己没有颜色：只有在走的那一遍第二行是橙字 */
@@ -291,7 +318,11 @@
 .rc-seg-n { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-weight: 500; white-space: nowrap; }
 .rc-seg-nt { overflow: hidden; text-overflow: ellipsis; }
 .rc-seg-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rc-ink-sub); font-variant-numeric: tabular-nums; }
-.rc-seg button[aria-pressed="true"] { background: var(--rc-tab-on); color: var(--rc-ink); box-shadow: 0 0 0 0.5px var(--rc-line-strong), 0 1px 2px rgba(0, 0, 0, 0.06); }
+/* 1.4.2（Gemini 复查：选中的 tab 套一圈 1 px 的线，和卡片的外框叠成框套框）：不要线。浅色是白底加一层很淡的影，深色只靠亮一档的底 */
+.rc-seg button[aria-pressed="true"] { background: var(--rc-tab-on); color: var(--rc-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 6px -2px rgba(0, 0, 0, 0.08); }
+@media (prefers-color-scheme: dark) {
+  .rc-seg button[aria-pressed="true"] { box-shadow: none; }
+}
 .rc-seg button[aria-pressed="true"] .rc-seg-t { color: var(--rc-ink-2); }
 .rc-seg button.run .rc-seg-t { color: var(--rc-sun-ink); }
 /* 读完一遍：名称后面一个勾，刚读完时 240 ms 描出来 */
@@ -309,6 +340,8 @@
 /* 进度条：1.4.1 起在计时一行正下方，缩进在内边距里，4 px、两头圆，是上面那块表的进度（以前 6 px 贴着卡片底边横穿，看着像一块灰条）。
    满刻度是建议时间；超过以后满刻度跟着用时变长，建议处一道刻度，超出的那段深一档。
    这一遍还没有用时、表也没走：只留一道很淡的轨道（--rc-meter-idle，比平常的轨道还淡），按开始时吸顶头不跳 */
+/* 1.4.2（Gemini 复查：建议处那道 2 px 的刻度是挖出来的缝，看着像进度条裂了）：两段连着画，中间不留缝（正常那段右头、超出那段左头都是方的）；
+   建议处的刻度改成一根竖着的小标记，上下各伸出轨道 3 px、正文的灰色，压在轨道上，看着是个记号 */
 .rc-track {
   position: relative;
   display: flex;
@@ -317,7 +350,6 @@
   margin: 6px 0 0;
   border-radius: 999px;
   background: var(--rc-meter-track);
-  overflow: hidden;
 }
 .rc-bar:not(.run):not(.paused) .rc-track { background: var(--rc-meter-idle); }
 /* 宽度一秒才变一次，不加过渡：过渡会让布局每一帧都重算 */
@@ -326,7 +358,9 @@
 .rc-overseg { background: var(--rc-meter-over); }
 .rc-bar.run .rc-fill { background: var(--rc-meter-run); }
 .rc-bar.run .rc-overseg { background: var(--rc-meter-run-over); }
-.rc-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--rc-surface); }
+.rc-bar.over .rc-fill { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rc-overseg { border-radius: 0 999px 999px 0; }
+.rc-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--rc-ink-2); }
 @media (prefers-reduced-motion: no-preference) {
   /* 在走、看得见的时候，一道柔光从左往右流过（用户 1.3.1 要的）：透明度 0.35，3 秒走一趟；只动 transform，交给合成线程。
      光带固定 56 px 宽，画在和进度一样宽的层正中，整层左右平移：进度短的时候光带也不会被压扁 */
@@ -735,8 +769,8 @@
 .rc-ai-t { font-size: 1em; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; -moz-user-select: text; user-select: text; cursor: text; }
 .rc.ai-off .rc-ai { display: none; }
 .rc-final-part { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px dashed var(--rc-line); }
-.rc-paste { display: flex; flex-direction: column; gap: 8px; }
-.rc textarea.rc-pastebox {
+.rc-paste, .rc-rev { display: flex; flex-direction: column; gap: 8px; } /* 1.4.2：导入 AI 指正的框（.rc-rev）和贴回的框一个样子 */
+.rc textarea.rc-pastebox, .rc textarea.rc-rev-ta {
   min-height: 112px;
   max-height: 260px;
   overflow-y: auto;
@@ -746,11 +780,11 @@
   background: var(--rc-field);
   font-size: 0.96em;
 }
-.rc textarea.rc-pastebox:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
-.rc-paste-msg { margin: 0; }
-.rc-paste-msg.err { color: var(--rc-err); }
-.rc-check .rc-paste-act { justify-content: flex-end; }
-.rc-check .rc-paste-act > .rc-btn, .rc-check .rc-ai-stat .rc-row > .rc-btn, .rc-check .rc-ai-confirm .rc-row > .rc-btn { flex: none; }
+.rc textarea.rc-pastebox:focus, .rc textarea.rc-rev-ta:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc-paste-msg, .rc-rev-msg { margin: 0; }
+.rc-paste-msg.err, .rc-rev-msg.err { color: var(--rc-err); }
+.rc-check .rc-paste-act, .rc-check .rc-rev-act { justify-content: flex-end; }
+.rc-check .rc-paste-act > .rc-btn, .rc-check .rc-rev-act > .rc-btn, .rc-check .rc-ai-stat .rc-row > .rc-btn, .rc-check .rc-ai-confirm .rc-row > .rc-btn { flex: none; }
 .rc-ai-stat { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; min-height: 32px; }
 .rc-ai-line { font-size: 0.923em; font-weight: 500; color: var(--rc-ai); }
 .rc-ai-stat .rc-row { gap: 0; margin-left: auto; }
@@ -807,7 +841,7 @@
 .rc-btn .rc-ico.rc-aihub-chev { width: 14px; height: 14px; margin-left: -2px; color: var(--rc-ink-3); }
 .rc-btn.rc-aihub[aria-expanded="true"] { background: var(--rc-sel); }
 /* 贴回的预览：“已认出 4 问和总评：更新 1、3、5、8 · 保留 2、4、6、7 · 总评：更新” */
-.rc-paste-prev {
+.rc-paste-prev, .rc-rev-prev {
   padding: 6px 10px;
   border-radius: 6px;
   background: var(--rc-well);
@@ -817,6 +851,9 @@
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
+/* 1.4.2：导入 AI 指正的预览：几行（认出几条、画几条、读对、待核实的原因），按行显示；读不出来时红字 */
+.rc-rev-prev { white-space: pre-line; overflow-wrap: anywhere; }
+.rc-rev-prev.err { background: var(--rc-err-bg); color: var(--rc-err); }
 /* 文章类型的小下拉：“实证 ⌄” */
 .rc-typebtn {
   appearance: none;

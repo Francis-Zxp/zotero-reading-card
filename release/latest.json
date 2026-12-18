@@ -1,11 +1,18 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.4.1",
- "file": "reading-card-1.4.1.xpi",
- "sha256": "238eb95e01afaeead460f968abb111f5eca702b274f1081ff588afe83a26192c",
- "size": 168612,
+ "version": "1.4.2",
+ "file": "reading-card-1.4.2.xpi",
+ "sha256": "ad9a0e54028277eee0d500dd89042081638f4e197864ef78cfa4eb984d2c976f",
+ "size": 208333,
  "minZotero": "7.0",
- "date": "2026-12-17T18:23:13+0900",
- "notes": "更新改走 GitHub；专注时右侧图标都在；吸顶头重排；EPUB 和网页快照的提示按实际文件写",
- "history": []
+ "date": "2026-12-18T10:08:31+0900",
+ "notes": "导入 AI 指正：核对结果直接画成 PDF 上的下划线；核对直接给答案和出处；吸顶头几处修正",
+ "history": [
+  {
+   "version": "1.4.1",
+   "file": "reading-card-1.4.1.xpi",
+   "sha256": "238eb95e01afaeead460f968abb111f5eca702b274f1081ff588afe83a26192c",
+   "size": 168612
+  }
+ ]
 }

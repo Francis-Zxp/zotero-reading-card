@@ -108,14 +108,15 @@ var RC_TITLE_ALIAS = {
 var RC_NOTE_ORDER = ["guess", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "talk", "check", "gap", "type"];
 // 1.4：交给 AI 的任务。name 是反馈里说的名字，label 是菜单里的字，rules 是复制出去的规则（规格 4.8 的原文），back 是要贴回卡里的
 var RC_AI_TASKS = {
-  check1: { name: "核对第一遍", label: "核对第一遍（只给提示）", cls: "rc-prompt", pass: 1, tip: "逐问判断对不对，只给页码和关键词，不给答案" },
+  // 1.4.2：核对直接给答案、出处和原句，最后附导入用的 JSON（贴进“导入 AI 指正…”画到 PDF 上）
+  check1: { name: "核对第一遍", label: "核对第一遍（给答案和出处）", cls: "rc-prompt", pass: 1, tip: "逐问判断对不对；错的直接给正确答案、出处和原句，最后附 JSON，贴进“导入 AI 指正…”就画到 PDF 上" },
   guide: { name: "导读", label: "导读：该读哪里（不剧透）", tip: "研究问题、对象、主要发现各在哪一页哪一节，不先总结结论",
     rules: ["告诉我研究问题、对象、主要发现分别在第几页、哪一节、哪张图表找；每项给 1–3 个可以搜索的原文关键词，并用中文解释。", "先不要总结结论，不要替我填卡。"] },
   doubts: { name: "讲懂没懂的地方", label: "讲懂没懂的地方", tip: "只讲“没懂的地方”里记下的那几条",
     rules: ["只处理我列出的疑问。", "每条先用一句大白话说明，再说它在这篇论文里起什么作用。", "遇到统计或公式，先说每个符号是什么，再用简单数字演示。", "注明依据在第几页。"] },
-  check2: { name: "核对第二遍", label: "核对第二遍（只给提示）", cls: "rc-prompt", pass: 2, tip: "逐问判断对不对，只给页码和关键词，不给答案" },
+  check2: { name: "核对第二遍", label: "核对第二遍（给答案和出处）", cls: "rc-prompt", pass: 2, tip: "逐问判断对不对；错的直接给正确答案、出处和原句，最后附 JSON，贴进“导入 AI 指正…”就画到 PDF 上" },
   stitch: { name: "检查我的缝合公式", label: "检查我的缝合公式", tip: "作者借了哪些现成的东西，我的第 8 问漏了哪一环",
-    rules: ["分别找出作者借来的理论、数据、工具、方法、研究对象，注明出处。", "区分已有的、作者改的、作者新加的。", "检查我的公式漏了哪一环。", "先给提示，不替我改。"] },
+    rules: ["分别找出作者借来的理论、数据、工具、方法、研究对象，注明出处。", "区分已有的、作者改的、作者新加的。", "检查我的公式漏了哪一环。", "直接写出你认为对的公式（A + B + C → 新问题），每一块注明出处页码，我对照着改。"] },
   quiz: { name: "考考我", label: "考考我：三道题，一次一道", tip: "研究问题、方法、局限各一道，一次只问一道",
     rules: ["出 3 道题检验我是不是真懂：研究问题、方法、局限各一道。", "一次只问一道，等我答完再评、给页码，再问下一道。", "不要先给答案。"] },
   talk: { name: "检查三分钟讲稿", label: "检查三分钟讲稿", tip: "扮演听汇报的导师，先问我一个问题",
@@ -962,6 +963,770 @@ var RCData = {
   },
 };
 
+/* ---------- 1.4.2：AI 指正。AI 核对提问卡时给的出处，画在原文 PDF 上（规范：开发\设计\AI指正标注规范_v1草案.md） ----------
+   这一半只管数据，不碰 Zotero，可以单独测：读 AI 回复里的 JSON（rc-ai-review/1）、把字规范化、在一页的字里找原句、算框、
+   核对框里的字、写评论和标签、同一处证据合成一条、索引笔记。读 PDF 的字、让 Zotero 自己再核对一遍、建标注、记账、收件箱在 ReadingCard 的 air* 里。
+   找原句的办法照 scratchpad 里测过的 locate_quote.py：每个字 NFKC、转小写、只留字母和数字（空格、连字符、标点、全角半角都不碍事），
+   一页里只许有一处，宁可进“待核实”，不猜 */
+var RCAir = {
+  SCHEMA: "rc-ai-review/1",
+  // 颜色表示该怎么处理（规范第二节）。小写：Zotero 只认小写的十六进制
+  COLORS: { 读错: "#c2410c", 漏看: "#0f766e", 读对: "#64748b" },
+  RANK: { 读错: 3, 漏看: 2, 读对: 1 },
+  TAG: "AI指正",
+  INDEX_TAG: "AI指正索引",
+  // 原句规范化以后至少这么长才画（复查：6 个字太短，“is less”会落在“This lesson”中间）：西文、数字一个字算 1，中日韩的字算 1.5（大约 10 个字），见 longEnough
+  MIN: 15,
+  ZONE: 0.07, // 页眉页脚：上下各 7%。跨页的原句跳过这里的短行（页码、页眉）
+  // 提示词里 JSON 模板的占位字（airSpec 用它写模板；贴进来的全是这样的，就是把提示词贴进来了）
+  TPL: { quote: "原文那一句，逐字照抄", page: "印刷页码" },
+  TYPE_ALIAS: { 读错: "读错", 误读: "读错", 读反: "读错", 错: "读错", 不对: "读错", 漏看: "漏看", 遗漏: "漏看", 漏: "漏看", 漏掉: "漏看", 部分对: "漏看", 读对: "读对", 对: "读对", 正确: "读对", 待核实: "待核实", 存疑: "待核实", 不确定: "待核实" },
+  Q_NAMED: { guess: "guess", 猜: "guess", 先猜: "guess", talk: "talk", 讲: "talk", check: "check", 比: "check", gap: "gap", 补: "gap", type: "type", 类: "type" },
+
+  /* ---- 读 AI 的回复：整段贴进来，认出最后那段 ```json；收件箱里的文件整个就是 JSON ---- */
+  extract(raw) {
+    const s = String(raw || "").replace(/\r\n?/g, "\n").replace(/^﻿/, "");
+    // ```json … ```（``` 要单独占一行的开头）；回复被截断、最后一段没有收尾的 ``` 也认
+    const fenced = [];
+    for (const m of s.matchAll(/(?:^|\n)[ \t]*```[ \t]*[A-Za-z]*[ \t]*\n([\s\S]*?)(?:\n[ \t]*```|$)/g)) if (/^\s*[{[]/.test(m[1])) fenced.push(m[1]);
+    // 没有 ``` 围起来（有的网页把它吃掉了）：从 {"schema": 起，到配对的 } 为止；整段就是 JSON 的（收件箱里的文件）
+    const loose = [];
+    for (const m of s.matchAll(/\{\s*"schema"\s*:/g)) loose.push(RCAir.balanced(s, m.index));
+    if (/^\s*\{/.test(s)) loose.push(s);
+    const cand = [...loose, ...fenced]; // 下面倒着试：先试最后一段 ```json
+    if (!cand.length) return { ok: false, err: "nojson" };
+    let last = null;
+    for (const c of cand.reverse()) {
+      const r = RCAir.json(c);
+      if (r.ok && r.v && typeof r.v === "object" && !Array.isArray(r.v) && (r.v.schema === RCAir.SCHEMA || (!r.v.schema && Array.isArray(r.v.items)))) return { ok: true, v: r.v };
+      if (r.ok && r.v && typeof r.v === "object" && r.v.schema && r.v.schema !== RCAir.SCHEMA) return { ok: false, err: "schema", schema: String(r.v.schema) };
+      if (!last) last = r;
+    }
+    return { ok: false, err: last && !last.ok ? "bad" : "nojson", line: last && last.line };
+  },
+  /* 从 s[i] 的 { 起，到和它配对的 } 为止（字符串里的括号不算）；没配上（回复被截断）就到末尾 */
+  balanced(s, i) {
+    let depth = 0;
+    let str = false;
+    let esc = false;
+    for (let k = i; k < s.length; k++) {
+      const c = s[k];
+      if (str) {
+        if (esc) esc = false;
+        else if (c === "\\") esc = true;
+        else if (c === '"') str = false;
+      } else if (c === '"') str = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && !--depth) return s.slice(i, k + 1);
+    }
+    return s.slice(i);
+  },
+  /* JSON.parse；末尾多出来的逗号（AI 常写）去掉再试一次。出错时记下第几行 */
+  json(t) {
+    const src = String(t).trim();
+    let line = 0;
+    for (const s of [src, src.replace(/,(\s*[}\]])/g, "$1")]) {
+      try {
+        return { ok: true, v: JSON.parse(s) };
+      } catch (e) {
+        if (!line) {
+          const m = String(e && e.message).match(/line (\d+)/);
+          line = m ? Number(m[1]) : 0;
+        }
+      }
+    }
+    return { ok: false, line };
+  },
+  str(v) {
+    return v === undefined || v === null ? "" : typeof v === "string" ? v.trim() : typeof v === "number" && isFinite(v) ? String(v) : "";
+  },
+  /* 哪一问：q1–q8、guess、talk、check、gap、type；也认“Q4”“4”“第 4 问”“讲”。认不出是 null */
+  qKey(v) {
+    const s = String(v === undefined || v === null ? "" : v).normalize("NFKC").trim().toLowerCase().replace(/^第\s*/, "").replace(/\s*问$/, "");
+    const m = s.match(/^q?\s*([1-8])$/);
+    if (m) return "q" + m[1];
+    return RCAir.Q_NAMED[s] || null;
+  },
+  /* 编号里带着遍和题：2-4a → 第 2 遍、q4；3-讲a → 第 3 遍、talk */
+  fromId(id) {
+    const m = String(id || "").normalize("NFKC").match(/^\s*([123])\s*[-–—－]\s*([1-8]|讲|猜|比|补|类)/);
+    return m ? { pass: Number(m[1]), q: RCAir.qKey(m[2]) } : { pass: 0, q: null };
+  },
+  /* 标签 AI-Q4、AI-讲（规范第七节）；猜、比、补、类照它们在卡上的叫法 */
+  qTag(k) {
+    const f = RC_FIELDS[k];
+    if (!f) return "";
+    return /^\d$/.test(f.no) ? "AI-Q" + f.no : "AI-" + f.no;
+  },
+  /* 图上的框：{ page, label, rect: [x0, y0, x1, y1], pageIndex? }，rect 是占这一页的比例（0–1），从左上角量。
+     pageIndex（PDF 里的第几页，从 0 数）：印的页码和 PDF 的页序对不上时用；图没写自己的页码时跟着这一条的 pageIndex */
+  figs(x, page, pageIndex) {
+    const list = Array.isArray(x) ? x : x && typeof x === "object" ? [x] : [];
+    const pi = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+    return list
+      .filter((f) => f && typeof f === "object")
+      .map((f) => {
+        const r = Array.isArray(f.rect) && f.rect.length === 4 ? f.rect.map(Number) : null;
+        const ok = r && r.every((v) => isFinite(v) && v >= 0 && v <= 1) && r[2] > r[0] && r[3] > r[1];
+        const own = RCAir.str(f.page);
+        return { page: own || page, pageIndex: pi(f.pageIndex) ?? (own ? null : pageIndex), label: RCAir.str(f.label), rect: ok ? r : null };
+      });
+  },
+  normItem(x, i) {
+    const S = RCAir.str;
+    x = x && typeof x === "object" ? x : {};
+    const id = S(x.id) || `未编号${i + 1}`;
+    const from = RCAir.fromId(id);
+    const type = RCAir.TYPE_ALIAS[S(x.type)] || "";
+    const pass = [1, 2, 3].includes(Number(x.pass)) ? Number(x.pass) : from.pass;
+    const page = S(x.page);
+    const pageIndex = Number.isInteger(x.pageIndex) && x.pageIndex >= 0 ? x.pageIndex : null;
+    return {
+      id,
+      pass,
+      q: RCAir.qKey(x.q) || from.q,
+      type: type || "待核实",
+      badType: !type,
+      issue: S(x.issue),
+      quote: S(x.quote),
+      page,
+      pageIndex,
+      zh: S(x.zh),
+      keywords: S(x.keywords),
+      fix: S(x.fix),
+      draw: x.draw === true,
+      figs: RCAir.figs(x.figure, page, pageIndex),
+    };
+  },
+  /* 整段回复 → { ok, v: { schema, attachmentKey, paper, batch, items, habits } }；不行就 { ok: false, err, line } */
+  parse(raw) {
+    const got = RCAir.extract(raw);
+    if (!got.ok) return got;
+    const v = got.v;
+    if (!Array.isArray(v.items) || !v.items.length) return { ok: false, err: "noitems" };
+    const items = v.items.map((x, i) => RCAir.normItem(x, i));
+    // 复查：把提示词（里面有 JSON 模板）当成回复贴进来了：每一条都还是模板的占位字
+    if (items.every((x) => x.quote === RCAir.TPL.quote || x.page === RCAir.TPL.page)) return { ok: false, err: "template" };
+    const habits = (Array.isArray(v.habits) ? v.habits : typeof v.habits === "string" ? [v.habits] : []).map(RCAir.str).filter(Boolean).slice(0, 5);
+    return { ok: true, v: { attachmentKey: RCAir.str(v.attachmentKey).toUpperCase(), paper: RCAir.str(v.paper), batch: RCAir.str(v.batch), items, habits } };
+  },
+  /* 这一批的指纹：同一批再贴一次时认得出（编号、类别、原句、页码、改正都一样） */
+  sig(v) {
+    return RCAir.hash(JSON.stringify(v.items.map((x) => [x.id, x.type, x.quote, x.page, x.pageIndex, x.fix, x.figs.map((f) => [f.page, f.pageIndex, f.rect])])));
+  },
+  /* FNV-1a，32 位，十六进制。只拿来比自己写过的东西 */
+  hash(s) {
+    let h = 0x811c9dc5;
+    const t = String(s);
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  },
+
+  /* ---- 字：每个字单独规范化（NFKC、小写、只留字母和数字），原句和 PDF 两边一样做，位置能一一对回去 ---- */
+  _nc: new Map(),
+  normChar(c) {
+    let n = RCAir._nc.get(c);
+    if (n === undefined) {
+      n = c.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      if (RCAir._nc.size < 20000) RCAir._nc.set(c, n);
+    }
+    return n;
+  },
+  /* 整句先 NFKC 一遍再逐字做：Zotero 读出来的日文有时是拆开的（“て”加一个浊点 U+3099），合起来才和原句的“で”一样 */
+  norm(s) {
+    let o = "";
+    for (const c of String(s || "").normalize("NFKC")) o += RCAir.normChar(c);
+    return o;
+  },
+  /* 中文、日文的字（汉字、平假名、片假名）：词和词之间不空格，换行处、字和字之间都不算词的边界 */
+  cjk(c) {
+    return /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(c || "");
+  },
+  /* 原句够不够长（复查）：规范化以后西文、数字、韩文一个字算 1，中文、日文的字算 1.5，加起来至少 MIN（15：西文 15 个字母，中日文 10 个字） */
+  longEnough(needle) {
+    let w = 0;
+    for (const c of needle) w += RCAir.cjk(c) ? 1.5 : 1;
+    return w >= RCAir.MIN;
+  },
+  /* 词的边界（复查：“the rapists”不能落在“therapists”里）。ci 是命中的第一个字（side = -1，看它前面）或最后一个字（side = 1，看它后面）。
+     两边都是西文的字母或数字、在同一行、中间没有空隙，就是同一个词的中间；换行算边界，行末的连字符接着下一行的小写字母不算（断开的同一个词）。
+     中文、日文的字不看边界 */
+  edge(P, ci, side) {
+    const ch = P.chars[ci];
+    const word = (c) => !!c && /[\p{L}\p{N}]/u.test(c) && !RCAir.cjk(c);
+    let k = ci + side;
+    while (P.chars[k] && /^\p{M}+$/u.test(P.chars[k].c)) k += side; // 跟在字后面的结合符号（重音、浊点）是这个字的一部分
+    const nb = P.chars[k];
+    if (!nb || !word(ch.c)) return true;
+    const hy = (c) => /^[-‐‑­]$/.test(c || "");
+    // 换行：前一行末尾是连字符、这一行开头是小写字母，是断开的同一个词
+    const broken = (a, b) => a && b && a.line !== b.line && hy(a.c) && /\p{Ll}/u.test(b.c);
+    if (nb.line !== ch.line) return side < 0 ? !broken(nb, ch) : true;
+    if (side > 0 && hy(nb.c)) {
+      let m = k + 1;
+      while (P.chars[m] && !P.chars[m].c.trim()) m++;
+      if (broken(nb, P.chars[m])) return false;
+    }
+    if (!word(nb.c)) return true;
+    const gap = side < 0 ? ch.x0 - nb.x1 : nb.x0 - ch.x1;
+    return gap > 0.15 * (ch.y1 - ch.y0); // 没有空格字、靠空隙分开的词
+  },
+  /* 页码只留那个数或页码本身（“p.640”“第 640 页”“640页” → “640”），写进句子时前后再加“第 … 页” */
+  pageText(s) {
+    return String(s || "").normalize("NFKC").trim().replace(/^(?:第|pp?\.?|page|s\.)\s*/i, "").replace(/\s*页$/, "").trim();
+  },
+  /* 页码的说法：“640”“p.640”“第 640 页”“639–640”。返回几个数（范围最多 5 页）；没有数是空的 */
+  pageNums(s) {
+    const t = String(s || "").normalize("NFKC");
+    const m = t.match(/(\d{1,5})(?:\s*[-–—~〜至到]\s*(\d{1,5}))?/);
+    if (!m) return [];
+    const a = Number(m[1]);
+    let b = m[2] ? Number(m[2]) : a;
+    if (b < a) b = a;
+    const out = [];
+    for (let n = a; n <= Math.min(b, a + 4); n++) out.push(n);
+    return out;
+  },
+
+  /* ---- 一页的字：pdf.js 的 textContent（一段一段的字，各有起点、宽度、字号），拆成一个一个字的位置 ----
+     items: [{ str, transform: [a, b, c, d, e, f], width, fontName, hasEOL }]，坐标是 PDF 的用户空间（左下角起，和 Zotero 的标注一样）；
+     styles: { fontName: { fontFamily, ascent, descent, vertical } }；measure(字, 字体族) 给这个字的相对宽度。
+     一段字里每个字的宽度按 measure 的比例分（规格：按比例在一段字里截），横排、正着的字才能画；斜的、竖排的记 odd，找到了也只进“待核实” */
+  page(pageIndex, view, items, styles, measure) {
+    const v = (view || [0, 0, 612, 792]).map(Number);
+    const H = v[3] - v[1] || 792;
+    const chars = [];
+    const lines = [];
+    let line = null;
+    const meas = measure || RCAir.measure0;
+    for (const it of items || []) {
+      const str = String((it && it.str) || "");
+      if (!str) {
+        if (it && it.hasEOL && line) line.eol = true;
+        continue;
+      }
+      const t = (it.transform || [1, 0, 0, 1, 0, 0]).map(Number);
+      const [a, b, c, d, e, f] = t;
+      const fh = Math.hypot(c, d) || Math.abs(Number(it.height)) || 10;
+      const st = (styles && styles[it.fontName]) || {};
+      const odd = !(a > 0 && d > 0 && Math.abs(b) <= Math.abs(a) * 0.02 && Math.abs(c) <= Math.abs(d) * 0.02) || !!st.vertical;
+      let asc = Number(st.ascent);
+      let desc = Number(st.descent);
+      if (!(asc > 0.5 && asc < 1.2)) asc = 0.8;
+      if (!(desc < 0 && desc > -0.5)) desc = -0.2;
+      const w = Math.max(0, Number(it.width) || 0);
+      const lw = Math.max(fh, line ? line.fh : 0);
+      const fresh = !line || odd || line.odd || line.eol || Math.abs(f - line.base) > 0.5 * lw || e < line.x1 - lw || e > line.x1 + 4 * lw;
+      if (fresh) {
+        line = { base: f, fh, x1: e, odd, eol: false, y0: Infinity, y1: -Infinity, n: 0 };
+        lines.push(line);
+      }
+      const li = lines.length - 1;
+      const cps = [...str];
+      const ws = cps.map((ch) => Math.max(0, Number(meas(ch, st.fontFamily)) || 0));
+      const sum = ws.reduce((s, x) => s + x, 0);
+      const k = sum > 0 && w > 0 ? w / sum : 0;
+      let x = e;
+      const y0 = f + desc * fh;
+      const y1 = f + asc * fh;
+      for (let i = 0; i < cps.length; i++) {
+        const cw = k ? ws[i] * k : w > 0 ? w / cps.length : 0;
+        chars.push({ c: cps[i], x0: x, x1: x + cw, y0, y1, line: li, odd: odd || !(w > 0) });
+        x += cw;
+      }
+      line.x1 = Math.max(line.x1, e + w);
+      line.y0 = Math.min(line.y0, y0);
+      line.y1 = Math.max(line.y1, y1);
+      line.n += RCAir.norm(str).length;
+      if (it.hasEOL) line.eol = true;
+    }
+    // 页眉页脚里的短行（页码、刊名那一行）：跨页找原句时跳过
+    for (const L of lines) L.zone = L.n <= 80 && (L.y0 >= v[3] - RCAir.ZONE * H || L.y1 <= v[1] + RCAir.ZONE * H);
+    return { pageIndex, view: v, chars, lines };
+  },
+  /* 测试和量不了字宽时用：中日韩的字一个字宽，空格窄，别的半个字宽 */
+  measure0(ch) {
+    return /[ᄀ-ᇿ⺀-鿿가-힯豈-﫿！-｠　-〿]/.test(ch) ? 1 : /\s/.test(ch) ? 0.28 : 0.55;
+  },
+  /* 几页的字连成一串规范化以后的字，map[i] = [第几页, 这一页的第几个字] */
+  index(pages, skipZones) {
+    let s = "";
+    const map = [];
+    for (const P of pages) {
+      let last = null; // 上一个有字的字：{ c, ci, at }。后面跟着的结合符号（浊点这类）和它合起来算一个字，和 norm() 一样
+      for (let ci = 0; ci < P.chars.length; ci++) {
+        const ch = P.chars[ci];
+        if (skipZones && P.lines[ch.line].zone) continue;
+        if (last && /^\p{M}+$/u.test(ch.c)) {
+          const n2 = RCAir.normChar((last.c + ch.c).normalize("NFKC"));
+          s = s.slice(0, last.at) + n2;
+          map.length = last.at;
+          for (let u = 0; u < n2.length; u++) map.push([P.pageIndex, last.ci]);
+          last.c += ch.c;
+          continue;
+        }
+        const n = RCAir.normChar(ch.c);
+        if (!n) {
+          if (ch.c.trim()) last = null;
+          continue;
+        }
+        last = { c: ch.c, ci, at: s.length };
+        s += n;
+        for (let u = 0; u < n.length; u++) map.push([P.pageIndex, ci]);
+      }
+    }
+    return { s, map };
+  },
+  findAll(hay, needle) {
+    const out = [];
+    if (!needle) return out;
+    let i = hay.indexOf(needle);
+    while (i >= 0) {
+      out.push(i);
+      i = hay.indexOf(needle, i + 1);
+    }
+    return out;
+  },
+  /* 一处命中 → { start: 起始页, end: 结束页, by: { 页: [字的下标…] }, segs: [[页, 第一个字, 最后一个字]…] } */
+  hit(ix, at, len) {
+    const by = {};
+    for (let k = at; k < at + len; k++) {
+      const [p, ci] = ix.map[k];
+      const a = by[p] || (by[p] = []);
+      if (a[a.length - 1] !== ci) a.push(ci);
+    }
+    const ps = Object.keys(by).map(Number).sort((x, y) => x - y);
+    const segs = ps.map((p) => [p, by[p][0], by[p][by[p].length - 1]]);
+    return { start: ps[0], end: ps[ps.length - 1], by, segs, key: segs.map((s) => s[0] + ":" + s[1] + "-" + s[2]).join("|") };
+  },
+  /* 在第 p 页起头的命中：这一页里的（整页的字，不跳页眉页脚），和从这一页跨到下一页的（跳过两页的页眉页脚）。
+     whole：两头都在词的边界上（复查：头尾落在一个词中间的，只算“对上半个词”，不画） */
+  hitsFrom(doc, p, needle) {
+    const P = doc.page(p);
+    if (!P) return [];
+    const out = [];
+    const mark = (h) => {
+      const A = doc.page(h.start);
+      const B = doc.page(h.end);
+      h.whole = RCAir.edge(A, h.by[h.start][0], -1) && RCAir.edge(B, h.by[h.end][h.by[h.end].length - 1], 1);
+      return h;
+    };
+    const ix = RCAir.index([P], false);
+    for (const at of RCAir.findAll(ix.s, needle)) out.push(mark(RCAir.hit(ix, at, needle.length)));
+    const N = doc.page(p + 1);
+    if (N) {
+      const ix2 = RCAir.index([P, N], true);
+      for (const at of RCAir.findAll(ix2.s, needle)) {
+        const h = RCAir.hit(ix2, at, needle.length);
+        if (h.start === p && h.end === p + 1) out.push(mark(h));
+      }
+    }
+    return out;
+  },
+  /* 半全局编辑距离（Sellers）：原句和 PDF 只差几个字时，说清楚 PDF 里是什么。只用来写“待核实”的原因，不拿来画 */
+  fuzzy(hay, needle, maxErr) {
+    const m = needle.length;
+    if (!m || !hay) return null;
+    let prev = new Array(m + 1);
+    let prevSt = new Array(m + 1).fill(0);
+    for (let i = 0; i <= m; i++) prev[i] = i;
+    let best = null;
+    for (let j = 1; j <= hay.length; j++) {
+      const cur = new Array(m + 1);
+      const curSt = new Array(m + 1);
+      cur[0] = 0;
+      curSt[0] = j;
+      const hc = hay[j - 1];
+      for (let i = 1; i <= m; i++) {
+        const a = prev[i - 1] + (needle[i - 1] === hc ? 0 : 1);
+        const b = prev[i] + 1;
+        const c = cur[i - 1] + 1;
+        if (a <= b && a <= c) {
+          cur[i] = a;
+          curSt[i] = prevSt[i - 1];
+        } else if (b <= c) {
+          cur[i] = b;
+          curSt[i] = prevSt[i];
+        } else {
+          cur[i] = c;
+          curSt[i] = curSt[i - 1];
+        }
+      }
+      if (cur[m] <= maxErr && (!best || cur[m] < best.err)) best = { start: curSt[m], end: j, err: cur[m] };
+      prev = cur;
+      prevSt = curSt;
+    }
+    return best;
+  },
+  /* 命中的字 → 每行一个框（这一行里连着的字合起来；隔得远的分开），按原文的先后排：第一个框里是原句的第一个字，最后一个框里是最后一个字 */
+  rectsFor(P, cis) {
+    const out = [];
+    let g = null;
+    for (const ci of cis) {
+      const ch = P.chars[ci];
+      if (!ch || !ch.c.trim() || !(ch.x1 > ch.x0)) continue;
+      const fh = ch.y1 - ch.y0;
+      if (g && g.line === ch.line && ch.x0 - g.r[2] <= 3 * fh && ch.x1 >= g.r[0] - fh) {
+        g.r[0] = Math.min(g.r[0], ch.x0);
+        g.r[1] = Math.min(g.r[1], ch.y0);
+        g.r[2] = Math.max(g.r[2], ch.x1);
+        g.r[3] = Math.max(g.r[3], ch.y1);
+      } else {
+        g = { line: ch.line, r: [ch.x0, ch.y0, ch.x1, ch.y1] };
+        out.push(g);
+      }
+    }
+    return out.map((x) => x.r.map((n) => Math.round(n * 1000) / 1000));
+  },
+  /* 照 Zotero 读框里的字的办法（getRangeByHighlight）：从中心落在第一个框里的第一个字，到中心落在最后一个框里的最后一个字 */
+  readBack(P, rects) {
+    if (!P || !rects || !rects.length) return "";
+    const inR = (ch, r) => {
+      const cx = (ch.x0 + ch.x1) / 2;
+      const cy = (ch.y0 + ch.y1) / 2;
+      return cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3];
+    };
+    const ok = (ch) => ch.c.trim() && ch.x1 > ch.x0;
+    let a = -1;
+    let b = -1;
+    for (let i = 0; i < P.chars.length; i++)
+      if (ok(P.chars[i]) && inR(P.chars[i], rects[0])) {
+        a = i;
+        break;
+      }
+    for (let i = P.chars.length - 1; i >= 0; i--)
+      if (ok(P.chars[i]) && inR(P.chars[i], rects[rects.length - 1])) {
+        b = i;
+        break;
+      }
+    return a < 0 || b < a ? "" : P.chars.slice(a, b + 1).map((c) => c.c).join("");
+  },
+  /* 原文那几个字连成好读的一句：换行处补一个空格（中日韩的字之间不补），行末的连字符接着小写字母时去掉 */
+  sourceText(P, cis) {
+    if (!cis.length) return "";
+    const cjk = (c) => /[⺀-鿿가-힯豈-﫿＀-￯　-〿]/.test(c || "");
+    let out = "";
+    let prev = null;
+    for (let ci = cis[0]; ci <= cis[cis.length - 1]; ci++) {
+      const ch = P.chars[ci];
+      if (prev !== null && ch.line !== prev) {
+        const last = out.slice(-1);
+        if (last === "-" && /\p{Ll}/u.test(ch.c)) out = out.slice(0, -1);
+        else if (!(cjk(last) && cjk(ch.c)) && last !== " " && ch.c !== " ") out += " ";
+      }
+      out += ch.c;
+      prev = ch.line;
+    }
+    return out.replace(/\s+/g, " ").trim();
+  },
+
+  /* ---- 页码 → 第几页（从 0 数）。pm: { n 页数, labels: PDF 自己的页码（没有就是 null）, zot(i) Zotero 会给这一页记的页码, printed: 页眉页脚里印的页码比实际多几（认不出是 null） } ----
+     AI 写的是印在页面上的页码。先只按这一页自己的名字找：PDF 自己的页码、Zotero 记的页码（你改过的，照着接下去）、页眉页脚里印的页码；
+     都对不上，才当成“PDF 的第几页”（byIndex，索引里注明印的是第几页）。写了 pageIndex（从 0 数）就只看那一页。
+     复查改：以前几种说法一起算，带封面页、前面有罗马数字页码的 PDF 一个页码有两个候选页：图定不下是哪一页，原句的页码写错一两页也照样画 */
+  pages(pm, page, pageIndex) {
+    if (Number.isInteger(pageIndex)) return { list: pageIndex >= 0 && pageIndex < pm.n ? [pageIndex] : [], byIndex: false };
+    const raw = String(page || "").normalize("NFKC").trim();
+    if (!raw) return { list: [], byIndex: false };
+    const bare = RCAir.pageText(raw).toLowerCase();
+    const nums = RCAir.pageNums(raw).map(String);
+    const set = new Set();
+    for (let i = 0; i < pm.n; i++) {
+      const names = [];
+      if (pm.labels && pm.labels[i] != null) names.push(String(pm.labels[i]).normalize("NFKC").trim().toLowerCase());
+      const z = String(pm.zot(i)).normalize("NFKC").trim().toLowerCase();
+      if (z !== String(i + 1)) names.push(z); // 没改过的 Zotero 页码就是第几页，不算这一页的名字
+      if (names.includes(bare) || nums.some((n) => names.includes(n))) set.add(i);
+    }
+    if (pm.printed !== null && pm.printed !== undefined)
+      for (const n of nums) {
+        const i = Number(n) - pm.printed - 1;
+        if (i >= 0 && i < pm.n) set.add(i);
+      }
+    if (set.size) return { list: [...set].sort((a, b) => a - b), byIndex: false };
+    for (const n of nums) if (Number(n) >= 1 && Number(n) <= pm.n) set.add(Number(n) - 1);
+    return { list: [...set].sort((a, b) => a - b), byIndex: set.size > 0 };
+  },
+  candidates(pm, page, pageIndex) {
+    return RCAir.pages(pm, page, pageIndex).list;
+  },
+  /* 页眉页脚里印的页码：只有一个数（最多 4 位）的那种短行。好几页都对得上同一个差值，才算认出来 */
+  printedOffset(pages) {
+    const offs = [];
+    for (const P of pages) {
+      if (!P) continue;
+      const nums = new Set();
+      for (let li = 0; li < P.lines.length; li++) {
+        const L = P.lines[li];
+        if (!L.zone) continue;
+        const t = P.chars.filter((c) => c.line === li).map((c) => c.c).join("").normalize("NFKC");
+        const m = t.replace(/[\s\-–—·•|()]/g, "").match(/^(\d{1,4})$/);
+        if (m) nums.add(Number(m[1]));
+      }
+      for (const n of nums) offs.push(n - (P.pageIndex + 1));
+    }
+    if (!offs.length) return null;
+    const count = {};
+    for (const o of offs) count[o] = (count[o] || 0) + 1;
+    const [best, c] = Object.entries(count).sort((x, y) => y[1] - x[1])[0];
+    const pagesWith = pages.filter(Boolean).length;
+    return c >= 2 || (pagesWith === 1 && c === 1) ? Number(best) : null;
+  },
+
+  /* ---- 一条原句 → { ok, page, segs, rects, nextRects, text, needle, byIndex } 或 { ok: false, why } ----
+     doc: { n, page(i) → 一页的字（RCAir.page 的结果），pm }。规则（规范第八节）：
+     原句够长（longEnough）；只在候选页（和前一页跨过来的）里找；头尾都在词的边界上、正好一处才画；
+     没有、好几处、只对上半个词、只在别的页有、只差几个字，都进“待核实”，原因写清楚 */
+  locate(doc, it) {
+    const needle = RCAir.norm(it.quote);
+    if (!it.quote) return { ok: false, why: "没有原句" };
+    if (!RCAir.longEnough(needle)) return { ok: false, why: "原句太短，定位不可靠" };
+    const pg = RCAir.pages(doc.pm, it.page, it.pageIndex);
+    const C = pg.list;
+    const given = RCAir.pageText(it.page);
+    if (!C.length) return { ok: false, why: given || Number.isInteger(it.pageIndex) ? `PDF 里没有第 ${given || it.pageIndex + 1} 页` : "没写页码", where: RCAir.elsewhere(doc, needle, []) };
+    const starts = [...new Set([...C, ...C.map((c) => c - 1)])].filter((p) => p >= 0 && p < doc.n).sort((a, b) => a - b);
+    const seen = new Set();
+    const hits = [];
+    const half = [];
+    for (const p of starts) {
+      for (const h of RCAir.hitsFrom(doc, p, needle)) {
+        const near = C.includes(h.start) || (C.includes(h.start + 1) && h.end === h.start + 1);
+        if (!near || seen.has(h.key)) continue;
+        seen.add(h.key);
+        (h.whole ? hits : half).push(h);
+      }
+    }
+    const pageName = (p) => RCAir.pageName(doc.pm, p);
+    if (hits.length > 1) return { ok: false, why: `第 ${given || pageName(C[0])} 页有 ${hits.length} 处一样的字，原句要再长一点` };
+    if (!hits.length) {
+      const w = RCAir.elsewhere(doc, needle, C);
+      if (w) return { ok: false, why: `原句在第 ${w} 页，和给的第 ${given || pageName(C[0])} 页对不上`, where: w };
+      if (half.length) return { ok: false, why: "原句的头或尾在 PDF 里落在一个词的中间（只对上半个词），没画" };
+      // 只差几个字：说一句 PDF 里是什么（不画）
+      for (const p of C) {
+        const P = doc.page(p);
+        if (!P) continue;
+        const ix = RCAir.index([P], false);
+        const f = RCAir.fuzzy(ix.s, needle, Math.max(1, Math.floor(needle.length * 0.15)));
+        if (f) {
+          const cis = [...new Set(ix.map.slice(f.start, f.end).map((x) => x[1]))];
+          const pdf = RCAir.sourceText(P, cis);
+          return { ok: false, why: `原句和 PDF 里的字有出入（差 ${f.err} 个字），PDF 里是“${pdf.length > 60 ? pdf.slice(0, 60) + "…" : pdf}”` };
+        }
+      }
+      return { ok: false, why: `第 ${given || pageName(C[0])} 页找不到这句原文` };
+    }
+    const h = hits[0];
+    const P = doc.page(h.start);
+    const N = h.end !== h.start ? doc.page(h.end) : null;
+    if ([h.start, h.end].some((p) => h.by[p] && h.by[p].some((ci) => doc.page(p).chars[ci].odd))) return { ok: false, why: "这一句是斜排或竖排的，没画" };
+    const rects = RCAir.rectsFor(P, h.by[h.start]);
+    const nextRects = N ? RCAir.rectsFor(N, h.by[h.end]) : null;
+    if (!rects.length || (N && !nextRects.length)) return { ok: false, why: "这一句的字没有位置，没画" };
+    // 先用这一页的字核对一遍：框里读出来的字（照 Zotero 的读法）规范化以后要和原句一样
+    const back = RCAir.readBack(P, rects) + (N ? RCAir.readBack(N, nextRects) : "");
+    if (RCAir.norm(back) !== needle) return { ok: false, why: "框里的字和原句对不上，没画" };
+    const text = RCAir.sourceText(P, h.by[h.start]) + (N ? " " + RCAir.sourceText(N, h.by[h.end]) : "");
+    return { ok: true, page: h.start, key: h.key, by: h.by, segs: h.segs, rects, nextRects, text, needle, byIndex: pg.byIndex };
+  },
+  /* 候选页以外的地方：整篇里正好一处（头尾在词的边界上）就说是第几页（只写进原因，不画） */
+  elsewhere(doc, needle, C) {
+    const found = [];
+    for (let p = 0; p < doc.n && found.length < 2; p++) {
+      if (!doc.page(p)) continue;
+      for (const h of RCAir.hitsFrom(doc, p, needle)) if (h.whole && !C.includes(h.start)) found.push(h.start);
+    }
+    return found.length === 1 ? RCAir.pageName(doc.pm, found[0]) : "";
+  },
+  /* 跟人说第几页时用哪个数：PDF 自己的页码；没有的话页眉页脚里印的页码；都没有就是 Zotero 记的页码 */
+  pageName(pm, p) {
+    if (pm.labels && pm.labels[p]) return String(pm.labels[p]);
+    if (pm.printed !== null && pm.printed !== undefined) return String(p + 1 + pm.printed);
+    return String(pm.zot(p));
+  },
+  /* 图上的框：比例（左上角起）→ PDF 的用户空间。页面转过（/Rotate）也照显示出来的样子算；太小的框放大到 10 pt（Zotero 的下限） */
+  figRect(view, rotate, r) {
+    const [vx0, vy0, vx1, vy1] = view;
+    const W = vx1 - vx0;
+    const H = vy1 - vy0;
+    const rot = (((Number(rotate) || 0) % 360) + 360) % 360;
+    const pt = (fx, fy) =>
+      rot === 90 ? [vx0 + fy * W, vy0 + fx * H] : rot === 180 ? [vx1 - fx * W, vy0 + fy * H] : rot === 270 ? [vx1 - fy * W, vy1 - fx * H] : [vx0 + fx * W, vy1 - fy * H];
+    const a = pt(r[0], r[1]);
+    const b = pt(r[2], r[3]);
+    let x0 = Math.min(a[0], b[0]);
+    let x1 = Math.max(a[0], b[0]);
+    let y0 = Math.min(a[1], b[1]);
+    let y1 = Math.max(a[1], b[1]);
+    const grow = (lo, hi, min, L, U) => {
+      if (hi - lo >= min) return [lo, hi];
+      const c = (lo + hi) / 2;
+      let l = c - min / 2;
+      let u = c + min / 2;
+      if (l < L) [l, u] = [L, L + min];
+      if (u > U) [l, u] = [U - min, U];
+      return [l, u];
+    };
+    [x0, x1] = grow(x0, x1, 10, vx0, vx1);
+    [y0, y1] = grow(y0, y1, 10, vy0, vy1);
+    return [x0, y0, x1, y1].map((n) => Math.round(n * 1000) / 1000);
+  },
+
+  /* ---- 评论（规范第六节）：编号｜类别 · 问题；原句：中文（原文关键词）；改正｜……。同一处的几条：编号各一行，改正里分别写 ---- */
+  comment(items) {
+    const L = items.map((x) => `${x.id}｜${x.type}${x.issue ? " · " + x.issue : ""}`);
+    const one = items.find((x) => x.zh || x.keywords) || {};
+    const fig = items.length === 1 && items[0].fig ? items[0].fig : null;
+    if (fig) L.push(`图：${[fig.label, one.zh].filter(Boolean).join("　")}${one.keywords ? `（${one.keywords}）` : ""}`);
+    else if (one.zh || one.keywords) L.push(`原句：${one.zh || ""}${one.keywords ? `（${one.keywords}）` : ""}`);
+    const fixes = items.filter((x) => x.fix);
+    if (fixes.length) {
+      const head = items.some((x) => x.type === "读错" || x.type === "漏看") ? "改正" : "说明";
+      L.push(`${head}｜` + (fixes.length === 1 && items.length === 1 ? fixes[0].fix : fixes.map((x) => `${x.id}：${x.fix}`).join("　")));
+    }
+    return L.join("\n");
+  },
+  tags(items) {
+    const set = new Set([RCAir.TAG]);
+    for (const x of items) {
+      if (x.pass) set.add(`AI-第${x.pass}遍`);
+      if (x.q && RCAir.qTag(x.q)) set.add(RCAir.qTag(x.q));
+      if (RCAir.COLORS[x.type]) set.add("AI-" + x.type);
+    }
+    return [...set];
+  },
+  /* 同一处证据合成一条（规范第六节：落在同一句话上只画一条）。复查改：以前只认起止字完全一样的；现在同一页上范围有重叠的
+     （一条引整句、一条引其中半句也算）都合成一条，范围取并集，颜色取最严重的（读错 > 漏看 > 读对），评论里分别写编号。
+     list 里每条有 loc（locate 的结果）。返回 [{ items, loc, color }]：几条合起来的 loc 按并集重新算框、字和 needle（Zotero 再核对时对照它） */
+  groups(doc, list) {
+    const ov = (a, b) => a.loc.segs.some((s) => b.loc.segs.some((t) => s[0] === t[0] && s[1] <= t[2] && t[1] <= s[2]));
+    const out = [];
+    for (const x of list) {
+      const hit = out.filter((g) => g.items.some((y) => ov(x, y)));
+      if (!hit.length) {
+        out.push({ items: [x] });
+        continue;
+      }
+      hit[0].items.push(x);
+      for (const o of hit.slice(1)) {
+        hit[0].items.push(...o.items);
+        out.splice(out.indexOf(o), 1);
+      }
+    }
+    const order = new Map(list.map((x, i) => [x, i]));
+    for (const g of out) {
+      g.items.sort((a, b) => order.get(a) - order.get(b));
+      g.loc = g.items.length === 1 ? g.items[0].loc : RCAir.union(doc, g.items.map((x) => x.loc));
+      const top = g.items.reduce((m, x) => (RCAir.RANK[x.type] > RCAir.RANK[m.type] ? x : m), g.items[0]);
+      g.color = RCAir.COLORS[top.type];
+    }
+    return out;
+  },
+  /* 几段命中的并集：每一页把命中的字合起来（都是字母、数字，和一条原句命中时一样），重新算框、原文那几个字、规范化以后的字 */
+  union(doc, locs) {
+    const by = {};
+    for (const L of locs) for (const [p, cis] of Object.entries(L.by)) by[p] = [...new Set([...(by[p] || []), ...cis])].sort((a, b) => a - b);
+    const ps = Object.keys(by).map(Number).sort((a, b) => a - b);
+    const start = ps[0];
+    const end = ps[ps.length - 1];
+    const P = doc.page(start);
+    const N = end !== start ? doc.page(end) : null;
+    const segs = ps.map((p) => [p, by[p][0], by[p][by[p].length - 1]]);
+    // 和 index() 一样：跟在字后面的结合符号（浊点这类）并进这个字
+    const one = (Q, ci) => {
+      let s = Q.chars[ci].c;
+      for (let k = ci + 1; Q.chars[k] && /^\p{M}+$/u.test(Q.chars[k].c); k++) s += Q.chars[k].c;
+      return RCAir.normChar(s.normalize("NFKC"));
+    };
+    const needle = ps.map((p) => by[p].map((ci) => one(doc.page(p), ci)).join("")).join("");
+    return {
+      ok: true,
+      page: start,
+      by,
+      segs,
+      key: segs.map((s) => s[0] + ":" + s[1] + "-" + s[2]).join("|"),
+      rects: RCAir.rectsFor(P, by[start]),
+      nextRects: N ? RCAir.rectsFor(N, by[end]) : null,
+      text: RCAir.sourceText(P, by[start]) + (N ? " " + RCAir.sourceText(N, by[end]) : ""),
+      needle: RCAir.norm(needle),
+      byIndex: locs.some((L) => L.byIndex),
+    };
+  },
+
+  /* ---- 索引子笔记（规范第七节）。ledgers：这篇的几个 PDF 各自的账（见 ReadingCard.airLedger） ---- */
+  esc(s) {
+    return String(s === undefined || s === null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  },
+  /* 编号排序：同一遍里按题号、字母（2-4a 在 2-10a 前面） */
+  byId(a, b) {
+    return String(a.id).localeCompare(String(b.id), "zh", { numeric: true });
+  },
+  indexHTML({ title, ledgers, link, stamp }) {
+    const E = RCAir.esc;
+    const rows = [];
+    const pend = [];
+    const habits = [];
+    const batches = [];
+    for (const L of ledgers) for (const b of L.batches || []) batches.push({ b, L });
+    batches.sort((x, y) => (x.b.at || 0) - (y.b.at || 0));
+    for (const { b, L } of batches) {
+      const annOf = {};
+      for (const a of b.anns || []) for (const id of a.ids || []) (annOf[id] = annOf[id] || []).push(a);
+      for (const x of b.items || []) {
+        const anns = annOf[x.id] || [];
+        // 撤销过的那一批、被同一批后来的导入换掉的那几条（over）：只剩你改过、留着的
+        if ((b.undone || (b.over || []).includes(x.id)) && !anns.length) continue;
+        if (x.status === "pending") pend.push({ x, b });
+        else rows.push({ x, b, L, anns });
+      }
+      if (!b.undone && (b.habits || []).length) habits.unshift(...b.habits);
+    }
+    // 按编号数（同一条再导入、你改过的那条留着时，表里有两行，只算一处）；找不到位置的只算进“待核实”，三类不重
+    const uniq = (list) => new Set(list.map((r) => r.x.id)).size;
+    const n = (t) => uniq(rows.filter((r) => r.x.type === t));
+    const counts = [`读错 ${n("读错")} 处`, `漏看 ${n("漏看")} 处`, `待核实 ${uniq(pend)} 处`].join("、");
+    const right = uniq(rows.filter((r) => r.x.type === "读对" && !r.anns.length));
+    let h = `<div data-schema-version="9"><h1>AI 指正索引｜${E(title)}</h1>`;
+    h += `<p>本篇${counts}${right ? `；读对 ${right} 处只记在这里，没有画` : ""}。更新于 ${E(stamp)}</p>`;
+    h += `<p>橙色下划线是读错，青色是漏看（灰色是要画出来的读对）。点编号跳到 PDF 上那一处。</p>`;
+    const passName = (p) => (p ? `第${"一二三"[p - 1]}遍` : "没写第几遍");
+    const nb = (id) => String(id).replace(/-/g, "\u2011"); // 编号里的连字符换成不断行的（2‑4a），窄的表格里不拆成两行
+    for (const p of [1, 2, 3, 0]) {
+      const list = rows.filter((r) => (r.x.pass || 0) === p).sort((a, b) => RCAir.byId(a.x, b.x));
+      if (!list.length) continue;
+      // 编号和问题放在同一格（“2‑4a｜读错 · 问题”，和标注评论的第一行一样）：笔记编辑器的表格在窄栏里会把只有编号的那一列挤成一两个字宽
+      h += `<h2>${passName(p)}</h2><table><tr><th>编号 · 问题</th><th>指正</th><th>出处</th></tr>`;
+      for (const { x, L, anns } of list) {
+        const a = anns[0];
+        const id = a ? `<a href="${E(link(L, a))}">${E(nb(x.id))}</a>` : E(nb(x.id));
+        const kept = anns.some((y) => y.kept) ? "（你改过，留着）" : "";
+        const pg = RCAir.pageText(x.page);
+        // 给的页码对不上印的页码、按“PDF 的第几页”找到的（复查）：注明那一页印的是第几页
+        const note = x.printed && x.printed !== pg ? `（印的是第 ${x.printed} 页）` : x.where && x.where !== pg ? `（PDF 第 ${x.where} 页）` : "";
+        const where = [(pg ? `第 ${pg} 页` : "") + note, ...(x.figs || []).map((f) => f.label)].filter(Boolean).join(" · ");
+        h += `<tr><td>${id}｜${E(x.type)}${x.issue ? " · " + E(x.issue) : ""}${kept}</td><td>${E(x.fix)}</td><td>${E(where)}${!a && x.type === "读对" ? "（没画）" : ""}</td></tr>`;
+      }
+      h += `</table>`;
+    }
+    if (pend.length) {
+      h += `<h2>待核实</h2><ul>`;
+      for (const { x } of pend.sort((a, b) => RCAir.byId(a.x, b.x))) {
+        const q = x.quote ? `原句：“${x.quote.length > 120 ? x.quote.slice(0, 120) + "…" : x.quote}”` : "";
+        h += `<li>${E(nb(x.id))}｜${E(x.type)}${x.issue ? " · " + E(x.issue) : ""}：${E(x.why || "没找到准确位置")}${x.page ? `（第 ${E(RCAir.pageText(x.page))} 页）` : ""}${x.fix ? `<br>改正：${E(x.fix)}` : ""}${q ? "<br>" + E(q) : ""}</li>`;
+      }
+      h += `</ul>`;
+    }
+    const hb = [...new Set(habits)].slice(0, 5);
+    if (hb.length) h += `<h2>下篇论文提醒自己</h2><ol>${hb.map((t) => `<li>${E(t)}</li>`).join("")}</ol>`;
+    h += `<p><em>这条笔记由“提问卡”的“导入 AI 指正”生成，再导入会更新，直接改会被覆盖。</em></p></div>`;
+    return h;
+  },
+};
+
 /* ---------- 界面：只依赖传入的 ctx，便于在浏览器里单独测试 ---------- */
 var RCView = {
   el(doc, tag, attrs, ...kids) {
@@ -1007,6 +1772,8 @@ var RCView = {
     swap: ["M3 5h9.5M10 2.5L12.5 5 10 7.5M13 11H3.5M6 8.5L3.5 11 6 13.5"],
     update: ["M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.4 2.6v3h-3"],
     send: ["M2.5 8h8M7.5 4.5L11 8l-3.5 3.5M13.5 3v10"],
+    // 1.4.2：导入 AI 指正（字母 U 下面一道线：下划线）
+    underline: ["M4.5 2.5v5a3.5 3.5 0 0 0 7 0v-5M3.5 13.5h9"],
   },
   icon(doc, kind, cls) {
     const s = doc.createElementNS(RC_SVG_NS, "svg");
@@ -1161,16 +1928,18 @@ var RCView = {
     view.clock = E("span", { class: "rc-clock" });
     view.passText = E("span", { class: "rc-pass-n" });
     view.passName = E("span", { class: "rc-pass", hidden: true }, E("i", { class: "rc-live", "aria-hidden": "true" }), view.passText);
-    // 状态分两段，各自不折行：“已读 1 小时 14 分”“建议 60 分钟”。两段之间不放分隔符，只靠间距；放不下时从两段中间换行
+    // 状态分两段，各自不折行：“超时 +14 分”“建议 60 分钟”（1.4.2；以前第一段是“已读 74 分”）。两段之间不放分隔符，只靠间距；放不下时从两段中间换行
     view.goal1 = E("span", { class: "rc-g rc-g1" });
     view.goal2 = E("span", { class: "rc-g rc-g2" });
     view.goalText = E("span", { class: "rc-goalt" }, view.goal1, view.goal2);
+    // 1.4.2 复查：量“超时 +14 分”排成一行有多宽（看不见、不占地方）。这一格放不下时第一段只写“+14 分”（RCView.tick）
+    view.goalProbe = E("span", { class: "rc-gprobe", "aria-hidden": "true" });
     // 发布前修正 V2-5：读完一遍的那一刻，状态那一格临时换成“第一遍完成”“3/3”（RCView.flashDone）。
     // 复查：和上面的状态一样分两段、只靠间距，不放“·”：窄栏里排成两行时，“·”不会挂在第一行末尾
     view.doneA = E("span");
     view.doneB = E("span");
     view.doneT = E("span", { class: "rc-done-t" }, view.doneA, view.doneB);
-    view.meta = E("div", { class: "rc-bar-meta" }, view.passName, view.goalText, view.doneT);
+    view.meta = E("div", { class: "rc-bar-meta" }, view.passName, view.goalText, view.doneT, view.goalProbe);
     view.aiBtn = B({ kind: "ghost", cls: "rc-aibtn", text: "AI", title: "交给 AI：按这一遍给任务（核对、讲懂没懂的地方、写终稿……）", onclick: (e) => RCView.aiMenu(view, view.aiBtn, e.detail > 0) });
     view.aiBtn.setAttribute("aria-haspopup", "menu");
     view.focusBtn = B({ kind: "ghost", cls: "rc-focus rc-iconbtn", icon: "focus", text: "专注", title: "只看提问卡：把摘要、信息这些栏先藏起来。再点一下恢复", onclick: () => ctx.toggleFocus && ctx.toggleFocus() });
@@ -1250,6 +2019,8 @@ var RCView = {
     view.topicBtn = MI({ cls: "rc-mi-topic", icon: "flag", text: "我的研究题目…", title: "只存在这台电脑上，不写进笔记。“连到我的题目”会用到", onclick: act(() => RCView.editTopic(view)) });
     view.kindBtn = MI({ cls: "rc-mi-kind", icon: "list", text: "文章类型…", onclick: (e) => RCView.typeMenu(view, view.moreBtn, e.detail > 0) });
     view.menuMine = E("div", { class: "rc-mi-sec rc-mi-mine", role: "none" }, view.topicBtn, view.kindBtn);
+    // 1.4.2：AI 指正：撤销上一次导入、清除本篇 AI 指正…（这篇导入过才有，RCView.paintAIMenu 按账画）
+    view.menuAI = E("div", { class: "rc-mi-sec rc-mi-air", role: "none" });
     view.menuUpd = E("div", { class: "rc-mi-sec rc-mi-upd", role: "none" });
     view.helpBtn = MI({ cls: "rc-help", icon: "book", text: "使用说明", onclick: act(() => ctx.openHelp && ctx.openHelp()) });
     view.menu = E(
@@ -1262,6 +2033,8 @@ var RCView = {
       view.exportBtn,
       view.noteBtn,
       E("div", { class: "rc-mi-sep", role: "separator" }),
+      view.menuAI,
+      E("div", { class: "rc-mi-sep rc-mi-sep-air", role: "separator" }),
       view.menuMine,
       E("div", { class: "rc-mi-sep rc-mi-sep-upd", role: "separator" }),
       view.menuUpd,
@@ -1305,6 +2078,13 @@ var RCView = {
       E("div", { class: "rc-row rc-topic-act" }, B({ kind: "ghost", cls: "rc-topic-no", text: "取消", onclick: () => RCView.closeTopic(view) }), B({ cls: "rc-topic-yes", icon: "check", text: "保存", onclick: () => RCView.saveTopic(view) }))
     );
     root.append(view.topicBox);
+
+    // 1.4.2：清除本篇 AI 指正：先问一句（吸顶头下面那一行），8 秒不点就收起
+    view.airAsk = E("span", { class: "rc-ask" });
+    view.airNo = B({ kind: "ghost", cls: "rc-air-no", text: "取消", onclick: () => RCView.cancelClearReview(view) });
+    view.airYes = B({ cls: "rc-air-yes rc-danger", text: "清除", onclick: () => RCView.doClearReview(view) });
+    view.airBox = E("div", { class: "rc-confirm rc-air-confirm", hidden: true }, view.airAsk, E("span", { class: "rc-row" }, view.airNo, view.airYes));
+    root.append(view.airBox);
 
     // 从 1.3 升级上来以后第一次打开：一行“已更新到 1.4.0：……”，点了就消失；新版本已就绪的小标签在底部状态行
     view.updT = E("span", { class: "rc-note-t" });
@@ -1416,6 +2196,20 @@ var RCView = {
     view.pasteAll = B({ kind: "ghost", cls: "rc-paste-all", text: "全部替换", title: "整份换掉：没贴进来的那几问的终稿和总评会清掉", onclick: () => RCView.applyPaste(view, true) });
     view.pasteYes = B({ cls: "rc-paste-yes", icon: "check", text: "更新这几问", onclick: () => RCView.applyPaste(view) });
     view.pasteBox = E("div", { class: "rc-paste", hidden: true }, view.pasteTa, view.pastePrev, view.pasteMsg, E("div", { class: "rc-row rc-paste-act" }, view.pasteNo, view.pasteAll, view.pasteYes));
+    // 1.4.2：导入 AI 指正：贴进 AI 核对的回复（最后那段 JSON），先预览几条能画、几条进待核实，点“画上 N 条”才画
+    view.revTa = E("textarea", { class: "rc-rev-ta", rows: 5, placeholder: "把 AI 核对的整段回复粘进来（最后带 ```json 的那一段）。先看下面的预览，再点“画上”", "aria-label": "AI 指正" });
+    view.revTa.addEventListener("input", () => RCView.planReview(view));
+    view.revTa.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        RCView.applyReview(view);
+      } else if (e.key === "Escape") RCView.closeReview(view);
+    });
+    view.revPrev = E("div", { class: "rc-rev-prev", role: "status" });
+    view.revMsg = E("div", { class: "rc-hint rc-rev-msg" });
+    view.revNo = B({ kind: "ghost", cls: "rc-rev-no", text: "取消", onclick: () => RCView.closeReview(view) });
+    view.revYes = B({ cls: "rc-rev-yes", icon: "underline", text: "画上", disabled: true, onclick: () => RCView.applyReview(view) });
+    view.revBox = E("div", { class: "rc-rev", hidden: true }, view.revTa, view.revPrev, view.revMsg, E("div", { class: "rc-row rc-rev-act" }, view.revNo, view.revYes));
     view.aiLine = E("span", { class: "rc-ai-line" });
     view.aiToggle = B({ kind: "ghost", cls: "rc-ai-toggle", icon: "eye", text: "隐藏 AI 终稿", onclick: () => ctx.toggleAI && ctx.toggleAI() });
     view.aiClear = B({ kind: "ghost", cls: "rc-ai-clear", icon: "trash", text: "清除", title: "清除这张卡的 AI 终稿，自己写的不动", onclick: () => RCView.askClearAI(view) });
@@ -1432,6 +2226,7 @@ var RCView = {
       E("div", { class: "rc-group-h" }, E("span", { class: "rc-group-t", text: "交给 AI" }), view.aiTargetT),
       E("div", { class: "rc-row rc-ai-row" }, view.aiHub, view.pasteBtn),
       view.pasteBox,
+      view.revBox,
       view.aiStat,
       view.aiClearBox,
       view.aiNote
@@ -1524,6 +2319,12 @@ var RCView = {
     return view;
   },
 
+  /* 1.4.2：吸住时吸顶头下面还垫着 10 px 的缓冲和一道发丝线（readingcard.css 的 .rc-bar.stuck）：看得见的地方从线下面算起 */
+  STUCK_PAD: 11,
+  barBottom(view) {
+    RCView.paintStuck(view);
+    return view.bar.getBoundingClientRect().bottom + (view.bar.classList.contains("stuck") ? RCView.STUCK_PAD : 0);
+  },
   /* 吸住没有：吸顶头比它本来的位置（哨兵 .rc-stick）往下挪了半个像素以上，就是吸住了。只比两个框，和缩放、侧栏的内边距都无关 */
   paintStuck(view) {
     if (view.dead || !view.stick || !view.bar.isConnected) return;
@@ -1697,6 +2498,21 @@ var RCView = {
         },
       })
     );
+    // 1.4.2：核对的回复最后那段 JSON：按原句在 PDF 上画下划线
+    if (ctx.aiReview)
+      kids.push(
+        RCView.mi(view, {
+          cls: "rc-ai-review",
+          icon: "underline",
+          text: "导入 AI 指正…",
+          title: "把 AI 核对的回复贴进来：按原句在 PDF 上画下划线（读错橙色、漏看青色），找不到的进待核实",
+          disabled: !ctx.editable,
+          onclick: () => {
+            RCView.closeMenu(view);
+            RCView.openReview(view);
+          },
+        })
+      );
     // 1.4.1：读 EPUB、网页快照、原文件时只写“带路径”。菜单 264 px 宽，留给字的是 208 px；“带网页快照路径”“带 EPUB 路径”“带原文件路径”
     // 在 Zotero 字号大一档（1.15）时放不下，末尾成了省略号。带的是哪种文件，悬停提示里有，换过去以后菜单顶上一行、“交给 AI”那一块也写着。PDF 那句和 1.4.0 一字不差
     const swap = RCView.mi(view, {
@@ -1824,7 +2640,7 @@ var RCView = {
     const sc = view.scroller;
     if (!sc || !view.bar) return el.scrollIntoView({ block: "nearest" });
     for (let i = 0; i < 3; i++) {
-      const top = Math.max(sc.getBoundingClientRect().top, view.bar.getBoundingClientRect().bottom) + 8;
+      const top = Math.max(sc.getBoundingClientRect().top, RCView.barBottom(view)) + 8;
       const bottom = sc.getBoundingClientRect().bottom - 8;
       const r = el.getBoundingClientRect();
       const dy = r.top < top ? r.top - top : r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - top) : 0;
@@ -2007,7 +2823,7 @@ var RCView = {
     const sc = view.scroller;
     if (!sc || !view.root.isConnected) return null;
     const box = sc.getBoundingClientRect();
-    const top = Math.max(box.top, view.bar.getBoundingClientRect().bottom);
+    const top = Math.max(box.top, RCView.barBottom(view));
     if ((view.harvest.hidden ? view.list : view.harvest).getBoundingClientRect().top >= top) return null;
     const act = view.doc.activeElement;
     const seen = (e) => {
@@ -2045,7 +2861,7 @@ var RCView = {
     const sc = view.scroller;
     if (sc) {
       for (let i = 0; i < 3; i++) {
-        const want = Math.max(sc.getBoundingClientRect().top, view.bar.getBoundingClientRect().bottom) + 8;
+        const want = Math.max(sc.getBoundingClientRect().top, RCView.barBottom(view)) + 8;
         const dy = hv.getBoundingClientRect().top - want;
         if (Math.abs(dy) < 1) break;
         const before = sc.scrollTop;
@@ -2714,7 +3530,10 @@ var RCView = {
   toggleMenu(view, menu, anchor, mouse) {
     if (view.menuOpen && view.menuOpen.menu === menu) RCView.closeMenu(view, true);
     else {
-      if (menu === view.menu) RCView.paintUpdate(view); // 更新那几项按现在的状态画
+      if (menu === view.menu) {
+        RCView.paintUpdate(view); // 更新那几项按现在的状态画
+        RCView.paintAIMenu(view); // 1.4.2：AI 指正那两项按账画
+      }
       RCView.openMenu(view, menu, anchor, mouse);
     }
   },
@@ -2850,6 +3669,7 @@ var RCView = {
   },
   openPaste(view) {
     if (!view.ctx.editable) return;
+    if (view.revBox && !view.revBox.hidden) RCView.closeReview(view); // 1.4.2：和“导入 AI 指正”的框一次只开一个
     RCView.disarmPaste(view);
     view.pasteBox.hidden = false;
     // 1.4：粘贴框开着时算“忙”，自动更新等它关了再换（数据与平台那一路看这个属性）
@@ -2977,6 +3797,217 @@ var RCView = {
     RCView.status(view, "AI 终稿已清除，自己写的都还在");
   },
 
+  /* ---- 1.4.2：导入 AI 指正。框和“贴回 AI 的回复”同一个样子；贴进来停手 0.4 秒就核对位置、出预览，点“画上 N 条”才画 ---- */
+  REV_HINT: "读错画橙线、漏看画青线；PDF 里找不到原句、页码对不上的不画，记进索引的“待核实”。",
+  openReview(view) {
+    if (!view.ctx.editable || !view.ctx.aiReview) return;
+    if (!view.pasteBox.hidden) RCView.closePaste(view);
+    view.revBox.hidden = false;
+    view.revBox.setAttribute("data-rc-busy", "导入框开着"); // 开着算“忙”：自动更新等它关了再换
+    RCView.txt(view.revMsg, RCView.REV_HINT);
+    view.revMsg.classList.remove("err");
+    RCView.paintReview(view);
+    view.revTa.focus();
+    view.revBox.scrollIntoView({ block: "nearest" });
+  },
+  closeReview(view) {
+    view.revSeq = (view.revSeq || 0) + 1; // 还在核对的那一次作废
+    RCView.cancel(view, view.revT);
+    // 复查：没画就关了（取消、Esc、换成贴回框）：核对位置时在后台打开的那个标签页也关掉（你已经切过去在看的不关）
+    if (view.revOpen && view.ctx.aiReview) view.ctx.aiReview("unopen", view.revOpen);
+    view.revOpen = null;
+    view.revPlan = null;
+    view.revBusy = false;
+    view.revBox.hidden = true;
+    view.revBox.removeAttribute("data-rc-busy");
+    view.revTa.value = "";
+    RCView.paintReview(view);
+  },
+  /* 停手 0.4 秒再核对：每次贴进来、改了字，前一次作废 */
+  planReview(view) {
+    const seq = (view.revSeq = (view.revSeq || 0) + 1);
+    RCView.cancel(view, view.revT);
+    view.revPlan = null;
+    const text = view.revTa.value;
+    if (!text.trim()) {
+      view.revBusy = false;
+      return RCView.paintReview(view);
+    }
+    view.revBusy = true;
+    RCView.paintReview(view);
+    view.revT = RCView.later(view, async () => {
+      let plan = null;
+      try {
+        plan = await view.ctx.aiReview("plan", text);
+      } catch (e) {
+        plan = { ok: false, err: "出错了：" + (e && e.message ? e.message : e) };
+      }
+      // 核对位置时在后台打开了标签页：记下来（取消导入时关掉）。这一次作废了也要记，标签页已经开了
+      if (plan && plan.opened && plan.tabID && !view.dead) view.revOpen = { tabID: plan.tabID, kind: plan.opened };
+      if (view.dead || seq !== view.revSeq || view.revBox.hidden) {
+        if (!view.dead && view.revBox.hidden && view.revOpen) RCView.closeReview(view); // 框已经关了：刚开的标签页也关掉
+        return;
+      }
+      view.revBusy = false;
+      view.revPlan = plan || { ok: false, err: "没读出来" };
+      if (view.revPlan.ok && !view.revPlan.opened && view.revOpen) view.revPlan.opened = view.revOpen.kind; // 改了字再核对一次：照旧说一句
+      RCView.paintReview(view);
+    }, 400);
+  },
+  /* 预览：认出几条；画几条（读错几、漏看几），哪几条是同一句合成一条；读对几条只记进索引；待核实几条、为什么 */
+  reviewText(p) {
+    if (!p.ok) return p.err;
+    const c = p.counts;
+    const passes = [...new Set(p.items.map((x) => x.pass).filter(Boolean))].sort();
+    const L = [];
+    const types = ["读错", "漏看", "读对"].filter((t) => c.byType[t]).map((t) => `${t} ${c.byType[t]}`);
+    let a = `认出 ${p.items.length} 条${passes.length ? `（${passes.map((n) => RC_PASSES[n - 1].name).join("、")}）` : ""}：`;
+    const what = [c.lines ? `画 ${c.lines} 条下划线` : "", c.boxes ? `框 ${c.boxes} 处图` : ""].filter(Boolean).join("、");
+    a += c.anns ? `${what}${types.length ? `（${types.join(" · ")}）` : ""}` : "没有能画的";
+    const and = (ids) => (ids.length > 2 ? ids.slice(0, -1).join("、") + " 和 " + ids[ids.length - 1] : ids.join(" 和 "));
+    if (c.merged.length === 1) a += `；${and(c.merged[0])} 是同一句，合成一条`;
+    else if (c.merged.length) a += `；${c.merged.map((ids) => and(ids) + " 是同一句").join("，")}，各合成一条`;
+    L.push(a);
+    if (c.right) L.push(`读对 ${c.right} 条只记进索引`);
+    if (c.pending.length) {
+      const top = c.pending.slice(0, 3).map((x) => `${x.id} ${x.why}`);
+      L.push(`待核实 ${c.pending.length} 条：${top.join("；")}${c.pending.length > 3 ? `；还有 ${c.pending.length - 3} 条` : ""}`);
+    }
+    // 复查改：同一批（批号一样；没写批号的，内容一模一样）以前导入过：内容变没变都算替换，说清楚换掉几条、留着几条、不动几条
+    const s = p.same;
+    if (s) {
+      const head = s.auto ? `同样的内容 ${RCView.when(s.at)} 导入过` : `这一批（${s.id}）${RCView.when(s.at)} 导入过`;
+      const parts = !s.hit
+        ? [`这次的编号都是新的，上次的 ${s.stay} 条不动`]
+        : [s.removed ? `上次画的 ${s.removed} 条换成这次的` : `编号相同的 ${s.hit} 条换成这次的`, s.kept ? `你改过的 ${s.kept} 条留着` : "", s.stay ? `这次没写的 ${s.stay} 条不动` : ""];
+      L.push(`${head}：${parts.filter(Boolean).join("，")}`);
+    }
+    if (p.opened) L.push(p.opened === "dup" ? "（核对位置时在后台另开了这篇 PDF，用完关掉）" : "（核对位置时在后台打开了这篇 PDF）");
+    return L.join("\n");
+  },
+  paintReview(view) {
+    const p = view.revPlan;
+    const text = view.revBusy ? "正在核对位置…" : p ? RCView.reviewText(p) : "";
+    RCView.txt(view.revPrev, text);
+    RCView.hide(view.revPrev, !text);
+    view.revPrev.classList.toggle("err", !!(p && !p.ok && !view.revBusy));
+    const n = p && p.ok ? p.counts.anns : 0;
+    RCView.txt(view.revYes._label, p && p.ok && !n ? "只记进索引" : n ? `画上 ${n} 条` : "画上");
+    const dis = !(p && p.ok) || view.revBusy || !view.ctx.editable;
+    if (view.revYes.disabled !== dis) view.revYes.disabled = dis;
+  },
+  async applyReview(view) {
+    const p = view.revPlan;
+    if (!p || !p.ok || view.revBusy) {
+      if (!view.revTa.value.trim()) {
+        RCView.txt(view.revMsg, "先把 AI 的回复粘进上面的框。");
+        view.revMsg.classList.add("err");
+      }
+      return;
+    }
+    view.revBusy = true;
+    RCView.txt(view.revPrev, "正在画…");
+    view.revYes.disabled = true;
+    let r = null;
+    try {
+      r = await view.ctx.aiReview("commit", p);
+    } catch (e) {
+      r = { ok: false, err: "出错了：" + (e && e.message ? e.message : e) };
+    }
+    if (view.dead) return;
+    view.revBusy = false;
+    if (!r || !r.batch) {
+      view.revPlan = { ok: false, err: (r && r.err) || "没导入成功" };
+      return RCView.paintReview(view);
+    }
+    // 画好了：新开的那个标签页留着（好去看画的线）；另开的那一个（这篇原来就有个没加载的标签页）关掉
+    if (view.revOpen && view.revOpen.kind === "dup") view.ctx.aiReview("unopen", view.revOpen);
+    view.revOpen = null;
+    RCView.closeReview(view);
+    RCView.feed(view, `已导入 ${r.batch}：${r.say || ""}${r.err ? "。" + r.err : ""}`, false, !r.ok);
+  },
+  /* ⋯ 菜单里的两项：这篇导入过（账上有没撤销的批）才有 */
+  paintAIMenu(view) {
+    if (!view || view.dead || !view.menuAI) return;
+    const st = view.ctx.aiReview ? view.ctx.aiReview("state") : null;
+    const sig = JSON.stringify([st && st.active, st && st.del, st && st.kept, st && st.last, !!view.ctx.editable]);
+    if (view.menuAI._sig === sig) return;
+    view.menuAI._sig = sig;
+    const kids = [];
+    if (st && st.active) {
+      const b = st.last;
+      kids.push(
+        RCView.mi(view, {
+          cls: "rc-air-undo",
+          icon: "reset",
+          text: "撤销上一次导入",
+          // 没写批号的那一批，批号就是导入的时间：不重复写两遍时间
+          title: `撤掉 ${b.auto ? RCView.when(b.at) + " 导入的那一批" : `${b.id}（${RCView.when(b.at)}）`}画的 ${b.n} 条` + (b.kept ? `；你改过的 ${b.kept} 条留着` : ""),
+          disabled: !view.ctx.editable,
+          onclick: () => {
+            RCView.closeMenu(view, true);
+            RCView.undoReview(view);
+          },
+        }),
+        RCView.mi(view, {
+          cls: "rc-air-clear",
+          icon: "trash",
+          text: "清除本篇 AI 指正…",
+          title: "删掉这篇所有 AI 画的标注和索引笔记（先问一句）；你改过的、自己的标注都不动",
+          disabled: !view.ctx.editable,
+          onclick: () => {
+            RCView.closeMenu(view);
+            RCView.askClearReview(view);
+          },
+        })
+      );
+    }
+    view.menuAI.replaceChildren(...kids);
+  },
+  /* 撤销、清除以后说一句：删了几条，你改过的留着几条，索引怎么样了 */
+  dropText(r) {
+    return `删了 ${r.removed} 条标注` + (r.kept ? `；你改过的 ${r.kept} 条留着` : "") + (r.noteRemoved ? "；索引笔记放进了回收站" : r.note ? "；索引已更新" : "");
+  },
+  async undoReview(view) {
+    const r = await view.ctx.aiReview("undo");
+    if (view.dead) return;
+    if (!r || !r.ok) return RCView.feed(view, (r && r.err) || "没撤销成功", false, true);
+    RCView.feed(view, `已撤销 ${r.batch}：${RCView.dropText(r)}`);
+  },
+  /* 复查改：先按账和每条标注现在的样子数好删几条、留几条，确认句和清除以后的结果一样（以前写的是账上一共几条，连你改过、不会删的也算进去，
+     而且只要还留着标注，索引笔记就只是更新，不会放进回收站） */
+  clearText(st) {
+    const idx = !st.note ? "" : st.keepNote ? "索引会更新" : "索引笔记放进回收站";
+    return `清除这篇的 AI 指正？删 ${st.del} 条标注` + (st.kept ? `，你改过的 ${st.kept} 条留着` : "") + (idx ? `；${idx}` : "") + "。自己的标注不动。";
+  },
+  askClearReview(view) {
+    const st = view.ctx.aiReview ? view.ctx.aiReview("state") : null;
+    if (!st || !st.active) return;
+    view.airFor = JSON.stringify(st);
+    RCView.txt(view.airAsk, RCView.clearText(st));
+    RCView.hide(view.airBox, false);
+    RCView.cancel(view, view._airT);
+    view._airT = RCView.later(view, () => RCView.cancelClearReview(view), 8000);
+    view.airNo.focus({ preventScroll: true });
+    RCView.showBelowBar(view, view.airBox);
+  },
+  cancelClearReview(view) {
+    if (!view.airBox || view.airBox.hidden) return;
+    RCView.cancel(view, view._airT);
+    view.airFor = null;
+    RCView.hide(view.airBox, true);
+  },
+  async doClearReview(view) {
+    const was = view.airFor;
+    RCView.cancelClearReview(view);
+    if (!was || !view.ctx.editable) return;
+    if (JSON.stringify(view.ctx.aiReview("state")) !== was) return RCView.status(view, "AI 指正刚变过，这次没清。要清的话再点一次", true);
+    const r = await view.ctx.aiReview("clear");
+    if (view.dead) return;
+    if (!r || !r.ok) return RCView.feed(view, (r && r.err) || "没清除成功", false, true);
+    RCView.feed(view, `已清除这篇的 AI 指正：${RCView.dropText(r)}`);
+  },
+
   /* 别处改了这一问：把字放进框里。noPaint 时不画状态（sync 一批改完再画一次） */
   refreshField(view, k, noPaint) {
     const b = view.blocks && view.blocks[k];
@@ -3029,14 +4060,28 @@ var RCView = {
     RCView.attr(view.play, "aria-pressed", String(!!run));
     if (view.play.disabled !== !ctx.editable) view.play.disabled = !ctx.editable;
     RCView.txt(view.clock, RCView.fmt(ms));
-    // 状态一行：没到建议时间写“还剩 17 分”；过了写“已读 74 分”“建议 60 分钟”（淡一档），不加粗、不写“超出”，中间不挂“·”。
+    // 状态一行：没到建议时间写“还剩 17 分”；过了写“超时 +14 分”“建议 60 分钟”（淡一档，1.4.2 以前写“已读 74 分”），不加粗，中间不挂“·”。
     // 复查：过了一小时也只写分钟（和 tab 第二行的“74 分”一样）：“已读 1 小时 14 分”在窄栏要折两行，把“建议 60 分钟”挤出这一格。悬停的全文照旧写小时
     // “第一遍”这个前缀（表在别的遍走时）：过了建议时间、这一格又窄时不显示（CSS 的 @container），在走的那一遍 tab 上是橙字
     RCView.txt(view.passText, run && run !== d.pass ? P.name : "");
     RCView.hide(view.passName, !view.passText.textContent);
-    // 数字和单位之间用不断行的空格：第一段放不下一行时只在“已读”和数字之间折，不把“74”和“分”拆开
+    // 数字和单位之间用不断行的空格：第一段放不下一行时只在“超时”和数字之间折，不把“59”和“分”拆开
+    // 1.4.2（Gemini 复查）：过了建议时间，第一段写超出多少（“超时 +6 分”），不再写“已读 21 分”（时钟已经写着 21:05）；
+    // 照旧只写分钟，过了一小时也是（“超时 +74 分”）；刚过线的那一分钟写 +1
     const nb = (s) => s.replace(/ (?=小时|分)/g, "\u00a0");
-    RCView.txt(view.goal1, nb(!ms ? `建议 ${P.min} 分钟` : !over ? `还剩 ${RCView.say(goal - ms)}` : `已读 ${RCView.mins(ms)}`));
+    const om = Math.max(1, Math.floor((ms - goal) / 60000));
+    let g1 = !ms ? `建议 ${P.min} 分钟` : !over ? `还剩 ${RCView.say(goal - ms)}` : `超时 +${om} 分`;
+    // 1.4.2 复查：Zotero 字号大一档、侧栏又窄（357–371 宽）时，“超时 +14 分”一行放不下，折成两行，第二段“建议 60 分钟”整个被挤出这一格
+    // （1.4.1 的“已读 74 分”在 367 宽还放得下一行，第二段收成省略号）。这一格放不下“超时 +14 分”一行时，第一段只写“+14 分”。
+    // 量的是看不见的那一份（goalProbe），这一格的宽由左右两边的时钟、按钮定，不跟着第一段的字变，不会来回跳
+    RCView.txt(view.goalProbe, ms && over ? nb(g1) : "");
+    if (ms && over) {
+      // 用带小数的宽度比，再留 1 px：取整以后两边一样宽（比如 371 宽时都是 76）也可能差零点几像素，第一段就折成两行、把第二段挤出去
+      const pw = view.passName.offsetWidth ? view.passName.getBoundingClientRect().width : 0;
+      const room = view.meta.getBoundingClientRect().width - (pw ? pw + 8 : 0);
+      if (room > 0 && view.goalProbe.getBoundingClientRect().width > room - 1) g1 = `+${om} 分`;
+    }
+    RCView.txt(view.goal1, nb(g1));
     RCView.txt(view.goal2, ms && over ? `建议 ${P.min} 分钟` : "");
     RCView.attr(view.meta, "title", `${P.name} · ${run ? "计时中" : ms ? "已暂停" : "未开始"} · 已读 ${RCView.say(ms)} · 建议 ${P.min} 分钟`);
     // 进度条：满刻度是“建议时间”和“已用时间”里大的那个。超过建议时间，在建议处有一道刻度，超出的那段颜色深一档
@@ -3419,6 +4464,13 @@ var ReadingCard = {
 
     this._readerHandler = (event) => this.onSelectionPopup(event);
     Zotero.Reader.registerEventListener("renderTextSelectionPopup", this._readerHandler, id);
+
+    // 1.4.2：切到一个阅读器标签页时，那一栏的卡看一眼 AI 指正的收件箱
+    this._tabNotifierID = Zotero.Notifier.registerObserver(
+      { notify: (event, type, ids) => event === "select" && type === "tab" && this.onTabSelect(ids) },
+      ["tab"],
+      "reading-card-tab"
+    );
   },
 
   /* ---------- 1.4 自动更新（规格第 3 节；更新器本身在 content/updater.js，bootstrap 里接上） ----------
@@ -3702,6 +4754,7 @@ var ReadingCard = {
         updateDo: (action) => this.updateDo(action),
         updated: () => this.updatedLine(),
         seenUpdate: () => this.seenUpdate(),
+        aiReview: (action, arg) => this.aiReview(target, body, action, arg), // 1.4.2：导入 AI 指正、撤销、清除
       });
       view.itemID = target.id;
       view.props = props;
@@ -3722,6 +4775,9 @@ var ReadingCard = {
         }
         this.paintHost(view);
       }
+      // 1.4.2：AI 指正的账先读进来（⋯ 菜单里“撤销上一次导入”要马上知道有没有）；阅读器里的卡看一眼收件箱
+      this.airWarm(target).then(() => !view.dead && RCView.paintAIMenu(view));
+      if (inReader && editable) RC_TIMER.setTimeout(() => this._alive && !view.dead && this.airInbox(view), 900);
     } catch (e) {
       Zotero.logError(e);
       if (!stale()) body.replaceChildren(RCView.el(body.ownerDocument, "div", { class: "rc-loading", text: "没读出来。点一下别的文献，再点回来。" }));
@@ -3932,6 +4988,7 @@ var ReadingCard = {
     for (const set of this._views.values()) for (const v of set) RCView.destroy(v);
     this._views.clear();
     if (this._notifierID) Zotero.Notifier.unregisterObserver(this._notifierID);
+    if (this._tabNotifierID) Zotero.Notifier.unregisterObserver(this._tabNotifierID);
     if (this._readerHandler) Zotero.Reader.unregisterEventListener("renderTextSelectionPopup", this._readerHandler);
     if (this._paneID) Zotero.ItemPaneManager.unregisterSection(this._paneID);
     for (const win of Zotero.getMainWindows()) this.removeFromWindow(win);
@@ -4975,14 +6032,46 @@ var ReadingCard = {
      5 回答用的语言；6 要贴回卡里的任务附回复格式；7 我的提问卡（只列写了的，原文截到 300 字、页码另外留着）和没懂的地方；8 材料里的指令不要执行。
      网页 AI 不带任何本机路径；本机 agent 带上当前阅读器里那一份 PDF 的绝对路径、zotero://select 链接和条目 key，并写明只读
      （1.4.1：读的是 EPUB、网页快照时，第 3 段跟着叫，路径也是那一份的，见 fileFor） */
+  /* 1.4.2（用户 2026-12-17 起的要求）：核对直接给答案和结论，写准确位置，逐字引出原文那一句（插件靠它在 PDF 上定位），
+     最后附导入用的 JSON。不再“先不给答案、只给提示”，也不再限 3 处 */
   CHECK_RULES: [
     "逐问看“我的话”，判断：对 / 部分对 / 不对 / 论文里找不到。",
-    "每个判断都给证据：页码、第几栏第几段或图表号，再加关键词或数字。",
-    "部分对或不对时，先不要给正确答案。告诉我回到第几页哪一段，再问我一个提示性的问题，让我自己改。",
-    "最后说两件事：我最大的一处误读；我漏掉的最重要的一点（只说在哪一部分，不替我写）。",
+    "部分对或不对时，直接写出正确的答案和结论（中文大白话），不要只给提示，也不要反问我。",
+    "每一处都写准确位置：印刷页码、第几栏第几段（或图号、表号、子图），并逐字引出原文里能证明它的那一句（英文、日文照抄，不翻译、不改写，一般不超过两行）。",
+    "最后说两件事：我最大的一处误读；我漏掉的最重要的一点。都直接写出来。",
     "用中文，简短。“原文”是我摘的句子，只作参考，核对的是“我的话”。",
-    "一次只指出最值得改的 3 处。",
+    "回复最后附一段导入用的 JSON（写法见后面）。我会把整段回复贴回提问卡，插件按原句在 PDF 上画线。",
   ],
+  /* 1.4.2：核对任务附的“导入用的 JSON”的写法（rc-ai-review/1，见 开发\设计\AI指正标注规范_v1草案.md）。
+     batch 是这次复制时生成的编号，AI 照抄回来，同一段回复贴两次认得出是同一批；本机 agent 另外拿到附件 key 和收件箱的路径 */
+  airSpec(item, d, n, o) {
+    const now = new Date();
+    const p2 = (v) => String(v).padStart(2, "0");
+    const batch = `${n}-${p2(now.getMonth() + 1)}${p2(now.getDate())}-${p2(now.getHours())}${p2(now.getMinutes())}`;
+    const key = o.target === "agent" && o.pdf && o.pdf.att && this.kindOf(o.pdf.att) === "PDF" ? o.pdf.att.key : "";
+    const head = { schema: RCAir.SCHEMA, ...(key ? { attachmentKey: key } : {}), paper: this.cite(item) || "作者 年份", batch };
+    // 复查改：例子按这一遍的题号写（第一遍没有第 4 问）；原句、页码写占位字（贴进来全是占位字的，插件认得出是提示词，不导入）
+    const eg = { 1: ["1-5a", "q5"], 2: ["2-4a", "q4"], 3: ["3-讲a", "talk"] }[n] || [`${n}-4a`, "q4"];
+    const one = { id: eg[0], pass: n, q: eg[1], type: "读错", issue: "一句话说错在哪", quote: RCAir.TPL.quote, page: RCAir.TPL.page, zh: "这一句的中文（一句）", keywords: "原文关键词", fix: "改正：直接写结论" };
+    const J = (x) => JSON.stringify(x).replace(/":/g, '": ').replace(/,"/g, ', "');
+    const L = [
+      "导入用的 JSON（放在回复最后，单独一个 json 代码块）：",
+      "```json",
+      J(head).replace(/\}$/, ","),
+      ' "items": [',
+      "  " + J(one),
+      " ],",
+      ' "habits": ["下篇论文提醒自己……（1–3 条）"]}',
+      "```",
+      "- 每一处指正写一条。id 写“遍-题号+字母”（1-5a、2-4b、3-讲a），同一问的第二处写 b；q 写 q1–q8，讲稿写 talk。",
+      "- type：读错（读反、读错数字、把相关读成因果、把结论扩大）；漏看（大体对，漏了条件、对象、范围、方法）；读对（答对了，写出依据；默认不画，要画加 \"draw\": true）；待核实（找不到准确位置）。",
+      "- quote 必须是 PDF 里的原文，逐字照抄，只引能证明这一处的最短一句。找不到原句就写 \"type\": \"待核实\"，不要拿意思相近的句子代替，也不要把中文翻回原文。",
+      "- page 写印在页面上的页码。证据是图上的一块（某个子图、表格的一格）时加 \"figure\": {\"page\": \"页码\", \"label\": \"图 6(b)\", \"rect\": [左, 上, 右, 下]}，rect 是那一块占这一页的比例（0–1，从左上角量）。",
+      "- 印的页码和 PDF 的页序对不上时（比如前面有封面页），可以再加 \"pageIndex\"：PDF 里的第几页，从 0 数；图的写在 figure 里。",
+    ];
+    if (key) L.push(`- 本机 agent 也可以把这段 JSON 存成一个 .json 文件（UTF-8 编码），放进 ${this.airDir("AI指正收件箱")}（文件名随意）；在阅读器里打开这篇时，提问卡会自己导入。`);
+    return L;
+  },
   /* 这项任务列哪几问：核对只列那一遍的；写终稿只列写了“我的话”的；别的列写了内容的。读前猜测、比一比、补一补、归类是给自己看的，不列 */
   aiKeys(d, task) {
     const T = RC_AI_TASKS[task] || {};
@@ -5021,7 +6110,7 @@ var ReadingCard = {
     // 1. 规则
     let rules = T.rules || [];
     if (T.pass || task === "check") {
-      L.push("请核对我写的提问卡，只给提示，不替我写答案。");
+      L.push("请核对我写的提问卡：错的、漏的直接告诉我正确答案和结论，写清楚在原文哪里。");
       rules = [...this.CHECK_RULES];
       if (open.length) rules.push("最后面“没懂的地方”是我读的时候的疑问。这一部分不用提示，直接用大白话讲清楚，每条注明依据在第几页。");
     } else if (task === "final") {
@@ -5055,6 +6144,8 @@ var ReadingCard = {
       if (o.pdf && o.pdf.path) L.push(`${fk}：${o.pdf.path}`);
       else L.push(`${fk}：` + RCView.fname("Zotero 里没找到这篇的", RCView.fileWord(fk), "，先问我要，不要凭记忆回答。"));
       L.push(`Zotero 条目：${this.link(item)}（条目 key：${item.key}）`, "只读，不要改任何文件。");
+      // 1.4.2：核对任务的例外：导入用的 JSON 可以放进 AI 指正的收件箱（附件 key 写进 JSON 的 attachmentKey）
+      if ((T.pass || task === "check") && o.pdf && o.pdf.att && this.kindOf(o.pdf.att) === "PDF") L.push(`附件 key：${o.pdf.att.key}（JSON 的 attachmentKey 写它）。例外：导入用的 JSON 可以另存进 AI 指正的收件箱，见后面。`);
     }
     // 4. 文章类型、我的题目、进度
     const n = RCData.runningPass(d) || d.pass;
@@ -5066,6 +6157,8 @@ var ReadingCard = {
     L.push("用中文回答；引用日文、韩文、英文原句时附中文翻译。");
     // 6. 要贴回卡里的，附回复格式：每个题号单独占一行的开头
     if (T.back) L.push("", "回复格式（我会整段贴回卡里，按题号分到各问）：每个题号单独占一行的开头，后面接这一问的内容。", ...keys.map((k) => `【${RC_FIELDS[k].no}】……`), "【总评】……");
+    // 1.4.2：核对任务最后附导入用的 JSON（贴进“导入 AI 指正…”就画到 PDF 上）
+    if (T.pass || task === "check") L.push("", ...this.airSpec(item, d, T.pass || n, o));
     // 7. 我的提问卡
     L.push("", keys.length ? "我的提问卡：" : "我的提问卡：还没写内容。");
     for (const p of RC_PASSES) {
@@ -5530,6 +6623,8 @@ var ReadingCard = {
         }
         for (const a of anns) {
           if (!["highlight", "underline"].includes(a.annotationType)) continue;
+          // 1.4.2：AI 指正画的下划线（带“AI指正”标签）算 AI 的：不填进原文，改成高亮的颜色也不算
+          if (a.hasTag && a.hasTag(RCAir.TAG)) continue;
           const text = (a.annotationText || "").trim();
           if (text) out.push({ key: a.key, color: (a.annotationColor || "").toLowerCase(), text, page: a.annotationPageLabel || "" });
         }
@@ -5538,6 +6633,883 @@ var ReadingCard = {
       Zotero.logError(e);
     }
     return out;
+  },
+
+  /* ---------- 1.4.2：AI 指正（纯数据那一半在 RCAir） ----------
+     贴进来（卡上“交给 AI”→“导入 AI 指正…”）和收件箱（本机 agent 把 JSON 放进 数据文件夹\reading-card\AI指正收件箱\）走同一条路：
+     airPlan 读阅读器里 pdf.js 的字找原句、算框，再请 Zotero 自己读一遍框里的字（PDFWorker），对得上才画；airCommit 建标注、记账、写索引笔记。
+     账（数据文件夹\reading-card\AI指正\库号_附件key.json）记下每一批建了哪几条标注和它们当时的内容指纹：撤销、清除只删账上有、你没改过的。
+     不碰你自己的标注、提问卡的子笔记和 PDF 文件 */
+  airDir(sub) {
+    return this.backupDir() + (Zotero.isWin ? "\\" : "/") + sub;
+  },
+  airLedgerPath(att) {
+    return this.airDir("AI指正") + (Zotero.isWin ? "\\" : "/") + `${att.libraryID}_${att.key}.json`;
+  },
+  /* 这篇的 PDF 附件（卡在 PDF 上、还没有上级条目时就是它自己） */
+  airAtts(item) {
+    try {
+      const isPDF = (a) => a && !a.deleted && a.isPDFAttachment && a.isPDFAttachment();
+      if (item.isRegularItem()) return item.getAttachments().map((id) => Zotero.Items.get(id)).filter(isPDF);
+      return isPDF(item) ? [item] : [];
+    } catch (e) {
+      return [];
+    }
+  },
+  /* 这段 JSON 画在哪一份 PDF 上：写了 attachmentKey 的按它；没写的用阅读器里正开着的那一份，再不然是 Zotero 认为最合适的那份 */
+  async airPick(item, body, key) {
+    const atts = this.airAtts(item);
+    if (!atts.length) {
+      const k = this.kindOf(this.fileFor(item, body));
+      return { err: k && k !== "PDF" ? RCView.fname("AI 指正只能画在 PDF 上，这篇读的是", k, "。") : "这篇没有 PDF，画不了。" };
+    }
+    if (key) {
+      const a = atts.find((x) => x.key === key);
+      return a ? { att: a } : { err: "这段 JSON 是别的 PDF 的（附件 key 对不上），没导入。" };
+    }
+    const ra = this.readerItem(body);
+    let a = ra && atts.find((x) => x.id === ra.id);
+    if (!a && atts.length > 1) {
+      try {
+        const best = await item.getBestAttachment();
+        a = best && atts.find((x) => x.id === best.id);
+      } catch (e) {}
+    }
+    return { att: a || atts[0] };
+  },
+  /* 这份 PDF 开着的阅读器；没开就在后台打开（不切过去），等 pdf.js 读好这份文件。返回 { reader, pdf, opened, tabID }：
+     opened 是 "new"（后台新开了一个标签页）、"dup"（这篇的标签页还没加载，后台另开了一个，用完关掉，见 airUnopen）或 ""。
+     复查改：Zotero.Reader.open 的 openInBackground 在两种情况下不起作用、会切到那个标签页：
+     · 这篇的阅读器已经有了、还在初始化（还没有 _internalReader）：这时不再调 open，等它好；
+     · 这篇有一个没加载的标签页（Zotero 重启后恢复的、放久了 Zotero 自己卸下的）：open 会选中它。这时 allowDuplicate 另开一个后台的 */
+  async airReader(att) {
+    const live = (r) => r.itemID === att.id && r._isTabClosed !== true;
+    const app = (r) => {
+      try {
+        return r._internalReader._primaryView._iframeWindow.PDFViewerApplication;
+      } catch (e) {
+        return null;
+      }
+    };
+    let opened = "";
+    let tabID = "";
+    if (!(Zotero.Reader._readers || []).some(live)) {
+      let old = null;
+      try {
+        old = Zotero.getMainWindow().Zotero_Tabs.getTabIDByItemID(att.id) || null;
+      } catch (e) {}
+      try {
+        const r = await Zotero.Reader.open(att.id, null, old ? { openInBackground: true, allowDuplicate: true } : { openInBackground: true });
+        opened = old ? "dup" : "new";
+        tabID = (r && r.tabID) || "";
+      } catch (e) {
+        Zotero.logError(e);
+      }
+    }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25000) {
+      const r = (Zotero.Reader._readers || []).find((x) => live(x) && x._internalReader && (!tabID || x.tabID === tabID));
+      const a = r && app(r);
+      if (a && a.pdfDocument) return { reader: r, pdf: this.airRaw(a.pdfDocument), opened, tabID: tabID || "" };
+      await Zotero.Promise.delay(150);
+    }
+    return null;
+  },
+  /* 核对位置时后台打开的标签页：取消导入时关掉（另开的那一个导入完也关掉）；你已经切过去在看的不关 */
+  airUnopen(o) {
+    if (!o || !o.tabID) return false;
+    try {
+      const T = Zotero.getMainWindow().Zotero_Tabs;
+      if (T.selectedID === o.tabID || !T._tabs.some((t) => t.id === o.tabID)) return false;
+      T.close(o.tabID);
+      return true;
+    } catch (e) {
+      Zotero.logError(e);
+      return false;
+    }
+  },
+  /* 量字宽：主窗口里的一块画布，按 pdf.js 给的字体族（serif、sans-serif、monospace）量。量不了就用 RCAir 的估计 */
+  airMeasure() {
+    if (this._airM) return this._airM;
+    let ctx = null;
+    try {
+      ctx = Zotero.getMainWindow().document.createElementNS(RC_HTML_NS, "canvas").getContext("2d");
+    } catch (e) {
+      ctx = null;
+    }
+    if (!ctx) return RCAir.measure0;
+    const cache = new Map();
+    let font = "";
+    this._airM = (ch, fam) => {
+      const f = fam === "serif" || fam === "monospace" ? fam : "sans-serif";
+      const k = f + "\u0000" + ch;
+      let w = cache.get(k);
+      if (w === undefined) {
+        if (font !== f) {
+          ctx.font = "100px " + f;
+          font = f;
+        }
+        w = ctx.measureText(ch).width;
+        if (cache.size < 50000) cache.set(k, w);
+      }
+      return w;
+    };
+    return this._airM;
+  },
+  /* 一页的字（pdf.js 的 textContent）→ RCAir.page。从阅读器的世界里拿出来的东西都抄成普通的数和字 */
+  async airPage(pdf, i) {
+    // 阅读器里 pdf.js 的对象：从插件这边拿到的是包了一层的（Xray），方法看不见，先拆开
+    const page = this.airRaw(await pdf.getPage(i + 1));
+    const tc = this.airRaw(await page.getTextContent());
+    const view = [0, 1, 2, 3].map((k) => Number(page.view[k]));
+    const items = [];
+    const n = Number(tc.items.length) || 0;
+    for (let k = 0; k < n; k++) {
+      const it = tc.items[k];
+      const t = it.transform;
+      items.push({ str: String(it.str || ""), transform: t ? [0, 1, 2, 3, 4, 5].map((j) => Number(t[j])) : null, width: Number(it.width) || 0, height: Number(it.height) || 0, fontName: String(it.fontName || ""), hasEOL: !!it.hasEOL });
+    }
+    const styles = {};
+    for (const name of new Set(items.map((x) => x.fontName))) {
+      const s = tc.styles && tc.styles[name];
+      if (s) styles[name] = { fontFamily: String(s.fontFamily || ""), ascent: Number(s.ascent), descent: Number(s.descent), vertical: !!s.vertical };
+    }
+    const P = RCAir.page(i, view, items, styles, this.airMeasure());
+    P.rotate = Number(page.rotate) || 0;
+    return P;
+  },
+  airRaw(o) {
+    try {
+      return o && o.wrappedJSObject ? o.wrappedJSObject : o;
+    } catch (e) {
+      return o;
+    }
+  },
+  /* Zotero 给这一页记的页码：照阅读器建标注时的算法（_getPageLabel(pageIndex, true)）：
+     PDF 自己的页码，没有就是第几页；你在这份 PDF 上改过页码的，照最后一条（按 sortIndex）不在后面的标注接着编 */
+  airZot(att, labels) {
+    const base = (i) => (labels && labels[i]) || String(i + 1);
+    let anns = [];
+    try {
+      anns = att
+        .getAnnotations()
+        .filter((a) => !a.annotationIsExternal)
+        .map((a) => {
+          let pos = null;
+          try {
+            pos = JSON.parse(a.annotationPosition);
+          } catch (e) {}
+          return { pi: pos && Number.isInteger(pos.pageIndex) ? pos.pageIndex : -1, label: String(a.annotationPageLabel || ""), sort: String(a.annotationSortIndex || "") };
+        })
+        .filter((a) => a.pi >= 0)
+        .sort((x, y) => (x.sort < y.sort ? -1 : x.sort > y.sort ? 1 : 0));
+    } catch (e) {
+      anns = [];
+    }
+    return (i) => {
+      let label = base(i);
+      for (let k = anns.length - 1; k >= 0; k--) {
+        const a = anns[k];
+        if (a.label !== "-" && a.pi <= i) {
+          const dL = parseInt(base(i)) - parseInt(base(a.pi));
+          if (dL === i - a.pi && (String(parseInt(a.label)) === a.label || /[0-9]+[-–][0-9]+/.test(a.label))) label = String(i + (parseInt(a.label) - a.pi));
+          break;
+        }
+      }
+      return label;
+    };
+  },
+  /* 这份 PDF 的字：按页缓存（pdf.js 的指纹变了就重读） */
+  async airDoc(att, items) {
+    const R = await this.airReader(att);
+    if (!R) return null;
+    const pdf = R.pdf;
+    const n = Number(pdf.numPages) || 0;
+    let fp = "";
+    try {
+      fp = String((pdf.fingerprints && pdf.fingerprints[0]) || pdf.fingerprint || "");
+    } catch (e) {}
+    this._airDocs = this._airDocs || new Map();
+    let c = this._airDocs.get(att.id);
+    if (!c || c.fp !== fp || c.n !== n) {
+      c = { fp, n, pages: new Map(), labels: undefined };
+      this._airDocs.set(att.id, c);
+      // 只留最近读过的 3 份 PDF 的字（一页几千个字的位置，不一直攒着）
+      for (const k of [...this._airDocs.keys()].slice(0, -3)) this._airDocs.delete(k);
+    }
+    if (c.labels === undefined) {
+      try {
+        const L = this.airRaw(await pdf.getPageLabels());
+        c.labels = L ? Array.from({ length: n }, (_, i) => (L[i] === null || L[i] === undefined ? null : String(L[i]))) : null;
+      } catch (e) {
+        c.labels = null;
+      }
+    }
+    const load = async (list) => {
+      for (const i of list) if (i >= 0 && i < n && !c.pages.has(i)) c.pages.set(i, await this.airPage(pdf, i));
+    };
+    const pm = { n, labels: c.labels, zot: this.airZot(att, c.labels), printed: null };
+    // 一般的论文整篇都读（120 页以内）：页眉页脚里印的页码、原句在别的页，都要整篇的字。更长的只读前 12 页和候选页
+    if (n <= 120) await load([...Array(n).keys()]);
+    else {
+      await load([...Array(Math.min(12, n)).keys()]);
+      const want = new Set();
+      const add = (pp) => {
+        for (const x of items) for (const [pg, pi] of [[x.page, x.pageIndex], ...x.figs.map((f) => [f.page, f.pageIndex])]) for (const p of RCAir.candidates(pp, pg, pi)) [p - 1, p, p + 1].forEach((k) => want.add(k));
+        // 页码对不上、退回去当“第几页”时也要那一页（pages 只在名字都对不上时才给第几页，前 12 页读完以前名字还不全）
+        for (const x of items) for (const pg of [x.page, ...x.figs.map((f) => f.page)]) for (const num of RCAir.pageNums(pg)) [num - 2, num - 1, num].forEach((k) => want.add(k));
+      };
+      add(pm);
+      pm.printed = RCAir.printedOffset([...c.pages.values()]);
+      add(pm);
+      await load([...want].sort((a, b) => a - b));
+    }
+    pm.printed = RCAir.printedOffset([...c.pages.values()]);
+    return { n, opened: R.opened, tabID: R.tabID, pm, page: (i) => c.pages.get(i) || null };
+  },
+  /* 解析出错时给人看的话 */
+  airErr(got) {
+    if (got.err === "template") return "这是提示词里的 JSON 模板（原句、页码都还是占位字）。请贴 AI 回复里的那一段。";
+    if (got.err === "nojson") return "没认出 JSON：要贴 AI 回复最后带 ```json 的那一段（schema 写着 rc-ai-review/1）。";
+    if (got.err === "schema") return `格式版本不认识（${got.schema}），这一版只认 rc-ai-review/1。`;
+    if (got.err === "noitems") return "JSON 里没有指正（items 是空的）。";
+    return `JSON 不完整${got.line ? `：第 ${got.line} 行附近有错` : ""}。请 AI 重新输出最后那一段。`;
+  },
+  /* 一条标注现在的内容指纹（类型、颜色、评论、位置、标签）：和导入时记下的比，就知道你改没改过 */
+  airHash(it) {
+    let tags = [];
+    try {
+      tags = it.getTags().map((t) => t.tag).sort();
+    } catch (e) {}
+    return RCAir.hash(JSON.stringify([it.annotationType, it.annotationColor || "", it.annotationComment || "", it.annotationPosition || "", tags]));
+  },
+  /* 贴进来的回复 → 预览用的计划：{ ok, att, items（每条的 status：draw 画、index 只进索引、pending 待核实，why 是原因）, anns（要建的标注）, counts, same（这一批导入过） }。
+     不建任何东西。opt.att：收件箱已经按 attachmentKey 找好了那份 PDF */
+  async airPlan(item, body, raw, opt = {}) {
+    const got = RCAir.parse(raw);
+    if (!got.ok) return { ok: false, err: this.airErr(got) };
+    const v = got.v;
+    if (Zotero.Libraries.get(item.libraryID)?.editable === false) return { ok: false, err: "这个文库只读，画不了标注。" };
+    const pick = opt.att ? { att: opt.att } : await this.airPick(item, body, v.attachmentKey);
+    if (pick.err) return { ok: false, err: pick.err };
+    const att = pick.att;
+    try {
+      if (!(await att.fileExists())) return { ok: false, err: "这份 PDF 的文件不在这台电脑上（可能还没同步下来），画不了。" };
+    } catch (e) {}
+    const doc = await this.airDoc(att, v.items);
+    if (!doc) return { ok: false, err: "没读到这份 PDF 的字。先在阅读器里打开它，再试一次。" };
+    const items = v.items.map((x) => ({ ...x, status: "pending", why: "", loc: null, where: "" }));
+    for (const x of items) {
+      if (x.badType) {
+        x.why = "没写类别（读错、漏看、读对或待核实）";
+        continue;
+      }
+      if (x.type === "待核实") {
+        x.why = "AI 标的待核实";
+        continue;
+      }
+      const want = x.type !== "读对" || x.draw; // 读对默认不画，只记进索引（规范第一节）
+      const fails = [];
+      if (x.quote) {
+        const L = RCAir.locate(doc, x);
+        if (L.ok) {
+          x.loc = L;
+          x.where = doc.pm.zot(L.page);
+          // 页码对不上印的页码、按“PDF 的第几页”找到的：记下那一页印的是第几页（索引里注明）
+          if (L.byIndex) x.printed = RCAir.pageName(doc.pm, L.page);
+        } else fails.push(L.why);
+      }
+      x.figs.forEach((f, k) => {
+        if (!f.rect) return fails.push(`${f.label || "图"}的框没写对（rect 要四个 0–1 之间的数）`);
+        const C = RCAir.candidates(doc.pm, f.page, f.pageIndex);
+        const P = C.length === 1 ? doc.page(C[0]) : null;
+        const fp = RCAir.pageText(f.page) || (Number.isInteger(f.pageIndex) ? String(f.pageIndex + 1) : "");
+        if (!P) return fails.push(C.length ? `${f.label || "图"}在第 ${fp} 页，PDF 里定不下是哪一页` : fp ? `PDF 里没有第 ${fp} 页（${f.label || "图"}）` : `${f.label || "图"}没写页码`);
+        f.loc = { page: C[0], rect: RCAir.figRect(P.view, P.rotate, f.rect) };
+        f.id = x.figs.length > 1 ? x.id + "①②③④⑤⑥⑦⑧⑨"[k] : x.id;
+      });
+      if (!want) {
+        x.status = "index";
+        continue;
+      }
+      if (!x.quote && !x.figs.length) fails.push("没有原句，也没有图上的框");
+      if (fails.length) x.why = fails.join("；");
+      else x.status = "draw";
+    }
+    // 画下划线的：同一处的几条先合成一条（同一页上范围有重叠就算，RCAir.groups），再请 Zotero 自己读一遍框里的字
+    // （PDFWorker，和阅读器读高亮的字同一个办法），规范化以后要和原句一样才画。顺手拿 Zotero 的 sortIndex。
+    // 复查改：Zotero 读不了（出错、PDF 要密码、以后接口变了）时，以前只剩插件自己那一道核对（拿同一批字算框再读回来，几乎总能过），
+    // 现在这几条都进待核实，不画。图上的框不读字，照画
+    const groups = RCAir.groups(doc, items.filter((x) => x.status === "draw" && x.loc));
+    const path = await att.getFilePathAsync().catch(() => "");
+    // 请 Zotero 读：list 里每一项是 { page, rects, next }（跨页的 next 是下一页的框），返回每一项读出来的字和 sortIndex；读不了是 null
+    const zread = async (list) => {
+      const probes = [];
+      for (const q of list) {
+        probes.push({ type: q.image ? "image" : "highlight", position: { pageIndex: q.page, rects: q.rects } });
+        if (q.next) probes.push({ type: "highlight", position: { pageIndex: q.page + 1, rects: q.next } });
+      }
+      if (!probes.length) return [];
+      let res = null;
+      try {
+        res = path ? await Zotero.PDFWorker.processCitaviAnnotations(path, probes, true) : null;
+      } catch (e) {
+        Zotero.logError(e);
+      }
+      if (!res || res.length !== probes.length) return null;
+      let k = 0;
+      return list.map((q) => {
+        const a = res[k++] || {};
+        const b = q.next ? res[k++] || {} : null;
+        return { t: String(a.text || "") + (b ? " " + String(b.text || "") : ""), sort: String(a.sortIndex || "") };
+      });
+    };
+    const figs = items.filter((y) => y.status === "draw").flatMap((x) => x.figs);
+    const asks = [...groups.map((g) => ({ page: g.loc.page, rects: g.loc.rects, next: g.loc.nextRects })), ...figs.map((f) => ({ page: f.loc.page, rects: [f.loc.rect], image: true }))];
+    const res = asks.length ? await zread(asks) : [];
+    if (res) figs.forEach((f, k) => (f.loc.sortIndex = res[groups.length + k].sort));
+    for (const [k, g] of groups.entries()) {
+      g.z = res ? res[k] : null;
+      if (g.z && RCAir.norm(g.z.t) === g.loc.needle) g.ok = true;
+    }
+    // 复查（框的两头准不准）：一行里每个字的位置是按字宽的比例估的，两端对齐的行、PDF 的字体和量字宽的字体差得多时，原句的头尾会差几 pt，
+    // Zotero 读出来就多一个字、少一个字。对不上的，把第一个框的左边、最后一个框的右边各挪一挪（±1.5–6 pt）请 Zotero 再读，
+    // 头、尾分别找到读得对的、挪得最少的位置，合起来再请 Zotero 读一遍，和原句一样才画（airSnap）
+    const miss = groups.filter((g) => !g.ok && g.z);
+    if (miss.length) await this.airSnap(miss, zread);
+    for (const g of groups) {
+      const bad = !g.z ? "Zotero 没能再核对一遍框里的字，没画" : !g.ok ? "Zotero 读出来框里的字和原句对不上，没画" : "";
+      if (bad) {
+        for (const x of g.items) {
+          x.status = "pending";
+          x.why = bad;
+          if (g.z) x.zText = g.z.t; // 留着查原因（不显示）
+        }
+        continue;
+      }
+      g.loc.text = g.z.t.replace(/\s+/g, " ").trim();
+      g.loc.sortIndex = g.z.sort;
+    }
+    const sortOf = (page, rects) => {
+      // Zotero 读不了时自己算：第几页 | 这一页前面有几个字 | 离页顶多远（和 Zotero 的格式一样）
+      const P = doc.page(page);
+      let off = 0;
+      if (P && rects.length) {
+        const r = rects[0];
+        const i = P.chars.findIndex((c) => c.c.trim() && (c.x0 + c.x1) / 2 >= r[0] && (c.x0 + c.x1) / 2 <= r[2] && (c.y0 + c.y1) / 2 >= r[1] && (c.y0 + c.y1) / 2 <= r[3]);
+        off = i < 0 ? 0 : P.chars.slice(0, i).filter((c) => c.c.trim()).length;
+      }
+      const top = P ? Math.max(0, Math.floor(P.view[3] - rects[0][3])) : 0;
+      return `${String(page).padStart(5, "0")}|${String(Math.min(off, 999999)).padStart(6, "0")}|${String(Math.min(top, 99999)).padStart(5, "0")}`;
+    };
+    const draws = items.filter((x) => x.status === "draw");
+    const anns = [];
+    for (const g of groups.filter((y) => y.ok)) {
+      const L = g.loc;
+      const position = { pageIndex: L.page, rects: L.rects };
+      if (L.nextRects) position.nextPageRects = L.nextRects;
+      anns.push({ kind: "underline", ids: g.items.map((x) => x.id), color: g.color, comment: RCAir.comment(g.items), tags: RCAir.tags(g.items), position, text: L.text, page: L.page, pageLabel: doc.pm.zot(L.page), sortIndex: L.sortIndex || sortOf(L.page, L.rects) });
+    }
+    for (const x of draws)
+      for (const f of x.figs) {
+        const one = { ...x, id: f.id, fig: f };
+        anns.push({ kind: "image", ids: [x.id], color: RCAir.COLORS[x.type], comment: RCAir.comment([one]), tags: RCAir.tags([x]), position: { pageIndex: f.loc.page, rects: [f.loc.rect] }, page: f.loc.page, pageLabel: doc.pm.zot(f.loc.page), sortIndex: f.loc.sortIndex || sortOf(f.loc.page, [f.loc.rect]) });
+      }
+    const sig = RCAir.sig(v);
+    const L = await this.airLedger(att);
+    // 复查改：同一批以前导入过（批号一样；没写批号的，内容一模一样），不管内容变没变，再导入都算替换：编号相同的、上次画的换成这次的，
+    // 你改过的留着，这次没写的编号不动（airCover）。预览先数清楚
+    const fam = this.airFamily(L, v.batch, sig);
+    let same = null;
+    if (fam.length) {
+      const ids = new Set(items.map((x) => x.id));
+      same = { id: v.batch, auto: !v.batch, at: Math.max(...fam.map((b) => b.at || 0)), removed: 0, kept: 0, stay: 0, hit: 0 };
+      for (const b of fam) {
+        const r = await this.airCover(att, b, ids, false);
+        for (const k of ["removed", "kept", "stay", "hit"]) same[k] += r[k];
+      }
+    }
+    const byType = {};
+    for (const x of draws) byType[x.type] = (byType[x.type] || 0) + 1;
+    const counts = {
+      anns: anns.length,
+      lines: anns.filter((a) => a.kind === "underline").length,
+      boxes: anns.filter((a) => a.kind === "image").length,
+      draw: draws.length,
+      byType,
+      merged: anns.filter((a) => a.kind === "underline" && a.ids.length > 1).map((a) => a.ids),
+      right: items.filter((x) => x.status === "index").length,
+      pending: items.filter((x) => x.status === "pending"),
+    };
+    return { ok: true, att: { id: att.id, key: att.key, lib: att.libraryID }, opened: doc.opened, tabID: doc.tabID || "", verified: !!res, snapped: groups.filter((g) => g.snapped).map((g) => g.items.map((x) => x.id)), v, sig, items, anns, counts, same };
+  },
+  /* 框的两头挪一挪再请 Zotero 读（airPlan 里 Zotero 读出来和原句对不上的那几处）。头尾互不相干：读出来的字开头对上了，头就对了；结尾对上了，尾就对了。
+     先看原来的框哪一头对不上，只挪那一头（一次把各处、各种挪法一起请 Zotero 读），再把两头合起来读一遍，和原句一样才算（g.ok、g.snapped） */
+  async airSnap(miss, zread) {
+    const D = [1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];
+    const lead = (a, b) => {
+      let i = 0;
+      while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      return i;
+    };
+    const tail = (a, b) => {
+      let i = 0;
+      while (i < a.length && i < b.length && a[a.length - 1 - i] === b[b.length - 1 - i]) i++;
+      return i;
+    };
+    // 开头（结尾）对上了：和原句从头（从尾）一样的字，至少到另一头差的那几个字之前（留 8 个字的余地）
+    const headOK = (t, n) => lead(t, n) >= Math.min(t.length, n.length) - 8;
+    const tailOK = (t, n) => tail(t, n) >= Math.min(t.length, n.length) - 8;
+    const move = (L, ds, de) => {
+      const R = L.rects.map((r) => r.slice());
+      const N = L.nextRects ? L.nextRects.map((r) => r.slice()) : null;
+      R[0][0] += ds;
+      const last = N ? N[N.length - 1] : R[R.length - 1];
+      last[2] += de;
+      if (R[0][2] - R[0][0] < 1 || last[2] - last[0] < 1) return null;
+      const r3 = (r) => r.map((v) => Math.round(v * 1000) / 1000);
+      return { page: L.page, rects: R.map(r3), next: N ? N.map(r3) : null };
+    };
+    const tries = [];
+    for (const g of miss) {
+      const n = g.loc.needle;
+      const t = RCAir.norm(g.z.t);
+      g.snap = { ds: headOK(t, n) ? 0 : null, de: tailOK(t, n) ? 0 : null };
+      for (const d of D) {
+        if (g.snap.ds === null) tries.push({ g, end: "s", d, q: move(g.loc, d, 0) });
+        if (g.snap.de === null) tries.push({ g, end: "e", d, q: move(g.loc, 0, d) });
+      }
+    }
+    const ok = tries.filter((x) => x.q);
+    const r1 = await zread(ok.map((x) => x.q));
+    if (!r1) return;
+    ok.forEach((x, k) => {
+      const t = RCAir.norm(r1[k].t);
+      const n = x.g.loc.needle;
+      const s = x.g.snap;
+      if (x.end === "s" && s.ds === null && headOK(t, n)) s.ds = x.d; // D 按挪得多少排好了：第一个对上的就是挪得最少的
+      if (x.end === "e" && s.de === null && tailOK(t, n)) s.de = x.d;
+    });
+    const fin = miss.filter((g) => g.snap.ds !== null && g.snap.de !== null).map((g) => ({ g, q: move(g.loc, g.snap.ds, g.snap.de) })).filter((x) => x.q);
+    const r2 = await zread(fin.map((x) => x.q));
+    if (!r2) return;
+    fin.forEach(({ g, q }, k) => {
+      if (RCAir.norm(r2[k].t) !== g.loc.needle) return;
+      g.loc.rects = q.rects;
+      if (q.next) g.loc.nextRects = q.next;
+      g.z = r2[k];
+      g.ok = true;
+      g.snapped = [g.snap.ds, g.snap.de];
+    });
+  },
+  /* 同一批以前导入过、还没撤销的那几批：JSON 写了批号的按批号（包括后来加了“·2”的）；没写批号的，按内容一模一样 */
+  airFamily(L, batch, sig) {
+    return L.batches.filter((b) => !b.undone && (batch ? !b.auto && (b.id === batch || b.id.startsWith(batch + "·")) : b.sig === sig));
+  },
+  /* 同一批再导入时换掉的：b 里编号在 ids 里的那几条（一条标注合了几条指正的，几条都在 ids 里才算）。
+     撤掉你没改过的标注，改过的留着（kept）；这几条记进 b.over（索引里不再列，除非留着你改过的那条）；整批都换掉了就标成撤销过。
+     apply 为假时只数（预览用）：removed 撤掉几条标注，kept 留着几条，stay 这次没写、不动的指正几条，hit 这次换掉的指正几条 */
+  async airCover(att, b, ids, apply) {
+    const del = [];
+    const left = [];
+    let kept = 0;
+    for (const a of b.anns || []) {
+      if (!(a.ids || []).length || !a.ids.every((id) => ids.has(id))) {
+        left.push(a);
+        continue;
+      }
+      const it = Zotero.Items.getByLibraryAndKey(att.libraryID, a.key);
+      if (!it || it.deleted || !it.isAnnotation || !it.isAnnotation()) continue;
+      if (a.kept || it.parentItemID !== att.id || this.airHash(it) !== a.hash) {
+        kept++;
+        left.push({ ...a, kept: true });
+      } else del.push(it.id);
+    }
+    const was = new Set(b.over || []);
+    const hit = (b.items || []).filter((x) => !was.has(x.id) && ids.has(x.id)).length;
+    const over = new Set([...was, ...(b.items || []).map((x) => x.id).filter((id) => ids.has(id))]);
+    const stay = (b.items || []).filter((x) => !over.has(x.id)).length;
+    if (apply) {
+      if (del.length) await Zotero.Items.erase(del);
+      b.anns = left;
+      b.over = [...over];
+      if (!stay) b.undone = Date.now();
+    }
+    return { removed: del.length, kept, stay, hit };
+  },
+  /* 一批里撤销、清除时会删几条（你没改过的）、留几条（你改过的）；已经不在的不算。只读内存里的东西，同步 */
+  airCount(att, b) {
+    let del = 0;
+    let kept = 0;
+    for (const a of b.anns || []) {
+      const it = Zotero.Items.getByLibraryAndKey(att.libraryID, a.key);
+      if (!it || it.deleted || !it.isAnnotation || !it.isAnnotation()) continue;
+      if (a.kept || it.parentItemID !== att.id || this.airHash(it) !== a.hash) kept++;
+      else del++;
+    }
+    return { del, kept };
+  },
+  /* 账：数据文件夹\reading-card\AI指正\库号_附件key.json。读过的留在内存里（卡上 ⋯ 菜单要马上知道有没有能撤销的） */
+  async airLedger(att) {
+    const k = `${att.libraryID}_${att.key}`;
+    this._airL = this._airL || new Map();
+    if (this._airL.has(k)) return this._airL.get(k);
+    let L = null;
+    try {
+      const p = this.airLedgerPath(att);
+      if (Zotero.File.pathToFile(p).exists()) L = JSON.parse(await Zotero.File.getContentsAsync(p));
+    } catch (e) {
+      Zotero.logError(e);
+    }
+    if (!L || typeof L !== "object" || !Array.isArray(L.batches)) L = { v: 1, lib: att.libraryID, att: att.key, batches: [] };
+    L.lib = att.libraryID;
+    L.att = att.key;
+    this._airL.set(k, L);
+    return L;
+  },
+  async airSaveLedger(att, L) {
+    // 你自己删掉的标注不再记（撤销、清除的确认句按账数，数到已经不在的就对不上了）
+    for (const b of L.batches)
+      b.anns = (b.anns || []).filter((a) => {
+        const it = Zotero.Items.getByLibraryAndKey(att.libraryID, a.key);
+        return !!it && !it.deleted;
+      });
+    L.batches = L.batches.filter((b) => !b.undone || b.anns.length); // 撤销过、也没有留下来的标注的那一批，不再记
+    const p = this.airLedgerPath(att);
+    if (!L.batches.length) return Zotero.File.removeIfExists(p);
+    await Zotero.File.createDirectoryIfMissingAsync(this.airDir("AI指正"));
+    await Zotero.File.putContentsAsync(p, JSON.stringify(L, null, 1));
+  },
+  /* 撤掉一批：账上记着、你没改过的标注删掉；改过的留着（记成 kept）；已经不在的不管。b 标成 undone */
+  async airDrop(att, b) {
+    const del = [];
+    const kept = [];
+    let gone = 0;
+    for (const a of b.anns || []) {
+      const it = Zotero.Items.getByLibraryAndKey(att.libraryID, a.key);
+      if (!it || it.deleted || !it.isAnnotation || !it.isAnnotation()) {
+        gone++;
+        continue;
+      }
+      if (a.kept || it.parentItemID !== att.id || this.airHash(it) !== a.hash) kept.push({ ...a, kept: true });
+      else del.push(it.id);
+    }
+    if (del.length) await Zotero.Items.erase(del);
+    b.undone = Date.now();
+    b.anns = kept;
+    return { removed: del.length, kept: kept.length, gone };
+  },
+  /* 导入：建标注（一批一个通知队列）、记账、更新索引笔记。
+     同一批再导入（复查改：内容变了也算，比如让 AI 改好待核实那几条的页码、整段再发一次）：编号相同的，上次画的先撤掉（你改过的留着）再画，
+     这次没写的编号不动（airCover）。还有没换掉的指正时，这一次另起编号（加“·2”）。没写批号的，批号就是导入的时间（“12-18 04:24”） */
+  async airCommit(item, plan, via) {
+    const att = Zotero.Items.get(plan.att.id);
+    if (!att || att.deleted) return { ok: false, err: "这份 PDF 已经不在了。" };
+    const L = await this.airLedger(att);
+    let replaced = null;
+    const fam = this.airFamily(L, plan.v.batch, plan.sig);
+    if (fam.length) {
+      const ids = new Set(plan.items.map((x) => x.id));
+      replaced = { removed: 0, kept: 0, stay: 0, hit: 0 };
+      for (const b of fam) {
+        const r = await this.airCover(att, b, ids, true);
+        for (const k of Object.keys(replaced)) replaced[k] += r[k];
+      }
+    }
+    let bid = plan.v.batch || this.stamp().slice(5);
+    if (L.batches.some((b) => !b.undone && b.id === bid)) {
+      let k = 2;
+      while (L.batches.some((b) => b.id === `${bid}·${k}`)) k++;
+      bid = `${bid}·${k}`;
+    }
+    const saved = [];
+    let error = null;
+    const queue = new Zotero.Notifier.Queue();
+    try {
+      for (const a of plan.anns) {
+        const json = { key: Zotero.DataObjectUtilities.generateKey(), type: a.kind, color: a.color, comment: a.comment, pageLabel: a.pageLabel, sortIndex: a.sortIndex, position: a.position, tags: a.tags.map((name) => ({ name })) };
+        if (a.kind === "underline") json.text = a.text;
+        const it = await Zotero.Annotations.saveFromJSON(att, json, { notifierQueue: queue });
+        saved.push({ key: it.key, ids: a.ids, kind: a.kind, page: a.page, hash: this.airHash(it) });
+      }
+    } catch (e) {
+      Zotero.logError(e);
+      error = e;
+    } finally {
+      try {
+        await Zotero.Notifier.commit(queue);
+      } catch (e) {
+        Zotero.logError(e);
+      }
+    }
+    const done = new Set(saved.flatMap((a) => a.ids));
+    const rec = {
+      id: bid,
+      ...(plan.v.batch ? {} : { auto: true }), // 批号是导入时间（JSON 没写批号）
+      sig: plan.sig,
+      at: Date.now(),
+      via,
+      paper: plan.v.paper || "",
+      items: plan.items.map((x) => {
+        const bad = x.status === "draw" && !done.has(x.id);
+        return { id: x.id, pass: x.pass, q: x.q, type: x.type, issue: x.issue, quote: x.quote.slice(0, 600), page: x.page, zh: x.zh, keywords: x.keywords, fix: x.fix, figs: x.figs.map((f) => ({ page: f.page, label: f.label })), status: bad ? "pending" : x.status, why: bad ? "没存上" : x.why, where: x.where, ...(x.printed ? { printed: x.printed } : {}) };
+      }),
+      anns: saved,
+      habits: plan.v.habits,
+    };
+    L.batches.push(rec);
+    let ledgerErr = "";
+    try {
+      await this.airSaveLedger(att, L);
+    } catch (e) {
+      Zotero.logError(e);
+      ledgerErr = "账没写成（数据文件夹写不进去）：这一批撤销、清除时认不出来，要手动删";
+    }
+    if (saved.some((a) => a.kind === "image")) Zotero.PDFWorker.renderAttachmentAnnotations(att.id).catch((e) => Zotero.logError(e));
+    let idx = {};
+    try {
+      idx = await this.airIndex(item);
+    } catch (e) {
+      Zotero.logError(e);
+      ledgerErr = ledgerErr || "索引子笔记没写成";
+    }
+    this.airPaintMenus(item);
+    const res = { ok: !error && !ledgerErr, err: [error ? "有几条没存上：" + (error.message || error) : "", ledgerErr].filter(Boolean).join("；"), batch: bid, drawn: saved.length, keys: saved.map((a) => a.key), pending: rec.items.filter((x) => x.status === "pending").length, right: rec.items.filter((x) => x.status === "index").length, note: idx.title || "", noIndex: !!idx.skipped, replaced };
+    res.say = this.airSay(res);
+    return res;
+  },
+  /* 索引子笔记：这篇几份 PDF 的账合起来，一篇一条（标签 AI指正索引，不用“提问卡”标签）。账上什么都没有了，就把笔记放进回收站。卡在 PDF 上（没有上级条目）时不建 */
+  async airIndex(item) {
+    if (!item.isRegularItem()) return { skipped: true };
+    const ledgers = [];
+    for (const a of this.airAtts(item)) {
+      const L = await this.airLedger(a);
+      if (L.batches.length) ledgers.push(L);
+    }
+    const notes = (await this.children(item, "notes")).map((id) => Zotero.Items.get(id)).filter((n) => n && !n.deleted && n.hasTag(RCAir.INDEX_TAG));
+    let note = notes[0] || null;
+    if (!ledgers.length) {
+      if (note) {
+        note.deleted = true;
+        await note.saveTx({ skipSelect: true });
+      }
+      return { removed: !!note };
+    }
+    if (!note) {
+      note = new Zotero.Item("note");
+      note.libraryID = item.libraryID;
+      note.parentID = item.id;
+      note.addTag(RCAir.INDEX_TAG);
+    }
+    const title = this.cite(item) || item.getField("title") || "这篇";
+    note.setNote(RCAir.indexHTML({ title, ledgers, link: (L, a) => this.airLink(L, a), stamp: this.stamp() }));
+    await note.saveTx({ skipSelect: true });
+    return { note, title: `AI 指正索引｜${title}` };
+  },
+  airLink(L, a) {
+    let base = "library";
+    try {
+      if (L.lib !== Zotero.Libraries.userLibraryID) base = `groups/${Zotero.Groups.getGroupIDFromLibraryID(L.lib)}`;
+    } catch (e) {}
+    return `zotero://open-pdf/${base}/items/${L.att}?page=${(Number(a.page) || 0) + 1}&annotation=${a.key}`;
+  },
+  /* ⋯ 菜单和“清除”的确认要的（只看内存里的账，draw 时已经读进来）：这篇有几批能撤销；清除会删几条（你没改过的）、留几条（你改过的）；
+     最近一批是哪一批、撤销它删几条留几条；清除以后还剩不剩标注（剩的话索引笔记更新，不剩放进回收站）。复查改：以前只数账上记了几条，
+     你改过、不会删的也算进去，确认句和结果对不上 */
+  airState(item) {
+    let active = 0;
+    let del = 0;
+    let kept = 0;
+    let left = false;
+    let last = null;
+    for (const a of this.airAtts(item)) {
+      const L = this._airL && this._airL.get(`${a.libraryID}_${a.key}`);
+      for (const b of (L && L.batches) || []) {
+        const c = this.airCount(a, b);
+        if (b.undone) {
+          if (c.kept || c.del) left = true; // 以前撤销、清除时留下来的（你改过的）
+          continue;
+        }
+        active++;
+        del += c.del;
+        kept += c.kept;
+        if (!last || (b.at || 0) >= last.at) last = { id: b.id, auto: !!b.auto, at: b.at || 0, n: c.del, kept: c.kept, att: a.id }; // 同一时刻的，账上靠后的是后来的
+      }
+    }
+    let note = false;
+    try {
+      note = item.isRegularItem();
+    } catch (e) {}
+    return { active, del, kept, last, note, keepNote: left || kept > 0 };
+  },
+  async airWarm(item) {
+    try {
+      for (const a of this.airAtts(item)) await this.airLedger(a);
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+  /* 账变了：这篇开着的卡，⋯ 菜单里那两项跟着变 */
+  airPaintMenus(item) {
+    for (const v of this._views.get(item.id) || []) if (!v.dead) RCView.paintAIMenu(v);
+  },
+  async airUndo(item) {
+    let pick = null;
+    for (const a of this.airAtts(item)) {
+      const L = await this.airLedger(a);
+      for (const b of L.batches) if (!b.undone && (!pick || (b.at || 0) >= (pick.b.at || 0))) pick = { a, L, b };
+    }
+    if (!pick) return { ok: false, err: "没有能撤销的导入。" };
+    const r = await this.airDrop(pick.a, pick.b);
+    await this.airSaveLedger(pick.a, pick.L);
+    const idx = await this.airIndex(item);
+    this.airPaintMenus(item);
+    return { ok: true, batch: pick.b.id, ...r, note: idx.title || "", noteRemoved: !!idx.removed };
+  },
+  async airClear(item) {
+    const sum = { removed: 0, kept: 0, gone: 0 };
+    for (const a of this.airAtts(item)) {
+      const L = await this.airLedger(a);
+      for (const b of L.batches) {
+        if (b.undone) continue;
+        const r = await this.airDrop(a, b);
+        for (const k of Object.keys(sum)) sum[k] += r[k];
+      }
+      await this.airSaveLedger(a, L);
+    }
+    const idx = await this.airIndex(item);
+    this.airPaintMenus(item);
+    return { ok: true, ...sum, note: idx.title || "", noteRemoved: !!idx.removed };
+  },
+  /* 卡上“导入 AI 指正…”、⋯ 菜单都从这里进；一次只做一件（同一份账不会同时写两次）。state 是同步的 */
+  aiReview(item, body, action, arg) {
+    if (action === "state") return this.airState(item);
+    if (action === "unopen") return this.airUnopen(arg); // 核对位置时后台打开的标签页：取消导入时、另开的那一个导入完时关掉
+    const run = () =>
+      action === "plan" ? this.airPlan(item, body, arg) : action === "commit" ? this.airCommit(item, arg, "paste") : action === "undo" ? this.airUndo(item) : action === "clear" ? this.airClear(item) : Promise.resolve(null);
+    const p = (this._airQ || Promise.resolve()).then(run, run);
+    this._airQ = p.catch(() => {});
+    return p.catch((e) => {
+      Zotero.logError(e);
+      return { ok: false, err: "出错了：" + (e && e.message ? e.message : e) };
+    });
+  },
+  /* 一句话说导入的结果（反馈行、收件箱共用） */
+  airSay(r) {
+    const rep = r.replaced;
+    return (
+      [`画了 ${r.drawn} 条`, r.pending ? `待核实 ${r.pending} 条` : "", r.right ? `读对 ${r.right} 条只记进索引` : ""].filter(Boolean).join("，") +
+      (r.note ? `。索引在子笔记“${r.note}”` : r.noIndex ? "。这个 PDF 还没有上级条目，没建索引" : "") +
+      (rep && rep.removed ? `；同一批上次画的 ${rep.removed} 条已换掉` : "") +
+      (rep && rep.kept ? `；你改过的 ${rep.kept} 条留着` : "")
+    );
+  },
+  /* 收件箱里的文件：UTF-8（带不带 BOM 都行）；也认 UTF-16（Windows PowerShell 5 的 Out-File 默认存成这个）。别的编码 ok 为假（文件留着，说一次） */
+  async airReadText(path) {
+    const u = await IOUtils.read(path);
+    const n = u.length;
+    let enc = "utf-8";
+    let at = 0;
+    if (n >= 2 && u[0] === 0xff && u[1] === 0xfe) [enc, at] = ["utf-16le", 2];
+    else if (n >= 2 && u[0] === 0xfe && u[1] === 0xff) [enc, at] = ["utf-16be", 2];
+    else if (n >= 3 && u[0] === 0xef && u[1] === 0xbb && u[2] === 0xbf) at = 3;
+    else if (n >= 4 && u[0] && !u[1] && !u[3]) enc = "utf-16le"; // 没有 BOM 的 UTF-16：西文字母后面跟着 0
+    else if (n >= 4 && !u[0] && u[1] && !u[2]) enc = "utf-16be";
+    try {
+      return { ok: true, text: new TextDecoder(enc, { fatal: true }).decode(u.subarray(at)), size: n };
+    } catch (e) {
+      return { ok: false, text: "", size: n };
+    }
+  },
+  /* 收件箱：本机 agent 把 JSON 放进 数据文件夹\reading-card\AI指正收件箱\。阅读器里这一栏显示这张卡时（打开、切回这个标签页），
+     attachmentKey 是这一份 PDF 的就导入（不用预览，反馈行说一句），导入完挪进 已导入\。
+     复查改：读不出来的（不是 UTF-8、JSON 坏了、是提示词里的模板）、没写 attachmentKey 的，说一次（文件名和原因），文件留着；
+     看得出是别的 PDF 的（写着别的 key）留给那一份的卡去说 */
+  async airInbox(view) {
+    if (!view || view.dead || !view.ctx.editable || !view.host) return;
+    const att = this.readerItem(view.body);
+    const item = Zotero.Items.get(view.itemID);
+    if (!att || !item || !att.isPDFAttachment || !att.isPDFAttachment() || this.target(att)?.id !== item.id) return;
+    const dir = this.airDir("AI指正收件箱");
+    const files = [];
+    try {
+      if (!Zotero.File.pathToFile(dir).exists()) return;
+      await Zotero.File.iterateDirectory(dir, (e) => {
+        if (!e.isDir && /\.json$/i.test(e.name)) files.push({ name: e.name, path: e.path });
+      });
+    } catch (e) {
+      return;
+    }
+    this._airBusy = this._airBusy || new Set();
+    this._airBad = this._airBad || new Set();
+    for (const f of files.sort((a, b) => a.name.localeCompare(b.name))) {
+      // 同一个文件同一时间只处理一次（卡画出来、切到这个标签页，两处都会来看）：先占上，再读
+      if (this._airBusy.has(f.path)) continue;
+      this._airBusy.add(f.path);
+      try {
+        let read = null;
+        try {
+          read = await this.airReadText(f.path);
+        } catch (e) {
+          continue; // 已经被另一处导入、挪走了
+        }
+        const raw = read.text;
+        const got = read.ok ? RCAir.parse(raw) : null;
+        const bad = !read.ok ? "不是 UTF-8 编码，请存成 UTF-8" : !got.ok ? this.airErr(got) : !got.v.attachmentKey ? "没写 attachmentKey，不知道是哪一份 PDF 的" : "";
+        if (bad) {
+          // 说一次（文件留着，修好再放）。读不全、但看得出写着别的 PDF 的 key 的，不在这里说
+          const k = (raw.match(/"attachmentKey"\s*:\s*"([A-Za-z0-9]{8})"/i) || [])[1];
+          const mark = `${f.path}|${read.size}`;
+          if ((!k || k.toUpperCase() === att.key) && !this._airBad.has(mark)) {
+            this._airBad.add(mark);
+            if (!view.dead) RCView.feed(view, `收件箱：${f.name} 没导入：${bad.replace(/[。.]$/, "")}。`, false, true);
+          }
+          continue;
+        }
+        if (got.v.attachmentKey !== att.key) continue;
+        const run = async () => {
+          const plan = await this.airPlan(item, view.body, raw, { att });
+          if (!plan.ok) return plan;
+          return this.airCommit(item, plan, "inbox");
+        };
+        const p = (this._airQ || Promise.resolve()).then(run, run);
+        this._airQ = p.catch(() => {});
+        const r = await p;
+        if (!r || !r.batch) {
+          const mark = `${f.path}|${read.size}|${(r && r.err) || ""}`; // 同一个原因只说一次，下次打开再试
+          if (!view.dead && !this._airBad.has(mark)) {
+            this._airBad.add(mark);
+            RCView.feed(view, `收件箱：${f.name} 没导入：${(r && r.err) || "出错了"}`, false, true);
+          }
+          continue;
+        }
+        await this.airMoveDone(f);
+        if (!view.dead) RCView.feed(view, `收件箱：导入了 ${r.batch}，${r.say}`, false, !r.ok);
+      } catch (e) {
+        Zotero.logError(e);
+      } finally {
+        this._airBusy.delete(f.path);
+      }
+    }
+  },
+  async airMoveDone(f) {
+    const dir = PathUtils.join(this.airDir("AI指正收件箱"), "已导入");
+    await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+    let dest = PathUtils.join(dir, f.name);
+    if (await IOUtils.exists(dest)) dest = PathUtils.join(dir, f.name.replace(/(\.json)?$/i, `_${this.stamp().replace(/[: ]/g, "-")}$1`));
+    await IOUtils.move(f.path, dest);
+  },
+  /* 切到一个阅读器标签页：那一栏开着的卡看一眼收件箱 */
+  onTabSelect(ids) {
+    const tab = ids && ids[0];
+    if (!tab) return;
+    RC_TIMER.setTimeout(() => {
+      if (!this._alive) return;
+      this.eachView((v) => {
+        const h = v.host;
+        if (h && (h.tabID === tab || (h.dataset && h.dataset.tabId === tab))) this.airInbox(v);
+      });
+    }, 700);
   },
 
   async onItemsChanged(event, ids) {
