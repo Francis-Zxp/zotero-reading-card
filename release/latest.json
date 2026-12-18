@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.5.0",
- "file": "reading-card-1.5.0.xpi",
- "sha256": "5a6e6e9e62a07057f9b67f3083a08e43e5dce93434ae68311b67c2ff66eae69b",
- "size": 241684,
+ "version": "1.5.1",
+ "file": "reading-card-1.5.1.xpi",
+ "sha256": "1c8fd12c1ae7b567d25c0e7d77fb7c0173ada3b0e949a15a219b7f17a3ead35f",
+ "size": 282838,
  "minZotero": "7.0",
- "date": "2026-12-18T13:37:49+0900",
- "notes": "卡里的 AI：接上你自己的 AI 以后，核对、追问直接在卡里做，指正一键画到 PDF 上",
+ "date": "2026-12-18T15:17:14+0900",
+ "notes": "连接设置搬进 Zotero 的设置页；新增图表助手：框住图或表，看图模型读字、翻成中文叠在原处，表格可用 MinerU 逐格核对",
  "history": [
+  {
+   "version": "1.5.0",
+   "file": "reading-card-1.5.0.xpi",
+   "sha256": "5a6e6e9e62a07057f9b67f3083a08e43e5dce93434ae68311b67c2ff66eae69b",
+   "size": 241684
+  },
   {
    "version": "1.4.3",
    "file": "reading-card-1.4.3.xpi",

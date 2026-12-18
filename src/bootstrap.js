@@ -27,6 +27,19 @@ async function startup({ id, version, rootURI }, reason) {
   // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
   try {
     Services.scriptloader.loadSubScript(rootURI + "content/ai.js");
+    RCPane.register(rootURI); // Zotero 设置里的“读论文提问卡”一页
+  } catch (e) {
+    Zotero.logError(e);
+  }
+  // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
+  for (const f of ["mineru.js", "figure.js"])
+    try {
+      Services.scriptloader.loadSubScript(rootURI + "content/" + f);
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  try {
+    if (typeof RCFig !== "undefined") RCFig.register(id);
   } catch (e) {
     Zotero.logError(e);
   }

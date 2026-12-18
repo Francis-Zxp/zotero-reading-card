@@ -25,6 +25,8 @@
 - 第 8 问“这篇缝合了什么”：把论文拼起来的几样现成东西记成 A + B + C → 新问题。
 - 没懂的地方：读的时候的疑问单独记，带页码。
 - 交给 AI：按第几遍给不同的任务（核对、导读、考考我、写终稿……），把要发给 AI 的整段话复制到剪贴板；AI 的回复可以贴回卡里，按题分好，用蓝字显示。
+- 卡里的 AI（可选）：在 Zotero 的设置里接上你自己的 AI 服务（OpenAI 兼容的接口，中转站或官方的都行），任务直接在卡里问；核对的指正能一键画到 PDF 上，每条能追问。
+- 图表助手（可选）：框住论文里的一张图或表，看图模型读出里面的字、翻成中文，叠在图上原来的位置；表格可以再用 MinerU 读一遍，逐格核对。
 - 读完一篇出一张收获卡；文献台账一篇一行，可以导出 Markdown 和 CSV。
 - 专注：阅读器旁边只留提问卡。
 
@@ -33,8 +35,9 @@
 ## 数据和隐私
 
 - 卡片存成每篇文献下面的一条子笔记，跟着 Zotero 同步；另外在 Zotero 数据文件夹里存一份备份。不需要注册账号。
-- 插件只在检查更新时联网：读这个仓库 `release/` 里的 `latest.json` 和 `update.json`，有新版时下载安装包。
-- “交给 AI”只把文字复制到剪贴板，由你自己粘到想用的 AI 里。插件不会把你的笔记、PDF 或任何内容发到别处。
+- 插件自己联网只为检查更新：读这个仓库 `release/` 里的 `latest.json` 和 `update.json`，有新版时下载安装包。
+- “交给 AI”的复制方式只把文字复制到剪贴板，由你自己粘到想用的 AI 里。
+- 用“卡里的 AI”时，你点了任务，插件才把这次的提示词、你的卡和这篇 PDF 的全文发给你自己接上的那个 AI 服务。图表助手把你框的那块图片发给同一个服务；填了 MinerU 令牌时，表格图片还会上传到 mineru.net。没接上服务就不会发。密钥和令牌存在 Zotero 的密码库里，不写进 Zotero 的设置文件。
 
 ## 许可
 
@@ -48,5 +51,6 @@ MIT，见 [LICENSE](LICENSE)。
 
 - **Install:** download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest), then in Zotero choose **Tools → Plugins**, click the gear icon and pick **Install Plugin From File…**. Requires Zotero 7 or later.
 - **Updates:** once installed, the plugin updates itself. A new version is switched in only when you pause (timer stopped, everything saved). The ⋯ menu on the card lets you check now, update now, roll back to the previous version, or turn automatic updates off.
-- **Privacy:** cards are saved as child notes in your Zotero library (plus a local backup). The plugin goes online only to check for updates (`latest.json` and `update.json` in this repository's `release/` folder) and to download a new version. "交给 AI" (hand off to AI) only copies text to the clipboard; nothing is sent anywhere by the plugin.
+- **Optional AI features:** connect your own OpenAI-compatible AI service in Zotero's settings to run the card's tasks inside the card, and to read text in figures and tables (translated in place; tables can be cross-checked cell by cell with MinerU).
+- **Privacy:** cards are saved as child notes in your Zotero library (plus a local backup). On its own, the plugin goes online only to check for updates (`latest.json` and `update.json` in this repository's `release/` folder) and to download a new version. The copy mode of "交给 AI" (hand off to AI) only copies text to the clipboard. If you connect your own AI service, the plugin sends the prompt, your card and the PDF's full text to that service when you start a task; the figure assistant sends the boxed image to the same service, and, if you add a MinerU token, table images to mineru.net. Keys and tokens are kept in Zotero's own password manager, not in its settings files.
 - **License:** MIT.

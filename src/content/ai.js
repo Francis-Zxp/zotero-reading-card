@@ -127,11 +127,11 @@ var RCAI = {
     nokey: () => "还没填密钥。",
     auth: (s) => `密钥不对，或者这个密钥用不了这个服务（HTTP ${s}）。`,
     model: (s) => `这个服务里没有这个模型（HTTP ${s}）。换一个模型名再试（连接设置里的“列表”能看到有哪些）。`,
-    money: (s) => `这个服务的余额或额度不够了（HTTP ${s}）。`,
+    money: (s) => `这个服务的余额或额度不够了${s ? `（HTTP ${s}）` : ""}。`,
     rate: (s) => `请求太快，或者额度暂时用完了（HTTP ${s}）。等一会儿再试。`,
     temp: () => "这个模型不接受现在的温度：Claude 5 只接受 1。也可以把温度留空，不发。",
     server: (s) => `服务那边出错了（HTTP ${s}），过一会儿再试。`,
-    ctx: (s) => `这篇加上提示词，超过了这个模型一次能读的量（HTTP ${s}）。换一个能读更长内容的模型再试。`,
+    ctx: (s) => `这篇加上提示词，超过了这个模型一次能读的量${s ? `（HTTP ${s}）` : ""}。换一个能读更长内容的模型再试。`,
     path: (s) => `这个地址下面找不到接口（HTTP ${s}）。服务地址一般写到 /v1 为止，例如 https://api.example.com/v1。`,
     http: (s, d) => `请求没成功（HTTP ${s}）${d ? "：" + d : "。"}`,
     net: () => "连不上这个地址。检查服务地址、网络和代理。",
@@ -141,6 +141,16 @@ var RCAI = {
     empty: () => "模型没有写出字来：可能只想了、没写，或者“最长回复”太短。",
     extra: () => "附加参数不是合法的 JSON，例如 {\"thinking\":{\"type\":\"disabled\"}}。",
     api: (s, d) => `服务回了一个错误${d ? "：" + d : "。"}`,
+    busy: (s, d) => `服务那边暂时不可用${d ? "（" + d + "）" : ""}，过一会儿再试。`,
+  },
+  // 流里回来的错误（HTTP 200，内容是 {"error":…}）：按说的话分一下类
+  streamErr(msg) {
+    const d = String(msg || "").replace(/\s+/g, " ").trim().slice(0, 160);
+    const low = d.toLowerCase();
+    if (/temporarily unavailable|overloaded|try again later|server is busy|service unavailable|upstream|timed? ?out|暂时不可用|繁忙|稍后再试/.test(low)) return this.err("busy", 0, d);
+    if (/insufficient|balance|quota|余额|额度不足/.test(low)) return this.err("money", 0, d);
+    if (/context|too long|maximum.{0,40}tokens|token limit|上下文/.test(low)) return this.err("ctx", 0, d);
+    return this.err("api", 0, d);
   },
   err(kind, status, detail, n) {
     const f = this.SAY[kind] || this.SAY.http;
@@ -178,7 +188,7 @@ var RCAI = {
     if (t !== "" && t !== null && t !== undefined && isFinite(Number(t))) b.temperature = Number(t);
     b.max_tokens = o.max || c.max;
     if (b.stream && o.usage !== false) b.stream_options = { include_usage: true };
-    if (c.extra) Object.assign(b, c.extra);
+    if (c.extra && !o.noExtra) Object.assign(b, c.extra); // 看图模型不带文字模型的附加参数（关思考之类）
     if (o.extra) Object.assign(b, o.extra);
     return b;
   },
@@ -247,7 +257,7 @@ var RCAI = {
       }
       const ctype = String((res.headers && res.headers.get("content-type")) || "");
       const take = (j) => {
-        if (j && j.error) throw this.err("api", 0, String(j.error.message || j.error.code || JSON.stringify(j.error)).slice(0, 160));
+        if (j && j.error) throw this.streamErr(j.error.message || j.error.code || JSON.stringify(j.error));
         const ch = j && j.choices && j.choices[0];
         if (ch) {
           const d = ch.delta || ch.message || {};
@@ -503,72 +513,8 @@ var RCChat = {
     const B = (o) => RCView.btn(doc, o);
     const group = view.checkRow;
     if (!group) return;
-    view.connBtn = B({ kind: "ghost", cls: "rc-conn-btn", icon: "plug", text: "连接 AI", title: "接上你自己的 AI（中转站或官方接口）：核对、追问直接在卡里做", onclick: () => this.toggleConn(view) });
+    view.connBtn = B({ kind: "ghost", cls: "rc-conn-btn", icon: "plug", text: "连接 AI", title: "在 Zotero 设置里接上你自己的 AI（中转站或官方接口）：核对、追问直接在卡里做", onclick: () => RCPane.open() });
     group.querySelector(".rc-group-h").append(view.connBtn);
-
-    // 连接框：每一格标签在上、输入框占满一行；“列表”放在“模型”那一行标签的右边
-    const field = (label, input, side) => E("div", { class: "rc-f" }, E("div", { class: "rc-f-top" }, E("span", { class: "rc-f-l", text: label }), side || null), input);
-    const inp = (cls, attrs) => E("input", { class: "rc-input " + cls, spellcheck: "false", autocomplete: "off", ...attrs });
-    view.cBase = inp("rc-c-base", { type: "url", placeholder: "https://api.example.com/v1", "aria-label": "服务地址" });
-    view.cKey = inp("rc-c-key", { type: "password", placeholder: "sk-…", "aria-label": "密钥" });
-    view.cModel = inp("rc-c-model", { type: "text", placeholder: "例如 deepseek-v4.1-flash", "aria-label": "模型" });
-    view.cList = B({ kind: "ghost", cls: "rc-c-list", icon: "list", text: "列表", title: "问这个服务有哪些模型", onclick: () => this.listModels(view) });
-    view.cModels = E("div", { class: "rc-c-models", role: "listbox", "aria-label": "模型", hidden: true });
-    view.cTemp = inp("rc-c-temp", { type: "text", inputmode: "decimal", placeholder: "留空", "aria-label": "温度" });
-    view.cMax = inp("rc-c-max", { type: "text", inputmode: "numeric", placeholder: "8192", "aria-label": "最长回复" });
-    view.cExtra = E("textarea", { class: "rc-input rc-c-extra", rows: 2, spellcheck: "false", placeholder: '例如 {"thinking":{"type":"disabled"}}', "aria-label": "附加参数" });
-    view.cAdvBtn = B({ kind: "ghost", cls: "rc-c-advbtn", icon: "chevron", text: "更多设置", onclick: () => {
-      const open = view.cAdv.hidden;
-      RCView.hide(view.cAdv, !open);
-      view.cAdvBtn.classList.toggle("open", open);
-      view.cAdvBtn.setAttribute("aria-expanded", String(open));
-    } });
-    view.cAdvBtn.setAttribute("aria-expanded", "false");
-    view.cAdv = E(
-      "div",
-      { class: "rc-c-adv", hidden: true },
-      E("div", { class: "rc-c-two" }, field("温度", view.cTemp), field("最长回复", view.cMax)),
-      field("附加参数（JSON）", view.cExtra),
-      E("span", { class: "rc-f-h", text: "合进每次请求，例如关掉思考。" })
-    );
-    view.cFrom = B({ kind: "ghost", cls: "rc-c-from", icon: "import", text: "从 Translate for Zotero 带入地址和模型", hidden: true, onclick: () => this.fromTranslate(view) });
-    // 状态框：第一行是结果；会先思考的模型，第二行说一句，旁边“关掉思考”
-    view.cStatusT = E("div", { class: "rc-c-status-t" });
-    view.cHintT = E("span", { class: "rc-c-hint-t" });
-    view.cFix = B({ kind: "ghost", cls: "rc-c-fix", text: "关掉思考", hidden: true, onclick: () => this.applyThinkOff(view) });
-    view.cHint = E("div", { class: "rc-c-hint", hidden: true }, view.cHintT, view.cFix);
-    view.cStatus = E("div", { class: "rc-c-status", role: "status", "aria-live": "polite", hidden: true }, view.cStatusT, view.cHint);
-    view.cOff = B({ kind: "ghost", cls: "rc-c-off", text: "断开", title: "删掉这个服务的密钥，不再用卡里的 AI", hidden: true, onclick: () => this.disconnect(view) });
-    view.cNo = B({ kind: "ghost", cls: "rc-c-no", text: "取消", onclick: () => this.closeConn(view) });
-    view.cYes = B({ kind: "primary", cls: "rc-c-yes", icon: "plug", text: "测试并保存", onclick: () => this.testAndSave(view) });
-    for (const x of [view.cBase, view.cKey, view.cModel, view.cTemp, view.cMax, view.cExtra]) {
-      x.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") return this.closeConn(view);
-        if (e.key === "Enter" && x.tagName !== "TEXTAREA" && !e.isComposing) {
-          e.preventDefault();
-          this.testAndSave(view);
-        }
-      });
-      // 测过、存好以后“测试并保存”退成次要按钮；改了哪一格，它再变回主按钮
-      x.addEventListener("input", () => view.cYes.classList.add("rc-primary"));
-    }
-    view.cModel.addEventListener("input", () => this.paintModels(view));
-    view.conn = E(
-      "div",
-      { class: "rc-conn" },
-      E("div", { class: "rc-conn-h" }, E("span", { class: "rc-conn-t", text: "连接你自己的 AI" }), E("span", { class: "rc-group-d", text: "核对、追问直接在卡里做" })),
-      field("服务地址", view.cBase),
-      field("密钥", view.cKey),
-      field("模型", view.cModel, view.cList),
-      view.cModels,
-      view.cFrom,
-      view.cAdvBtn,
-      view.cAdv,
-      E("div", { class: "rc-c-note", text: "密钥存在系统的密码库里，不写进设置文件。用的时候，这篇论文的字和你的卡会发给这个服务。" }),
-      view.cStatus,
-      E("div", { class: "rc-row rc-c-act" }, view.cOff, E("span", { class: "rc-grow" }), view.cNo, view.cYes)
-    );
-    view.connWrap = this.reveal(doc, view.conn, "rc-conn-wrap");
 
     // 对话面板：头上只有任务名和停止、收起；模型名写在底下的用量那一行
     view.chatT = E("span", { class: "rc-chat-t" });
@@ -605,7 +551,7 @@ var RCChat = {
     );
     view.chatWrap = this.reveal(doc, view.chat, "rc-chat-wrap");
     const row = group.querySelector(".rc-ai-row");
-    row.after(view.connWrap, view.chatWrap);
+    row.after(view.chatWrap);
     this.paintConnBtn(view);
     this.paint(view, true);
   },
@@ -642,6 +588,8 @@ var RCChat = {
     view.chat = null;
   },
   shutdown() {
+    RCPane.unregister();
+    if (typeof RCFig !== "undefined") RCFig.unregister();
     for (const th of this.threads().values()) {
       try {
         if (th.ac) th.ac.abort();
@@ -659,11 +607,73 @@ var RCChat = {
     view.connBtn.classList.toggle("on", ok);
     view.connBtn.title = ok ? `卡里的 AI：${c.model}（${RCAI.origin(c.base).replace(/^https?:\/\//, "")}）。点这里改设置` : "接上你自己的 AI（中转站或官方接口）：核对、追问直接在卡里做";
   },
-  toggleConn(view) {
-    if (view.connWrap.classList.contains("open")) this.closeConn(view);
-    else this.openConn(view);
+  /* ---- 连接框（Zotero 设置 → 读论文提问卡）：每一格标签在上、输入框占满一行；“列表”在“模型”那一行标签的右边 ---- */
+  connBox(view) {
+    const { doc } = view;
+    const E = (...a) => RCView.el(doc, ...a);
+    const B = (o) => RCView.btn(doc, o);
+    const field = (label, input, side) => E("div", { class: "rc-f" }, E("div", { class: "rc-f-top" }, E("span", { class: "rc-f-l", text: label }), side || null), input);
+    const inp = (cls, attrs) => E("input", { class: "rc-input " + cls, spellcheck: "false", autocomplete: "off", ...attrs });
+    view.cBase = inp("rc-c-base", { type: "url", placeholder: "https://api.example.com/v1", "aria-label": "服务地址" });
+    view.cKey = inp("rc-c-key", { type: "password", placeholder: "sk-…", "aria-label": "密钥" });
+    view.cModel = inp("rc-c-model", { type: "text", placeholder: "例如 deepseek-v4.1-flash", "aria-label": "模型" });
+    view.cList = B({ kind: "ghost", cls: "rc-c-list", icon: "list", text: "列表", title: "问这个服务有哪些模型", onclick: () => this.listModels(view) });
+    view.cModels = E("div", { class: "rc-c-models", role: "listbox", "aria-label": "模型", hidden: true });
+    view.cTemp = inp("rc-c-temp", { type: "text", inputmode: "decimal", placeholder: "留空", "aria-label": "温度" });
+    view.cMax = inp("rc-c-max", { type: "text", inputmode: "numeric", placeholder: "8192", "aria-label": "最长回复" });
+    view.cExtra = E("textarea", { class: "rc-input rc-c-extra", rows: 2, spellcheck: "false", placeholder: '例如 {"thinking":{"type":"disabled"}}', "aria-label": "附加参数" });
+    view.cAdvBtn = B({ kind: "ghost", cls: "rc-c-advbtn", icon: "chevron", text: "更多设置", onclick: () => {
+      const open = view.cAdv.hidden;
+      RCView.hide(view.cAdv, !open);
+      view.cAdvBtn.classList.toggle("open", open);
+      view.cAdvBtn.setAttribute("aria-expanded", String(open));
+    } });
+    view.cAdvBtn.setAttribute("aria-expanded", "false");
+    view.cAdv = E(
+      "div",
+      { class: "rc-c-adv", hidden: true },
+      E("div", { class: "rc-c-two" }, field("温度", view.cTemp), field("最长回复", view.cMax)),
+      field("附加参数（JSON）", view.cExtra),
+      E("span", { class: "rc-f-h", text: "合进每次请求，例如关掉思考。" })
+    );
+    view.cFrom = B({ kind: "ghost", cls: "rc-c-from", icon: "import", text: "从 Translate for Zotero 带入地址和模型", hidden: true, onclick: () => this.fromTranslate(view) });
+    // 状态框：第一行是结果；会先思考的模型，第二行说一句，旁边“关掉思考”
+    view.cStatusT = E("div", { class: "rc-c-status-t" });
+    view.cHintT = E("span", { class: "rc-c-hint-t" });
+    view.cFix = B({ kind: "ghost", cls: "rc-c-fix", text: "关掉思考", hidden: true, onclick: () => this.applyThinkOff(view) });
+    view.cHint = E("div", { class: "rc-c-hint", hidden: true }, view.cHintT, view.cFix);
+    view.cStatus = E("div", { class: "rc-c-status", role: "status", "aria-live": "polite", hidden: true }, view.cStatusT, view.cHint);
+    view.cOff = B({ kind: "ghost", cls: "rc-c-off", text: "断开", title: "删掉这个服务的密钥，不再用卡里的 AI", hidden: true, onclick: () => this.disconnect(view) });
+    view.cYes = B({ kind: "primary", cls: "rc-c-yes", icon: "plug", text: "测试并保存", onclick: () => this.testAndSave(view) });
+    for (const x of [view.cBase, view.cKey, view.cModel, view.cTemp, view.cMax, view.cExtra]) {
+      x.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && x.tagName !== "TEXTAREA" && !e.isComposing) {
+          e.preventDefault();
+          this.testAndSave(view);
+        }
+      });
+      // 测过、存好以后“测试并保存”退成次要按钮；改了哪一格，它再变回主按钮
+      x.addEventListener("input", () => view.cYes.classList.add("rc-primary"));
+    }
+    view.cModel.addEventListener("input", () => this.paintModels(view));
+    view.conn = E(
+      "div",
+      { class: "rc-conn" },
+      field("服务地址", view.cBase),
+      field("密钥", view.cKey),
+      field("模型", view.cModel, view.cList),
+      view.cModels,
+      view.cFrom,
+      view.cAdvBtn,
+      view.cAdv,
+      E("div", { class: "rc-c-note", text: "密钥存在 Zotero 的密码库里（和它存其他登录信息的地方一样），不写进设置文件。用的时候，这篇论文的字和你的卡会发给这个服务。" }),
+      view.cStatus,
+      E("div", { class: "rc-row rc-c-act" }, view.cOff, E("span", { class: "rc-grow" }), view.cYes)
+    );
+    return view.conn;
   },
-  async openConn(view) {
+  // 把存好的设置填进连接框（设置页打开时）
+  async fillConn(view) {
     const c = RCAI.cfg();
     view.cBase.value = c.base;
     view.cModel.value = c.model;
@@ -677,27 +687,18 @@ var RCChat = {
     RCView.hide(view.cOff, !c.ok);
     RCView.hide(view.cFix, true);
     RCView.hide(view.cHint, true);
-    RCView.txt(view.cNo._label, "取消");
-    view.cYes.classList.add("rc-primary");
-    this.status(view, "");
+    view.cYes.classList.toggle("rc-primary", !c.ok);
+    this.status(view, c.ok ? `已连上：${c.model}（${RCAI.origin(c.base).replace(/^https?:\/\//, "")}）` : "", c.ok ? "ok" : "");
     const tz = !c.base ? RCAI.fromTranslate() : null;
     RCView.hide(view.cFrom, !tz);
     const adv = !!(c.temp || c.extraText || (c.base && c.max !== 8192));
     RCView.hide(view.cAdv, !adv);
     view.cAdvBtn.classList.toggle("open", adv);
-    this.show(view, view.connWrap, true);
-    view.connWrap.setAttribute("data-rc-busy", "连接框开着");
-    (c.base ? view.cModel : view.cBase).focus();
     if (c.base) {
       try {
         if (await RCAI.key(c.base)) view.cKey.placeholder = "已保存（不改就留空）";
       } catch (e) {}
     }
-  },
-  closeConn(view) {
-    this.show(view, view.connWrap, false);
-    view.connWrap.removeAttribute("data-rc-busy");
-    view._connSeq = (view._connSeq || 0) + 1;
   },
   status(view, text, kind) {
     RCView.txt(view.cStatusT, text);
@@ -705,20 +706,9 @@ var RCChat = {
     view.cStatus.className = "rc-c-status" + (kind ? " " + kind : "");
     if (kind !== "ok") RCView.hide(view.cHint, true);
   },
-  // 出错面板里的“改连接设置”：打开连接框，光标放在要改的那一格
-  async fixConn(view, kind) {
-    await this.openConn(view);
-    const adv = kind === "extra" || kind === "temp";
-    if (adv) {
-      RCView.hide(view.cAdv, false);
-      view.cAdvBtn.classList.add("open");
-    }
-    const f = { auth: view.cKey, nokey: view.cKey, addr: view.cBase, path: view.cBase, extra: view.cExtra, temp: view.cTemp }[kind] || view.cModel;
-    f.focus();
-    if (f.select) f.select();
-    try {
-      view.conn.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    } catch (e) {}
+  // 出错面板里的“改连接设置”：打开 Zotero 设置里的这一页，光标放在要改的那一格
+  fixConn(view, kind) {
+    RCPane.open({ auth: "key", nokey: "key", addr: "base", path: "base", extra: "extra", temp: "temp" }[kind] || "model");
   },
   fromTranslate(view) {
     const t = RCAI.fromTranslate();
@@ -834,12 +824,12 @@ var RCChat = {
       const sec = (r.ms / 1000).toFixed(1);
       this.status(view, `连上了 · ${sec} 秒 · 回了“${r.text || "（空）"}”。已保存。`, "ok");
       view.cYes.classList.remove("rc-primary"); // 做完了：退成次要按钮
+      RCView.hide(view.cOff, false);
       // 会先思考的模型：下面一行小字说一句；有现成开关的，旁边一个“关掉思考”
       view._thinkOff = r.thinks ? r.off : "";
       RCView.txt(view.cHintT, r.thinks ? "这个模型会先思考，核对会慢一些。" : "");
       RCView.hide(view.cHint, !r.thinks);
       RCView.hide(view.cFix, !view._thinkOff);
-      RCView.txt(view.cNo._label, "收起");
       RCView.hide(view.cOff, false);
       view.cKey.value = "";
       view.cKey.placeholder = "已保存（不改就留空）";
@@ -952,6 +942,7 @@ var RCChat = {
     this.tickStart(th);
     try {
       const r = await RCAI.chat(th.msgs, {
+        ...(th.opts || {}), // 图表的对话：用看图模型
         signal: th.ac.signal,
         on: (e) => {
           if (e.type === "think") {
@@ -967,6 +958,7 @@ var RCChat = {
       turn.usage = r.usage;
       turn.finish = r.finish;
       turn.ms = r.ms;
+      turn.firstMs = r.firstMs;
       turn.status = "done";
       th.msgs.push({ role: "assistant", content: r.text });
       th.status = "done";
@@ -1173,9 +1165,9 @@ var RCChat = {
     if (th.saved === 0) H.push(`<h2>${esc(th.title)} · ${esc(when)} · ${esc(th.model)}</h2>`);
     for (const x of fresh) {
       if (x.role === "me") {
-        if (x.task) continue;
+        if (x.task || x.fig) continue;
         H.push(`<p><strong>问：</strong>${x.ref ? `（${esc(x.ref)}）` : ""}${esc(x.text)}</p>`);
-      } else H.push(this.mdHTML(this.shown(th, x)) + (th.plan && th.plan.ok && x === th.turns.find((t) => t.role === "ai") ? `<p>（指正 ${th.plan.items.length} 条，画到 PDF 上以后见子笔记“AI 指正索引”）</p>` : ""));
+      } else H.push((x.noteHTML || this.mdHTML(this.shown(th, x))) + (th.plan && th.plan.ok && x === th.turns.find((t) => t.role === "ai") ? `<p>（指正 ${th.plan.items.length} 条，画到 PDF 上以后见子笔记“AI 指正索引”）</p>` : ""));
     }
     try {
       let note = th.noteID && Zotero.Items.exists(th.noteID) ? Zotero.Items.get(th.noteID) : null;
@@ -1297,7 +1289,7 @@ var RCChat = {
   paintStatus(view, th) {
     const turn = th.turns[th.turns.length - 1];
     const el = view.chatBody.querySelector(".rc-turn:last-child .rc-ai-st-t");
-    if (el && turn && turn.role === "ai" && th.status === "run") RCView.txt(el, this.statusText(th, turn));
+    if (el && turn && turn.role === "ai" && th.status === "run") RCView.txt(el, turn.fig && typeof RCFig !== "undefined" ? RCFig.statusText(th, turn) : this.statusText(th, turn));
     else if (el && th.stage === "paper") RCView.txt(el, this.statusText(th, th.turns[0]));
   },
   paint(view, first) {
@@ -1365,6 +1357,7 @@ var RCChat = {
   },
   turnEl(view, th, turn) {
     const E = (...a) => RCView.el(view.doc, ...a);
+    if (turn.fig && typeof RCFig !== "undefined") return RCFig.turnEl(view, th, turn); // 图表助手的两块（figure.js）
     if (turn.role === "me") {
       const el = E("div", { class: "rc-turn rc-me" + (turn.task ? " rc-me-task" : "") });
       el._t = E("div", { class: "rc-me-t" });
@@ -1405,6 +1398,7 @@ var RCChat = {
   // 这几类错再试也一样：给“改连接设置”；网络、超时、服务忙、停止，给“再试一次”
   FIX_KINDS: ["auth", "nokey", "model", "addr", "path", "money", "temp", "extra", "ctx"],
   paintTurn(view, th, turn, el) {
+    if (turn.fig && typeof RCFig !== "undefined") return RCFig.paintTurn(view, th, turn, el);
     if (turn.role === "me") {
       RCView.txt(el._t, turn.text);
       RCView.hide(el._t, !!turn.task); // 任务名在面板头上写着，这里只写发了什么
@@ -1462,6 +1456,7 @@ var RCChat = {
   retry(view) {
     const th = this.thread(view.itemID);
     if (!th || th.status === "run") return;
+    if (th.task === "figure" && typeof RCFig !== "undefined" && th.turns[th.turns.length - 1].fig) return RCFig.start(view, th.fig.src); // 图表：整个重来
     if (!th.msgs.length) return this.start(view, th.task); // 在读全文时就停了、出错了：整个重来
     const last = th.turns[th.turns.length - 1];
     if (last && last.role === "ai" && last.status !== "done") th.turns.pop();
@@ -1815,6 +1810,95 @@ var RCChat = {
   },
 };
 
+/* ================= Zotero 设置 → 读论文提问卡 =================
+   卡里的 AI 的连接设置放在这里（和别的插件一样）。卡上的“连接 AI”、菜单里的“连接你自己的 AI…”、出错时的“改连接设置”都打开这一页；
+   “改连接设置”打开时，光标直接放在要改的那一格。页面是 content/prefs.xhtml（只有一个空壳），里面的东西由这里画 */
+var RCPane = {
+  ID: "readingcard-prefs",
+  views: new Set(),
+  async register(rootURI) {
+    Zotero.ReadingCardPane = this;
+    try {
+      this.paneID = await Zotero.PreferencePanes.register({
+        pluginID: "reading-card@local.zotero",
+        id: this.ID, // 固定的 id：设置窗口“回到上次那一页”才找得到
+        src: rootURI + "content/prefs.xhtml",
+        label: "读论文提问卡",
+        image: rootURI + "content/icons/rc-20.svg",
+      });
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+  unregister() {
+    for (const v of this.views) v.dead = true;
+    this.views.clear();
+    try {
+      if (this.paneID && Zotero.PreferencePanes.unregister) Zotero.PreferencePanes.unregister(this.paneID);
+    } catch (e) {}
+    if (Zotero.ReadingCardPane === this) delete Zotero.ReadingCardPane;
+  },
+  // 设置窗口打开这一页时（prefs.xhtml 的 onload）
+  load(win) {
+    const doc = win.document;
+    const host = doc.getElementById("rc-prefs-body");
+    if (!host || host._rcView) return;
+    const view = { doc, dead: false, timers: new Set(), pane: true };
+    host._rcView = view;
+    this.views.add(view);
+    win.addEventListener("unload", () => {
+      view.dead = true;
+      this.views.delete(view);
+    }, { once: true });
+    const E = (...a) => RCView.el(doc, ...a);
+    host.replaceChildren(
+      E(
+        "section",
+        { class: "rc-pref-sec" },
+        E("h2", { class: "rc-pref-t", text: "卡里的 AI" }),
+        E("p", { class: "rc-pref-d", text: "接上你自己的 AI（中转站或官方接口，OpenAI 兼容）以后，交给 AI 的任务在卡里直接问：核对写完，指正一键画到 PDF 上，还能接着追问。" }),
+        RCChat.connBox(view)
+      ),
+      typeof RCFig !== "undefined" ? RCFig.paneSection(view) : null
+    );
+    RCChat.fillConn(view).then(() => this.applyFocus(view));
+  },
+  live() {
+    return [...this.views].find((v) => !v.dead) || null;
+  },
+  // 打开设置窗口到这一页；focus 是要把光标放在哪一格（key、base、model、extra、temp）
+  open(focus) {
+    this._focus = focus || "";
+    try {
+      Zotero.Utilities.Internal.openPreferences(this.paneID || this.ID);
+    } catch (e) {
+      Zotero.logError(e);
+    }
+    const v = this.live();
+    if (v) RCChat.fillConn(v).then(() => this.applyFocus(v));
+  },
+  applyFocus(view) {
+    if (view.dead) return;
+    let f = this._focus;
+    this._focus = "";
+    if (!f && !RCAI.cfg().base) f = "base"; // 还没填过：从服务地址开始
+    if (!f) return;
+    const el = { key: view.cKey, base: view.cBase, extra: view.cExtra, temp: view.cTemp, model: view.cModel, vmodel: view.vModel, mtoken: view.mToken }[f] || view.cModel;
+    if (f === "extra" || f === "temp") {
+      RCView.hide(view.cAdv, false);
+      view.cAdvBtn.classList.add("open");
+    }
+    view.doc.defaultView.setTimeout(() => {
+      if (view.dead) return;
+      el.focus();
+      if (el.select) el.select();
+      try {
+        el.scrollIntoView({ block: "center" });
+      } catch (e) {}
+    }, 150);
+  },
+};
+
 // 新图标（16 px 线条，和 readingcard.js 里的一套）
 Object.assign(RCView.ICONS, {
   stop: ["M5 4.5h6a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5z", 1],
@@ -1823,4 +1907,6 @@ Object.assign(RCView.ICONS, {
   tune: ["M2.5 5h6.5M11.5 5h2M2.5 11h2M7 11h6.5M10.2 3.5v3M5.8 9.5v3"],
   pin: ["M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 8.1a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z"],
   reply: ["M6.5 4L3 7.5 6.5 11M3.5 7.5H10a3 3 0 0 1 3 3v1.5"],
+  expand: ["M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"],
+  image: ["M3 3.5h10a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5zM2.5 10.5l3.2-3.2 2.8 2.8 1.7-1.7 3.3 3.1M10.3 6.6a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8z"],
 });

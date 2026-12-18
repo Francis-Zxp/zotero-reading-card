@@ -2501,6 +2501,20 @@ var RCView = {
       b.dataset.task = t;
       kids.push(b);
     });
+    // 1.5.1：图表助手（figure.js）：读最近用“选择区域”框的那一块
+    if (typeof RCFig !== "undefined")
+      kids.push(
+        RCView.mi(view, {
+          cls: "rc-ai-fig",
+          icon: "image",
+          text: "读图表：最近框的那一块",
+          title: "先用阅读器的“选择区域”框住一张图或表：看图模型读出里面的字、翻译；表格还能用 MinerU 再读一遍逐格核对",
+          onclick: () => {
+            RCView.closeMenu(view);
+            RCFig.fromCard(view);
+          },
+        })
+      );
     kids.push(E("div", { class: "rc-mi-sep", role: "separator" }));
     kids.push(
       RCView.mi(view, {
@@ -2546,9 +2560,9 @@ var RCView = {
                 RCView.fillAIMenu(view);
                 view.aimenu.querySelector(".rc-ai-api")?.focus();
               } })
-            : RCView.mi(view, { cls: "rc-ai-api rc-ai-connect", icon: "plug", text: "连接你自己的 AI…", title: "填上中转站或官方接口的地址、密钥、模型：核对、追问直接在卡里做", onclick: () => {
+            : RCView.mi(view, { cls: "rc-ai-api rc-ai-connect", icon: "plug", text: "连接你自己的 AI…", title: "打开 Zotero 设置里的“读论文提问卡”：填上中转站或官方接口的地址、密钥、模型，核对、追问直接在卡里做", onclick: () => {
                 RCView.closeMenu(view);
-                RCChat.openConn(view);
+                RCPane.open();
               } })
       );
     const swap = RCView.mi(view, {
