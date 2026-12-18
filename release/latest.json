@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.4.2",
- "file": "reading-card-1.4.2.xpi",
- "sha256": "ad9a0e54028277eee0d500dd89042081638f4e197864ef78cfa4eb984d2c976f",
- "size": 208333,
+ "version": "1.4.3",
+ "file": "reading-card-1.4.3.xpi",
+ "sha256": "79bc61308324eb1295a577114eaa85e468ef2ad07eae09341cf748663e5386b1",
+ "size": 208564,
  "minZotero": "7.0",
- "date": "2026-12-18T10:08:31+0900",
- "notes": "导入 AI 指正：核对结果直接画成 PDF 上的下划线；核对直接给答案和出处；吸顶头几处修正",
+ "date": "2026-12-18T10:37:48+0900",
+ "notes": "AI 指正的下划线换成浅色、深色页面上都看得清的颜色",
  "history": [
+  {
+   "version": "1.4.2",
+   "file": "reading-card-1.4.2.xpi",
+   "sha256": "ad9a0e54028277eee0d500dd89042081638f4e197864ef78cfa4eb984d2c976f",
+   "size": 208333
+  },
   {
    "version": "1.4.1",
    "file": "reading-card-1.4.1.xpi",
