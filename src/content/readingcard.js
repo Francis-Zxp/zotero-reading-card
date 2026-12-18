@@ -4543,10 +4543,11 @@ var ReadingCard = {
     return typeof RCUpdater === "undefined" ? null : RCUpdater;
   },
 
-  updateInfo() {
+  // quiet：设置页用——只读现在的状态，不顺手去查“能退回哪一版”（那一步可能要联网读 latest.json；设置页悬停、搜索时就会加载）
+  updateInfo(o = {}) {
     const U = this.updater();
     const s = (U && U.state) || this._update || {};
-    if (U && !this._backAsked) {
+    if (U && !this._backAsked && !o.quiet) {
       this._backAsked = true;
       this.refreshBack();
     }
@@ -4661,14 +4662,25 @@ var ReadingCard = {
           Zotero.logError(e);
         }
       }
+    // 1.5.2：开着的设置页也跟着更新
+    if (typeof RCSet !== "undefined" && typeof RCPane !== "undefined")
+      for (const v of RCPane.views)
+        if (!v.dead && v.s)
+          try {
+            RCSet.paintUpdate(v);
+          } catch (e) {
+            Zotero.logError(e);
+          }
   },
 
   /* “退回上一版”能退到哪一版（本机备份，或者发布文件夹 latest.json 的 history） */
-  async refreshBack() {
+  // remote = false：只看本机的备份，不联网（设置页打开时用）
+  async refreshBack(remote = true) {
     const U = this.updater();
     if (!U) return;
     try {
-      const b = await U.rollbackTarget();
+      const b = await U.rollbackTarget({ remote });
+      if (!remote && !b) return; // 只看本机、没找到：不把已经找到的（发布文件夹里的）旧版清掉
       const v = b ? String(b.version) : "";
       if (v !== (this._back || "") && this._alive) {
         this._back = v;
@@ -6312,6 +6324,7 @@ var ReadingCard = {
   setAITarget(t) {
     this._aiSeq = (this._aiSeq || 0) + 1; // 1.4：还在找 PDF 的那次复制作废（见 aiCopy）
     this.setPref("aiTarget", t === "agent" ? "agent" : t === "api" ? "api" : "web");
+    this.setPref("ai.tgBefore", ""); // 1.5.2：你自己选了方式，就不再用“断开前的方式”去改它
     this.eachView((v) => RCView.paintTarget(v));
   },
   /* 我的研究题目：只存在这台电脑的设置里，不写进每一篇的子笔记（题目常改，也可能是不想公开的想法） */

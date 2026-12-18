@@ -3,6 +3,16 @@
   "reading-card@local.zotero": {
    "updates": [
     {
+     "version": "1.5.2",
+     "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.5.2.xpi",
+     "update_hash": "sha256:37306457508360e17f39e0918ebbf343933ef75c9c62ee1fc6901cc4a15a08e0",
+     "applications": {
+      "zotero": {
+       "strict_min_version": "6.999"
+      }
+     }
+    },
+    {
      "version": "1.5.1",
      "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.5.1.xpi",
      "update_hash": "sha256:1c8fd12c1ae7b567d25c0e7d77fb7c0173ada3b0e949a15a219b7f17a3ead35f",

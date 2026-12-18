@@ -60,6 +60,12 @@ var RCAI = {
     return !!(c.ok && c.base && c.model);
   },
   save(c) {
+    const was = this.cfg();
+    if (this.norm(was.base) !== this.norm(c.base) && was.base) {
+      this.bump();
+      this.tbump();
+      if (typeof RCFig !== "undefined" && RCFig.vmodel() && !RCFig.vbase()) ReadingCard.setPref("ai.vstale", true);
+    }
     for (const k of ["base", "model", "temp", "extra"]) ReadingCard.setPref("ai." + k, String(c[k === "extra" ? "extraText" : k] ?? ""));
     ReadingCard.setPref("ai.max", Number(c.max) || 8192);
     ReadingCard.setPref("ai.ok", !!c.ok);
@@ -98,27 +104,116 @@ var RCAI = {
     } catch (e) {}
     return L.findLogins(this.ORIGIN, null, this.REALM);
   },
-  async key(base) {
-    const who = this.origin(base);
-    if (!who) return "";
-    const l = (await this.logins()).find((x) => x.username === who);
-    return l ? l.password : "";
+  // slot：""（文字模型的服务）| "v"（看图用的另一个服务）。1.5.2 起都按完整地址存（同一个域名下不同路径的服务各一条）；
+  // 1.5.0、1.5.1 文字模型的密钥按域名存，那一条只在地址就是已保存的那个时才读，读到就搬到新的一条
+  who(base, slot) {
+    const u = this.url(base, "chat");
+    if (!u) return "";
+    const n = u.replace(/\/chat\/completions$/, "");
+    return slot === "v" ? "看图|" + n : "文字|" + n;
   },
-  async setKey(base, key) {
-    const who = this.origin(base);
+  norm(base) {
+    return (this.url(base, "chat") || "").replace(/\/chat\/completions$/, "");
+  },
+  // 读密钥也排在密码库的队里：和存、删、搬不交错
+  key(base, slot) {
+    const run = () => this._key(base, slot);
+    const p = (this._kq || Promise.resolve()).then(run, run);
+    this._kq = p.catch(() => {});
+    return p;
+  },
+  async _key(base, slot) {
+    const who = this.who(base, slot);
+    if (!who) return "";
+    const all = await this.logins();
+    const l = all.find((x) => x.username === who);
+    if (l) return l.password;
+    // 1.5.0、1.5.1 按域名存的那条：地址就是已保存的那个时才读；读到就原样搬到新的一条（不算密钥变了）
+    if (slot !== "v" && this.norm(base) === this.norm(this.cfg().base)) {
+      const old = all.find((x) => x.username === this.origin(base));
+      if (old) {
+        try {
+          const Info = Components.Constructor("@mozilla.org/login-manager/loginInfo;1", Components.interfaces.nsILoginInfo, "init");
+          const info = new Info(this.ORIGIN, null, this.REALM, who, old.password, "", "");
+          if (Services.logins.addLoginAsync) await Services.logins.addLoginAsync(info);
+          else Services.logins.addLogin(info);
+          this._drop(old);
+        } catch (e) {}
+        return old.password;
+      }
+    }
+    return "";
+  },
+  _drop(l) {
+    try {
+      Services.logins.removeLogin(l);
+    } catch (e) {}
+  },
+  // 连接版本：文字模型的服务、密钥真的变了，或看图的设置存了 / 清了，就加一。正在跑的读图任务看到它变了就停下，不把图发给换过的服务
+  // （放在内存里：任务、测试都在这一次运行里，不靠写设置——写设置失败了版本也照样变）
+  rev() {
+    return this._rev || 0;
+  },
+  bump() {
+    this._rev = this.rev() + 1;
+  },
+  // 写密码库一次只做一件（读、存、删、搬不会交错）
+  // quiet：删一条已经不用的密钥（比如换掉的“另一个服务”），不算连接变了（新设置生效时已经加过一了）
+  setKey(base, key, slot, quiet) {
+    const run = () => this._setKey(base, key, slot, quiet);
+    const p = (this._kq || Promise.resolve()).then(run, run);
+    this._kq = p.catch(() => {});
+    return p;
+  },
+  // 文字模型的连接版本：只在文字模型的服务地址或密钥真的变了时加一（看图共用它时，测试要对得上这一版）
+  trev() {
+    return this._trev || 0;
+  },
+  tbump() {
+    this._trev = this.trev() + 1;
+  },
+  // 设置的提交一次只做一件：文字模型的保存、看图的保存、清掉看图，不交错（看图测试的结果在队里再核对一次）
+  commit(fn) {
+    const p = (this._cq || Promise.resolve()).then(fn, fn);
+    this._cq = p.catch(() => {});
+    return p;
+  },
+  async _setKey(base, key, slot, quiet) {
+    const who = this.who(base, slot);
     if (!who) throw this.err("addr");
     const L = Services.logins;
-    const old = (await this.logins()).find((x) => x.username === who);
+    const all = await this.logins();
+    const old = all.find((x) => x.username === who);
     if (!key) {
       if (old) L.removeLogin(old);
+      if (slot !== "v") {
+        const legacy = all.find((x) => x.username === this.origin(base));
+        if (legacy) L.removeLogin(legacy);
+        if (!quiet) this.tbump();
+      }
+      if (!quiet) this.bump();
       return;
     }
     const Info = Components.Constructor("@mozilla.org/login-manager/loginInfo;1", Components.interfaces.nsILoginInfo, "init");
     const info = new Info(this.ORIGIN, null, this.REALM, who, key, "", "");
     if (old) {
-      if (old.password !== key) L.modifyLogin(old, info);
-    } else if (L.addLoginAsync) await L.addLoginAsync(info);
-    else L.addLogin(info);
+      if (old.password !== key) {
+        L.modifyLogin(old, info);
+        this.keyChanged(slot);
+      }
+    } else {
+      if (L.addLoginAsync) await L.addLoginAsync(info);
+      else L.addLogin(info);
+      this.keyChanged(slot);
+    }
+  },
+  // 文字模型的密钥变了：连接版本加一；看图和它共用服务的，要重新测一次
+  keyChanged(slot) {
+    this.bump();
+    if (slot !== "v") {
+      this.tbump();
+      if (typeof RCFig !== "undefined" && RCFig.vmodel() && !RCFig.vbase()) ReadingCard.setPref("ai.vstale", true);
+    }
   },
 
   /* ---- 出错时给人看的话：说是什么问题、怎么改 ---- */
@@ -129,7 +224,7 @@ var RCAI = {
     model: (s) => `这个服务里没有这个模型（HTTP ${s}）。换一个模型名再试（连接设置里的“列表”能看到有哪些）。`,
     money: (s) => `这个服务的余额或额度不够了${s ? `（HTTP ${s}）` : ""}。`,
     rate: (s) => `请求太快，或者额度暂时用完了（HTTP ${s}）。等一会儿再试。`,
-    temp: () => "这个模型不接受现在的温度：Claude 5 只接受 1。也可以把温度留空，不发。",
+    temp: (s, d) => `这个模型不接受现在的温度${d ? "（" + d + "）" : ""}。可以把温度留空，让服务用默认值。`,
     server: (s) => `服务那边出错了（HTTP ${s}），过一会儿再试。`,
     ctx: (s) => `这篇加上提示词，超过了这个模型一次能读的量${s ? `（HTTP ${s}）` : ""}。换一个能读更长内容的模型再试。`,
     path: (s) => `这个地址下面找不到接口（HTTP ${s}）。服务地址一般写到 /v1 为止，例如 https://api.example.com/v1。`,
@@ -188,8 +283,9 @@ var RCAI = {
     if (t !== "" && t !== null && t !== undefined && isFinite(Number(t))) b.temperature = Number(t);
     b.max_tokens = o.max || c.max;
     if (b.stream && o.usage !== false) b.stream_options = { include_usage: true };
-    if (c.extra && !o.noExtra) Object.assign(b, c.extra); // 看图模型不带文字模型的附加参数（关思考之类）
-    if (o.extra) Object.assign(b, o.extra);
+    const keep = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !["model", "messages", "stream"].includes(k)));
+    if (c.extra && !o.noExtra) Object.assign(b, keep(c.extra)); // 看图模型不带文字模型的附加参数（关思考之类）
+    if (o.extra) Object.assign(b, keep(o.extra));
     return b;
   },
 
@@ -200,7 +296,7 @@ var RCAI = {
     if (c.extraText && c.extraText.trim() && !c.extra) throw this.err("extra");
     const url = this.url(c.base, "chat");
     if (!url) throw this.err("addr");
-    const key = o.key !== undefined ? o.key : await this.key(c.base);
+    const key = o.key !== undefined ? o.key : await this.key(c.base, c.keySlot);
     if (!key) throw this.err("nokey");
     const fetchF = this.fn("fetch");
     const AC = this.ctor("AbortController");
@@ -233,6 +329,8 @@ var RCAI = {
       let usage = o.usage !== false;
       let res = null;
       for (let round = 0; round < 2; round++) {
+        const g = o.guard && o.guard();
+        if (g) throw Object.assign(new Error(g), { rcKind: "fig-conn" });
         arm(o.first || this.FIRST, "first");
         try {
           res = await fetchF(url, {
@@ -355,15 +453,23 @@ var RCAI = {
     return out;
   },
 
-  async models(c, key) {
+  async models(c, key, o = {}) {
     const url = this.url(c.base, "models");
     if (!url) throw this.err("addr");
     const fetchF = this.fn("fetch");
+    const AC = this.ctor("AbortController");
+    const ac = new AC();
+    const setT = this.fn("setTimeout");
+    const clearT = this.fn("clearTimeout");
+    const timer = setT(() => ac.abort(), o.timeout || 20000);
+    if (o.signal) o.signal.addEventListener("abort", () => ac.abort());
     let res;
     try {
-      res = await fetchF(url, { headers: { Authorization: "Bearer " + key, Accept: "application/json" }, credentials: "omit" });
+      res = await fetchF(url, { headers: { Authorization: "Bearer " + key, Accept: "application/json" }, credentials: "omit", signal: ac.signal });
     } catch (e) {
       throw this.err("net");
+    } finally {
+      clearT(timer);
     }
     const t = await res.text().catch(() => "");
     if (!res.ok) throw this.httpErr(res.status, t);
@@ -380,7 +486,7 @@ var RCAI = {
   /* 测试连接：一句很短的话，看回不回字、多快、在不在“思考” */
   async test(c, key) {
     const t0 = Date.now();
-    const r = await this.chat([{ role: "user", content: "只回复两个字：好的" }], { cfg: c, key, max: 1024 });
+    const r = await this.chat([{ role: "user", content: "只回复两个字：好的" }], { cfg: c, key, max: c.max || 8192 });
     return {
       ms: Date.now() - t0,
       first: r.firstMs,
@@ -819,7 +925,7 @@ var RCChat = {
       await RCAI.setKey(c.base, key);
       const first = !RCAI.cfg().ok;
       RCAI.save({ ...c, ok: true });
-      if (first || ReadingCard.aiTarget() !== "api") ReadingCard.setAITarget("api"); // 刚接上：交给 AI 默认就用卡里的 AI
+      if (first) ReadingCard.setAITarget("api"); // 第一次接上：交给 AI 默认换成卡里直接问；以后重新测试，不改你选的方式
       ReadingCard.eachView((v) => this.paintConnBtn(v));
       const sec = (r.ms / 1000).toFixed(1);
       this.status(view, `连上了 · ${sec} 秒 · 回了“${r.text || "（空）"}”。已保存。`, "ok");
@@ -929,6 +1035,18 @@ var RCChat = {
   },
   // 发一轮：AI 的那一段边收边画（最后一块是还没开始的 AI 占位块就用它）
   async ask(th) {
+    // 图表的追问：连接改过了就不发（不把图发给换过的服务）
+    const g = th.guard && th.guard();
+    if (g) {
+      const t = this.aiTurn();
+      th.turns.push(t);
+      t.status = "err";
+      t.err = g;
+      t.kind = "fig-conn";
+      th.status = "err";
+      this.emit(th.itemID, true);
+      return;
+    }
     let turn = th.turns[th.turns.length - 1];
     if (!turn || turn.role !== "ai" || turn.status !== "wait" || turn.text || turn.think) {
       turn = this.aiTurn();
@@ -941,7 +1059,7 @@ var RCChat = {
     this.emit(th.itemID, true);
     this.tickStart(th);
     try {
-      const r = await RCAI.chat(th.msgs, {
+      const r0 = await RCAI.chat(th.msgs, {
         ...(th.opts || {}), // 图表的对话：用看图模型
         signal: th.ac.signal,
         on: (e) => {
@@ -955,6 +1073,9 @@ var RCChat = {
           this.emit(th.itemID);
         },
       });
+      const g2 = th.guard && th.guard();
+      if (g2) throw Object.assign(new Error(g2), { rcKind: "fig-conn" });
+      const r = r0;
       turn.usage = r.usage;
       turn.finish = r.finish;
       turn.ms = r.ms;
@@ -1456,7 +1577,20 @@ var RCChat = {
   retry(view) {
     const th = this.thread(view.itemID);
     if (!th || th.status === "run") return;
-    if (th.task === "figure" && typeof RCFig !== "undefined" && th.turns[th.turns.length - 1].fig) return RCFig.start(view, th.fig.src); // 图表：整个重来
+    const lastT = th.turns[th.turns.length - 1];
+    if (th.task === "figure" && typeof RCFig !== "undefined" && (lastT.fig || lastT.kind === "fig-conn")) {
+      // 图表：整个重来（连接改过的也是）。因为连接改过没问成的那句追问，重读完放回输入框，你看一眼再发
+      const q = lastT.kind === "fig-conn" && !lastT.fig ? [...th.turns].reverse().find((t) => t.role === "me" && !t.fig) : null;
+      const src = th.fig.src;
+      return RCFig.start(view, src).then(() => {
+        // 只在重读的还是这张图、而且读完了时放回（这期间换去读了别的图，就不放）
+        const cur = this.thread(view.itemID);
+        if (!q || !view.ask || view.dead || view.ask.value || !cur || !cur.fig || cur.fig.src !== src || cur.status !== "done") return;
+        view.ask.value = q.text;
+        RCView.grow(view.ask);
+        this.paintSend && this.paintSend(view);
+      });
+    }
     if (!th.msgs.length) return this.start(view, th.task); // 在读全文时就停了、出错了：整个重来
     const last = th.turns[th.turns.length - 1];
     if (last && last.role === "ai" && last.status !== "done") th.turns.pop();
@@ -1825,6 +1959,8 @@ var RCPane = {
         src: rootURI + "content/prefs.xhtml",
         label: "读论文提问卡",
         image: rootURI + "content/icons/rc-20.svg",
+        stylesheets: [rootURI + "content/readingcard.css"],
+        scripts: [rootURI + "content/prefs-pane.js"],
       });
     } catch (e) {
       Zotero.logError(e);
@@ -1851,6 +1987,12 @@ var RCPane = {
       this.views.delete(view);
     }, { once: true });
     const E = (...a) => RCView.el(doc, ...a);
+    // 1.5.2：新的设置页（content/settings.js）
+    if (typeof RCSet !== "undefined") {
+      RCSet.build(view, host);
+      if (this._focus) this.applyFocus(view);
+      return;
+    }
     host.replaceChildren(
       E(
         "section",
@@ -1875,12 +2017,14 @@ var RCPane = {
       Zotero.logError(e);
     }
     const v = this.live();
-    if (v) RCChat.fillConn(v).then(() => this.applyFocus(v));
+    if (v && v.s) this.applyFocus(v);
+    else if (v) RCChat.fillConn(v).then(() => this.applyFocus(v));
   },
   applyFocus(view) {
     if (view.dead) return;
     let f = this._focus;
     this._focus = "";
+    if (view.s && typeof RCSet !== "undefined") return RCSet.focus(view, f);
     if (!f && !RCAI.cfg().base) f = "base"; // 还没填过：从服务地址开始
     if (!f) return;
     const el = { key: view.cKey, base: view.cBase, extra: view.cExtra, temp: view.cTemp, model: view.cModel, vmodel: view.vModel, mtoken: view.mToken }[f] || view.cModel;

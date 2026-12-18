@@ -130,6 +130,8 @@ var RCMinerU = {
   // 不带 cookie。Zotero 这边发的请求本来不带 Origin（MinerU 见到 Origin 就回 403）
   async send(r, url, init) {
     const fetchF = RCAI.fn("fetch");
+    const g = r.guard && r.guard();
+    if (g) throw Object.assign(new Error(g), { rcKind: "fig-conn" });
     try {
       return await fetchF(url, { ...init, signal: r.signal, credentials: "omit" });
     } catch (e) {
@@ -312,7 +314,7 @@ var RCMinerU = {
   /* ---- 一张图 → 表格 ----
      返回 { ok: true, tableHtml, tables, markdown, contentList }；出错抛 err（rcKind：mineru-token / mineru-quota / mineru-fail /
      mineru-timeout / mineru-cors / mineru-net / mineru-zip / stop）。onStage(一句短话) 报进度。token 不给就用密码库里存的 */
-  async parseImage(bytes, { name = "crop.png", token, signal, onStage, base = "https://mineru.net", pollFirst = 2000, pollMax = 15000, timeout = 300000, language = "en" } = {}) {
+  async parseImage(bytes, { name = "crop.png", token, signal, onStage, guard, base = "https://mineru.net", pollFirst = 2000, pollMax = 15000, timeout = 300000, language = "en" } = {}) {
     const tok = String((token === undefined || token === null ? await this.token() : token) || "").trim();
     if (!tok) throw this.err("mineru-token");
     const body = await this.bytesOf(bytes);
@@ -327,6 +329,7 @@ var RCMinerU = {
       } catch (e) {}
     };
     const r = this.run(signal, Math.max(1000, Number(timeout) || 300000));
+    r.guard = guard; // 读图任务的连接改过了（看图设置、MinerU 令牌）：下一次请求之前停下
     try {
       stage("上传图片…");
       const dataId = this.dataId();

@@ -460,14 +460,34 @@ var RCFig = {
   vmodel() {
     return String(ReadingCard.pref("ai.vmodel", "") || "").trim();
   },
+  // 1.5.2：看图可以用另一个服务（ai.vbase，空着就和文字模型同一个服务）。密钥照样按服务地址存在 Zotero 的密码库里
+  vbase() {
+    return String(ReadingCard.pref("ai.vbase", "") || "").trim();
+  },
+  // 发给看图模型用的连接：另一个服务时，地址换掉、文字模型的附加参数不带；同一个服务时 undefined（RCAI.chat 用默认的）
+  vcfg(base) {
+    const b = base === undefined ? this.vbase() : base;
+    if (!b) return undefined;
+    const c = RCAI.cfg();
+    return { ...c, base: b, model: this.vmodel(), temp: "", extraText: "", extra: {}, ok: true, keySlot: "v" };
+  },
+  // 文字模型的服务换过、看图模型还没重测（ai.vstale）：不算好，不把论文的图发给没测过的服务
+  // 这一刻看图实际用的连接（一份不会再变的副本）：共用时是文字模型的服务和它的密钥，另一个服务时是那个服务和它的密钥
+  snap() {
+    const v = this.vcfg();
+    if (v) return { ...v };
+    const c = RCAI.cfg();
+    return { ...c, model: this.vmodel(), temp: "", extraText: "", extra: {}, ok: true, keySlot: "" };
+  },
   ready() {
-    return RCAI.ready() && !!this.vmodel();
+    return !!this.vmodel() && ReadingCard.pref("ai.vstale", false) !== true && (this.vbase() ? ReadingCard.pref("ai.vok", false) === true : RCAI.ready());
   },
   // 发给看图模型：一张图 + 一段话。温度 0（Claude 只认 1，就不发）；文字模型的附加参数（关思考之类）不带
   async see(dataURL, text, o = {}) {
     const model = o.model || this.vmodel();
     const content = [{ type: "text", text }, { type: "image_url", image_url: { url: dataURL } }];
-    return RCAI.chat([{ role: "user", content }], { model, temp: /claude/i.test(model) ? "" : 0, max: o.max || 8192, noExtra: true, signal: o.signal, on: o.on, first: 240000 });
+    const cfg = o.cfg || this.vcfg(o.base);
+    return RCAI.chat([{ role: "user", content }], { model, temp: /claude/i.test(model) ? "" : 0, max: o.max || 8192, noExtra: true, signal: o.signal, on: o.on, first: 240000, guard: o.guard, ...(cfg ? { cfg } : {}), ...(o.key !== undefined ? { key: o.key } : {}) });
   },
   // 模型回的字里拿出 JSON（可能包在代码块里、前后有话）
   json(text) {
@@ -633,7 +653,10 @@ Object.assign(RCFig, {
       task: "figure",
       title: "图表：" + label,
       model: this.vmodel(),
-      opts: { model: this.vmodel(), noExtra: true, temp: /claude/i.test(this.vmodel()) ? "" : 0 },
+      opts: { model: this.vmodel(), noExtra: true, temp: /claude/i.test(this.vmodel()) ? "" : 0, cfg: this.snap() },
+      vsee: { model: this.vmodel(), cfg: this.snap() },
+      rev: RCAI.rev(),
+      guard: () => (RCAI.rev() !== th.rev ? "看图模型或它用的服务刚改过，这次读图停下了，不把图发给换过的服务。点“再试一次”用新的设置重读。" : ""),
       at: Date.now(),
       turns: [],
       msgs: [],
@@ -646,6 +669,7 @@ Object.assign(RCFig, {
       cite: ReadingCard.cite(item) || "",
       fig: { src, label, data: "", bytes: null, w: 0, h: 0, res: null, mineru: null, cmp: null, verdicts: {}, choices: {}, sel: -1, show: "zh", ticks: false },
     };
+    th.opts.guard = th.guard; // 追问也一样：每次真的发之前看一眼连接
     RCChat.threads().set(item.id, th);
     th.turns.push({ role: "me", fig: "me", text: label, at: Date.now() });
     const ai = RCChat.aiTurn();
@@ -685,7 +709,10 @@ Object.assign(RCFig, {
     th.stage = "see";
     ai.status = "wait";
     RCChat.emit(th.itemID, true);
+    if (th.guard && th.guard()) throw Object.assign(new Error(th.guard()), { rcKind: "fig-conn" });
     const r = await this.see(F.data, this.PROMPT_READ, {
+      ...(th.vsee || {}),
+      guard: th.guard,
       signal: th.ac.signal,
       on: (e) => {
         if (e.type === "think") ai.status = "think";
@@ -706,14 +733,15 @@ Object.assign(RCFig, {
       if (token) {
         th.stage = "mineru";
         RCChat.emit(th.itemID, true);
+        if (th.guard && th.guard()) throw Object.assign(new Error(th.guard()), { rcKind: "fig-conn" });
         try {
           const base = String(ReadingCard.pref("mineru.base", "") || "").trim() || undefined; // 平常不填：mineru.net
-          const m = await RCMinerU.parseImage(F.bytes, { token, base, signal: th.ac.signal, onStage: (s) => ((F.mstage = s), RCChat.emit(th.itemID)) });
+          const m = await RCMinerU.parseImage(F.bytes, { token, base, guard: th.guard, signal: th.ac.signal, onStage: (s) => ((F.mstage = s), RCChat.emit(th.itemID)) });
           F.mineru = { html: m.tableHtml || "" };
           F.cmp = this.compare(m.tableHtml, T.grid);
           if (!F.cmp) Object.assign(F.mineru, { err: "MinerU 没认出表格（可能把它当成了图片）", kind: "mineru-notable" });
         } catch (e) {
-          if (e && e.rcKind === "stop") throw e;
+          if (e && (e.rcKind === "stop" || e.rcKind === "fig-conn")) throw e;
           F.mineru = { html: "", err: (e && e.message) || String(e), kind: (e && e.rcKind) || "" };
         }
         if (!live()) return;
@@ -723,7 +751,8 @@ Object.assign(RCFig, {
           RCChat.emit(th.itemID, true);
           const J = this.judgePrompt(F.cmp, T.head);
           try {
-            const jr = await this.see(F.data, J.text, { signal: th.ac.signal, max: 4096 });
+            if (th.guard && th.guard()) throw Object.assign(new Error(th.guard()), { rcKind: "fig-conn" });
+            const jr = await this.see(F.data, J.text, { ...(th.vsee || {}), guard: th.guard, signal: th.ac.signal, max: 4096 });
             const got = this.json(jr.text);
             const list = (got && Array.isArray(got.adjudications) ? got.adjudications : []).filter((x) => x && x.id);
             const byId = new Map(J.list.map((x, i) => [x.id, F.cmp.differ[i]]));
@@ -733,13 +762,14 @@ Object.assign(RCFig, {
             }
             if (jr.usage && ai.usage) ai.usage = { in: (ai.usage.in || 0) + (jr.usage.in || 0), out: (ai.usage.out || 0) + (jr.usage.out || 0) };
           } catch (e) {
-            if (e && e.rcKind === "stop") throw e;
+            if (e && (e.rcKind === "stop" || e.rcKind === "fig-conn")) throw e;
             F.judgeErr = (e && e.message) || String(e);
           }
         }
       } else F.mineru = { html: "", skip: true };
     }
     if (!live()) return;
+    if (th.guard && th.guard()) throw Object.assign(new Error(th.guard()), { rcKind: "fig-conn" });
     // 5. 接着问用：把图和读出来的结果放进对话
     const summary = this.summary(th);
     ai.text = summary.md;
@@ -1246,7 +1276,7 @@ Object.assign(RCFig, {
     const pos = E("span", { class: "rc-tbl-pos" });
     nav.append(prev, pos, next);
     const tz = T.title ? T.title.zh || T.title.text : (F.label || "").replace(/（第 .*$/, "") || "表格";
-    const head = E("div", { class: "rc-tbl-h" }, E("span", { class: "rc-tbl-title", text: tz }), T.title && T.title.zh && T.title.text && T.title.zh !== T.title.text ? E("span", { class: "rc-tbl-title-o", text: T.title.text }) : null);
+    const head = E("div", { class: "rc-tbl-h" }, E("span", { class: "rc-tbl-title" + (T.title ? "" : " lab"), text: tz }), T.title && T.title.zh && T.title.text && T.title.zh !== T.title.text ? E("span", { class: "rc-tbl-title-o", text: T.title.text }) : null);
     const scroll = E("div", { class: "rc-tbl-s" });
     const card = E("div", { class: "rc-tbl-card", hidden: true });
     const notes = E("div", { class: "rc-tbl-notes" });
@@ -1417,7 +1447,7 @@ Object.assign(RCFig, {
     view.mToken = E("input", { class: "rc-input rc-c-key rc-m-token", type: "password", spellcheck: "false", autocomplete: "off", placeholder: "可选", "aria-label": "MinerU 令牌" });
     view.mStatusT = E("div", { class: "rc-c-status-t" });
     view.mStatus = E("div", { class: "rc-c-status", role: "status", "aria-live": "polite", hidden: true }, view.mStatusT);
-    view.mOff = B({ kind: "ghost", cls: "rc-m-off", text: "删掉令牌", hidden: true, onclick: () => this.paneToken(view, "") });
+    view.mOff = B({ kind: "ghost", cls: "rc-m-off", text: "删掉令牌", hidden: true, onclick: () => this.paneToken(view, "", true) });
     view.mYes = B({ cls: "rc-m-yes", icon: "check", text: "保存令牌", onclick: () => this.paneToken(view, view.mToken.value.trim()) });
     const say = (el, t, text, kind) => {
       RCView.txt(t, text);
@@ -1555,9 +1585,9 @@ Object.assign(RCFig, {
       if (!view.dead) view.vYes.disabled = false;
     }
   },
-  async paneToken(view, t) {
+  async paneToken(view, t, del) {
     if (typeof RCMinerU === "undefined") return view._msay("MinerU 的部分没读进来。", "err");
-    if (t === "" && !view.mOff.hidden) {
+    if (del) {
       await RCMinerU.setToken("");
       view.mToken.value = "";
       view.mToken.placeholder = "可选";

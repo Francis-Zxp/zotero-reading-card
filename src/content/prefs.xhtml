@@ -1,4 +1,6 @@
-<vbox id="rc-prefs-root" onload="Zotero.ReadingCardPane &amp;&amp; Zotero.ReadingCardPane.load(window)">
-  <html:link rel="stylesheet" href="chrome://readingcard/content/readingcard.css" />
-  <html:div class="rc rc-prefs" id="rc-prefs-body"></html:div>
+<vbox id="rc-prefs-root">
+  <!-- 1.5.2：样式表、脚本都由 PreferencePanes.register({ stylesheets, scripts }) 加载（Zotero 11 起会拦内联 onload）。
+       这里只留一个根；它是 .main-section，Zotero 的页面名 h1 会插进它里面；下面每一节是并列的子元素，
+       Zotero 设置的搜索才能一节一节地找、一节一节地藏 -->
+  <html:div class="rc rc-prefs main-section" id="rc-prefs-body"></html:div>
 </vbox>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "读论文提问卡 · Reading Card",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "三遍读懂一篇论文：问对问题，看穿它是怎么拼出来的，再接到你自己的研究上。",
   "author": "Reading Card",
   "homepage_url": "https://github.com/Francis-Zxp/zotero-reading-card",

@@ -32,7 +32,7 @@ async function startup({ id, version, rootURI }, reason) {
     Zotero.logError(e);
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
-  for (const f of ["mineru.js", "figure.js"])
+  for (const f of ["mineru.js", "figure.js", "settings.js"])
     try {
       Services.scriptloader.loadSubScript(rootURI + "content/" + f);
     } catch (e) {
