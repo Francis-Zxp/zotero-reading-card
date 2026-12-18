@@ -1,56 +1,177 @@
-# 读论文提问卡 · Reading Card
+<div align="center">
 
-一个 Zotero 插件。读论文时，右侧栏多一张“提问卡”：告诉你现在是第几遍、这一遍读哪里、要回答哪几问，并记下每一遍读了多久。三遍读下来，问对问题，看穿这篇论文是怎么拼出来的，再接到你自己的研究上。
+<img src="docs/images/banner.png" alt="读论文提问卡：每一遍都问对问题，三遍读懂一篇论文" width="100%">
 
-![界面预览](docs/界面预览.png)
+<p>
+<a href="https://github.com/Francis-Zxp/zotero-reading-card/releases/latest"><img src="docs/images/btn-download.png" height="46" alt="下载插件"></a>&nbsp;&nbsp;<a href="#安装"><img src="docs/images/btn-start.png" height="46" alt="安装步骤"></a>
+</p>
+
+**简体中文** · [English](#english) · [更新记录](CHANGELOG.md)
+
+[![最新版本](https://img.shields.io/github/v/release/Francis-Zxp/zotero-reading-card?color=ff5a1c&label=release&style=flat-square)](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest)
+[![Zotero 7+](https://img.shields.io/badge/Zotero-7%2B-b53732?style=flat-square)](#需要什么)
+[![许可 MIT](https://img.shields.io/badge/license-MIT-397956?style=flat-square)](LICENSE)
+[![中文界面](https://img.shields.io/badge/%E7%95%8C%E9%9D%A2-%E4%B8%AD%E6%96%87-52525b?style=flat-square)](#需要什么)
+
+</div>
+
+论文读完，合上 PDF 就忘了重点，重读又不知道该问什么。**读论文提问卡** 在 Zotero 右侧栏提示你每一遍读哪里、答哪几问。先摘原文，再用自己的话讲清这篇论文，想想哪些方法能用到自己的研究里。
+
+## 三遍读法
+
+<img src="docs/images/three-passes.png" alt="三遍读一篇实证论文，从研究问题和结果，到方法和局限，最后合上论文复述" width="100%">
+
+- **第一遍 · 建议 15 分钟**　看标题先猜结果，再读摘要、方法开头和主要图表，弄清作者问了什么、在哪儿做的、结果有多大。
+- **第二遍 · 建议 60 分钟**　细读方法、讨论和局限，看看证据能不能支撑结论，哪些做法自己也能用。
+- **第三遍 · 隔一天，建议 3 分钟**　合上论文讲一遍，对照读前的猜测，讲不清的地方回到原题补上。
+
+## 功能一览
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/focus.jpg" width="100%" alt="专注模式下的一行标题、计时器和三遍进度"></a><br>
+<strong>专注</strong><br>
+点一下四角图标，阅读器右侧只留提问卡，长标题收成一行，再点一下就能恢复原来的布局。
+</td>
+<td width="50%" valign="top">
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/handoff.jpg" width="100%" alt="交给 AI 菜单里的导读、讲解疑问和贴回回复"></a><br>
+<strong>交给 AI</strong><br>
+按阅读进度选择导读、核对、考考我或写终稿，复制提示词给 AI，贴回的终稿会按题号分开，用蓝字显示。
+</td>
+</tr>
+<tr>
+<td width="50%" rowspan="3" valign="middle">
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/takeaways.jpg" width="100%" alt="深色收获卡把读前的猜测和实际结果放在一起，下方是第 8 问的积木"></a><br>
+<strong>深色模式下的收获卡</strong><br>
+填好「先猜」和「比一比」，读完就能把最初的猜测和实际结果放在一起看。
+</td>
+<td width="50%" valign="middle">
+<strong>卡里的 AI 和图表助手（可选）</strong><br>
+在卡里提问、逐条追问，把核对时找到出处的指正一键标到 PDF 上，也能框选图表看中文译文。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+<strong>每问两格</strong><br>
+把摘录粘进「原文」，或在 PDF 里选中文字、点题号，连同页码一起填入，再用「我的话」写下自己的理解。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+<strong>没懂的地方</strong><br>
+在 PDF 里选中读不懂的句子，点「?」连页码一起记下，弄懂一条就勾掉一条。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<strong>分遍计时</strong><br>
+每遍都从零往上计时，Zotero 卡住或电脑休眠超过 2 分钟的那段时间默认不计，可以补回。
+</td>
+<td width="50%" valign="top">
+<strong>文章类型</strong><br>
+选实证、设计案例、理论、综述或方法，第一遍的目标和第 3 至 6 问的题目或提示会跟着变。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<strong>第 8 问 · 这篇缝合了什么？</strong><br>
+把作者借来的理论、数据或方法写成「A + B + C → 新问题」，再想想换掉哪一块就能用在自己的研究里。
+</td>
+<td width="50%" valign="top">
+<strong>收获卡和文献台账</strong><br>
+写完「讲」和「归类」就有收获卡，点「导出全部」，每篇论文会生成一份 Markdown 笔记，在 CSV 台账里占一行。
+</td>
+</tr>
+</table>
+
+<details>
+<summary><strong>怎样在卡里问 AI？</strong></summary>
+
+在 Zotero 的设置里接上自己的 AI 服务，可用兼容 OpenAI 接口的官方服务或中转站。在卡里选任务就能直接提问，也可以逐条追问核对意见。
+
+用 **图表助手** 框住一张图或表，看图模型会读出文字、翻成中文，叠在原来的位置。表格还可以用 MinerU 再读一遍，逐格核对。
+
+</details>
 
 ## 安装
 
-1. 到 [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest) 下载最新的 `reading-card-<版本>.xpi`。
-2. 打开 Zotero，菜单 **工具 → 插件**，点右上角的齿轮，选 **从文件安装插件…**，选刚下载的文件。
-3. 选中任意一篇文献，或在阅读器里打开 PDF，右侧栏会出现“提问卡”。
+1. 在 [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest) 下载最新的 `reading-card-<版本>.xpi`。
+2. 打开 Zotero，选 **工具 → 插件**，点右上角的齿轮，选 **从文件安装插件…**，打开刚下载的文件并确认。
+3. 在文库里选中一篇文献，或在阅读器里打开 PDF，右侧栏就会出现「提问卡」。
 
-需要 Zotero 7 或更新的版本。界面是中文的。
+### 需要什么
+
+- **Zotero 7 或更新版本**。
+- **插件界面为中文**。不接 AI 也可以读论文、填卡和导出。
 
 ## 自动更新
 
-装好以后不用再手动装新版。Zotero 自己会查，插件也会在启动后和每隔几小时查一次。查到新版后，等你停下来（表停着，写的字都存好了）才换，写过的卡都在。卡片右上角的 ⋯ 菜单里可以马上检查、马上更新（表在走也行，换完接着走）、退回上一版，也可以关掉自动更新。
+Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 小时查一次。自动安装会等你停表、退出输入框、保存好内容，更新后写过的卡都在。
 
-## 主要功能
-
-- 三遍读法：第一遍弄清问什么、在哪做、结果多大；第二遍看懂怎么做、靠不靠得住；第三遍合上论文讲一遍。每一遍有建议时间和要回答的几问。
-- 每一问两格：原文（可以直接粘贴，也可以在 PDF 里选中文字点题号放进来）和“我的话”。
-- 正着计时，分开记每一遍读了多久；Zotero 卡住或电脑睡着的那段不算。
-- 文章类型：实证、设计案例、理论、综述、方法，题目的说法跟着换。
-- 第 8 问“这篇缝合了什么”：把论文拼起来的几样现成东西记成 A + B + C → 新问题。
-- 没懂的地方：读的时候的疑问单独记，带页码。
-- 交给 AI：按第几遍给不同的任务（核对、导读、考考我、写终稿……），把要发给 AI 的整段话复制到剪贴板；AI 的回复可以贴回卡里，按题分好，用蓝字显示。
-- 卡里的 AI（可选）：在 Zotero 的设置里接上你自己的 AI 服务（OpenAI 兼容的接口，中转站或官方的都行），任务直接在卡里问；核对的指正能一键画到 PDF 上，每条能追问。
-- 图表助手（可选）：框住论文里的一张图或表，看图模型读出里面的字、翻成中文，叠在图上原来的位置；表格可以再用 MinerU 读一遍，逐格核对。
-- 读完一篇出一张收获卡；文献台账一篇一行，可以导出 Markdown 和 CSV。
-- 专注：阅读器旁边只留提问卡。
-
-完整的说明在插件里：卡片右上角 ⋯ 菜单 → **使用说明**（也就是 [src/content/help.md](src/content/help.md)）。每一版改了什么见 [CHANGELOG.md](CHANGELOG.md)。
+卡片右上角的 **⋯** 菜单可以检查更新、立即更新、退回上一版或关闭自动更新。计时中也能选「现在更新」，更新后接着计时。
 
 ## 数据和隐私
 
-- 卡片存成每篇文献下面的一条子笔记，跟着 Zotero 同步；另外在 Zotero 数据文件夹里存一份备份。不需要注册账号。
-- 插件自己联网只为检查更新：读这个仓库 `release/` 里的 `latest.json` 和 `update.json`，有新版时下载安装包。
-- “交给 AI”的复制方式只把文字复制到剪贴板，由你自己粘到想用的 AI 里。
-- 用“卡里的 AI”时，你点了任务，插件才把这次的提示词、你的卡和这篇 PDF 的全文发给你自己接上的那个 AI 服务。图表助手把你框的那块图片发给同一个服务；填了 MinerU 令牌时，表格图片还会上传到 mineru.net。没接上服务就不会发。密钥和令牌存在 Zotero 的密码库里，不写进 Zotero 的设置文件。
+> [!WARNING]
+> **用「卡里的 AI」时，点任务就会把从 PDF 提取的全文发给你配置的服务，过长会截断。** 随同发出的还有提示词、文献信息、相关卡片内容和未解决的疑问。选「连到我的题目」还会附上你的研究题目。追问会带上此前的对话和你引用的指正。图表助手会把框选的图片发给同一服务，填了 MinerU 令牌时，表格图片还会上传到 `mineru.net`。服务可能收费，发送前请确认这些内容可以分享。
+
+- **保存卡片**无需另注册账号。每篇文献的卡片存为一条子笔记，随 Zotero 同步，并在 Zotero 数据文件夹里备份。附件还没有上级条目时，卡片先只存在本机。
+- **回答和追问**会另存为「AI 解答」子笔记，需要有可写的文献条目。群组文库里的子笔记对组员可见。
+- **复制模式**只把文字放进剪贴板，由你决定粘给谁。选「本机 agent」时，复制的文字还可能包含附件路径、条目链接和标识。
+- **连接设置**中的 AI 密钥和 MinerU 令牌保存在 Zotero 的密码库里，不写入设置文件。没有接入服务时，插件不会把论文或图片发给它。
+- **检查更新**时，插件和 Zotero 分别读取本仓库的 [`release/latest.json`](release/latest.json) 和 [`release/update.json`](release/update.json)，按需从 GitHub 下载安装包。关闭自动更新后仍会检查，也可能下载，但不会自动安装。
+
+## 完整说明
+
+在卡片右上角选 **⋯ → 使用说明**，或直接读 [使用说明](src/content/help.md) 和 [更新记录](CHANGELOG.md)。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+[MIT](LICENSE)
 
 ---
 
 ## English
 
-**Reading Card** is a Zotero plugin for reading papers in three passes. It adds a question card to the item pane and the reader side pane: for each pass it tells you where to read and which questions to answer, and it records how long each pass took. The interface is in Chinese.
+You close a paper and realize you can’t explain what the authors found. **Reading Card** adds questions to Zotero’s item and reader sidebars. Each pass tells you where to look, what to ask and how long you’ve spent reading. Here’s a suggested schedule for an empirical paper.
 
-- **Install:** download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest), then in Zotero choose **Tools → Plugins**, click the gear icon and pick **Install Plugin From File…**. Requires Zotero 7 or later.
-- **Updates:** once installed, the plugin updates itself. A new version is switched in only when you pause (timer stopped, everything saved). The ⋯ menu on the card lets you check now, update now, roll back to the previous version, or turn automatic updates off.
-- **Optional AI features:** connect your own OpenAI-compatible AI service in Zotero's settings to run the card's tasks inside the card, and to read text in figures and tables (translated in place; tables can be cross-checked cell by cell with MinerU).
-- **Privacy:** cards are saved as child notes in your Zotero library (plus a local backup). On its own, the plugin goes online only to check for updates (`latest.json` and `update.json` in this repository's `release/` folder) and to download a new version. The copy mode of "交给 AI" (hand off to AI) only copies text to the clipboard. If you connect your own AI service, the plugin sends the prompt, your card and the PDF's full text to that service when you start a task; the figure assistant sends the boxed image to the same service, and, if you add a MinerU token, table images to mineru.net. Keys and tokens are kept in Zotero's own password manager, not in its settings files.
-- **License:** MIT.
+### Three passes
+
+1. **First pass · 15 min.** Predict the result from the title. Read the abstract, the start of the methods section and the main figures or tables. What did the authors ask, where did they study it and how large was the effect?
+2. **Second pass · 60 min.** Read the methods, discussion and limitations. How well does the evidence support the conclusion? Which ideas could you use in your own work?
+3. **Third pass · 3 min the next day.** Close the paper, explain it from memory, compare the result with your prediction and revisit anything you couldn’t explain.
+
+### Features
+
+- **Focus** hides the other sections in the reader sidebar. A count-up timer tracks each pass separately and skips gaps over two minutes if Zotero stalls or your computer sleeps.
+- **In your own words.** Paste a passage or select it in the PDF and click a question number to include the page. Write your answer separately. Click **?** to save a passage and page as an open question.
+- **Paper types.** The prompts adapt to empirical studies, design cases, theory papers, reviews and methods papers. Question 8 asks what the authors combined to answer a new question, in the form *A + B + C → new question*.
+- **AI handoff (交给 AI).** Tasks vary by pass, from reading guidance and answer checks to quizzes and final answers. Paste the final answers back to see them in blue under each question.
+- **In-card AI and figure assistant (optional).** Connect an OpenAI-compatible provider or relay in Zotero’s settings. Ask questions in the card, follow up on individual corrections and mark matched passages in the PDF. Select a figure or table to translate the text into Chinese in place. You can also cross-check tables cell by cell with MinerU.
+- **Takeaways and reading log.** Retell the paper and give it a category to see your takeaway card. Fill in both the prediction and the comparison to see them together. Export one Markdown file per paper and a CSV log with one row per paper.
+
+### Installation
+
+Requires **Zotero 7 or later**. The plugin interface is in **Chinese**. AI is optional.
+
+1. Download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest).
+2. In Zotero, go to **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, select the downloaded file and confirm.
+3. Select a paper in your library or open a PDF in the reader. Look for **提问卡** in the right sidebar.
+
+### Automatic updates
+
+Zotero checks for updates. The plugin also checks 20 seconds after startup and every three hours by default. Automatic installation waits until the timer stops, you leave the input field and your work is saved. Your cards stay in place. Use the card’s **⋯** menu to check now, update now, roll back or turn off automatic updates. If you update manually while timing a pass, the timer resumes afterwards.
+
+### Data and privacy
+
+> [!WARNING]
+> **Starting an in-card task sends the PDF’s extracted full text to your configured AI service.** Very long texts are truncated. The request includes the prompt, citation, relevant card entries and open questions. The **连到我的题目** task also includes your research topic. Follow-ups resend the conversation with any correction you quote. The figure assistant sends the selected image to the same service. If you enter a MinerU token, table images also go to `mineru.net`. Your provider may charge for requests. Check that you can share this material before sending it.
+
+- **Storage.** No separate plugin account is needed. Cards sync as Zotero child notes, with backups in the Zotero data folder. Attachments without a parent item have only a local backup.
+- **Conversations.** For writable parent items, completed answers and follow-ups are saved in a separate **AI 解答** child note. Group members can see child notes in a group library.
+- **Copy mode** only puts text on the clipboard. You choose where to paste it. Local agent mode can include the attachment path, item link and identifiers.
+- **Connection.** Zotero’s password manager stores the AI key and MinerU token outside the settings file. Without a configured service, the plugin does not send papers or images to it.
+- **Updates.** The plugin reads [`release/latest.json`](release/latest.json) and Zotero reads [`release/update.json`](release/update.json) from this GitHub repository. Turning off automatic updates stops automatic installation. Checks and package downloads can still occur.
+
+The [user guide](src/content/help.md) is also available under **⋯ → 使用说明**. See the [changelog](CHANGELOG.md) and [MIT license](LICENSE).
