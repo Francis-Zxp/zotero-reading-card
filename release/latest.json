@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.4.3",
- "file": "reading-card-1.4.3.xpi",
- "sha256": "79bc61308324eb1295a577114eaa85e468ef2ad07eae09341cf748663e5386b1",
- "size": 208564,
+ "version": "1.5.0",
+ "file": "reading-card-1.5.0.xpi",
+ "sha256": "5a6e6e9e62a07057f9b67f3083a08e43e5dce93434ae68311b67c2ff66eae69b",
+ "size": 241684,
  "minZotero": "7.0",
- "date": "2026-12-18T10:37:48+0900",
- "notes": "AI 指正的下划线换成浅色、深色页面上都看得清的颜色",
+ "date": "2026-12-18T13:37:49+0900",
+ "notes": "卡里的 AI：接上你自己的 AI 以后，核对、追问直接在卡里做，指正一键画到 PDF 上",
  "history": [
+  {
+   "version": "1.4.3",
+   "file": "reading-card-1.4.3.xpi",
+   "sha256": "79bc61308324eb1295a577114eaa85e468ef2ad07eae09341cf748663e5386b1",
+   "size": 208564
+  },
   {
    "version": "1.4.2",
    "file": "reading-card-1.4.2.xpi",

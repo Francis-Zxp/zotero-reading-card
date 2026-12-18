@@ -24,6 +24,12 @@ async function startup({ id, version, rootURI }, reason) {
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
   Services.scriptloader.loadSubScript(rootURI + "content/readingcard.js");
+  // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
+  try {
+    Services.scriptloader.loadSubScript(rootURI + "content/ai.js");
+  } catch (e) {
+    Zotero.logError(e);
+  }
   ReadingCard.init({ id, version, rootURI, reason });
   // 自动更新：更新坏了也不能拖垮提问卡，所以包在 try 里
   try {

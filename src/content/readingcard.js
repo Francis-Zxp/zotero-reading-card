@@ -2233,6 +2233,13 @@ var RCView = {
       view.aiNote
     );
     root.append(view.checkRow);
+    // 1.5：卡里的 AI：分组头上的“连接 AI”、连接框、对话面板（ai.js）
+    if (typeof RCChat !== "undefined")
+      try {
+        RCChat.build(view);
+      } catch (e) {
+        Zotero.logError(e);
+      }
 
     // 底部：这一遍的进度；读完一遍换成小结；这一遍唯一的主按钮
     view.prog = E("div", { class: "rc-prog" });
@@ -2421,7 +2428,8 @@ var RCView = {
   /* ---- 1.4：交给 AI。吸顶头的 [AI] 和底部“交给 AI ⌄”打开同一个菜单：按现在在哪一遍排任务，推荐的那一项排第一、加粗；
      固定在最后的是：贴回 AI 的回复…、网页 AI ↔ 本机 agent、在文件夹里显示 PDF（1.4.1：读 EPUB、网页快照时跟着叫） ---- */
   aiTarget(view) {
-    return view.ctx.aiTarget && view.ctx.aiTarget() === "agent" ? "agent" : "web";
+    const t = view.ctx.aiTarget ? view.ctx.aiTarget() : "web";
+    return t === "agent" || t === "api" ? t : "web"; // 1.5：卡里的 AI（api）
   },
   /* 1.4.1：这篇读的是哪种文件：PDF、EPUB、网页快照，别的附件叫“原文件”（ctx.fileKind）。测试页里没有这个口子，就是 PDF */
   fk(view) {
@@ -2443,7 +2451,10 @@ var RCView = {
     return k === "原文件" ? k : RCView.fname("", k, "文件");
   },
   paintTarget(view) {
-    RCView.txt(view.aiTargetT, RCView.aiTarget(view) === "agent" ? RCView.fname("本机 agent · 带", RCView.fk(view), "路径") : "网页 AI · 不带本机路径");
+    const t = RCView.aiTarget(view);
+    RCView.txt(view.aiTargetT, t === "api" ? "卡里的 AI · 直接问" : t === "agent" ? RCView.fname("本机 agent · 带", RCView.fk(view), "路径") : "网页 AI · 不带本机路径");
+    view.aiHub && view.aiHub.classList.toggle("rc-api", t === "api");
+    if (typeof RCChat !== "undefined" && view.connBtn) RCChat.paintConnBtn(view);
   },
   /* 这一项现在为什么不能点；能点返回空 */
   aiWhy(view, t) {
@@ -2465,16 +2476,20 @@ var RCView = {
     const { doc, ctx } = view;
     const d = ctx.data;
     const E = (...a) => RCView.el(doc, ...a);
-    const agent = RCView.aiTarget(view) === "agent";
+    const target = RCView.aiTarget(view);
+    const agent = target === "agent";
+    const api = target === "api"; // 1.5：卡里的 AI（ai.js）
+    const hasAI = typeof RCAI !== "undefined";
+    const ready = hasAI && RCAI.ready();
     const open = RCData.openDoubts(d).length;
     const k = RCView.fk(view); // 1.4.1：PDF、EPUB、网页快照
-    const kids = [E("div", { class: "rc-mi-text rc-ai-to", role: "none", text: `${RC_PASSES[d.pass - 1].name} · ` + (agent ? RCView.fname("给本机 agent，会复制", k, "的完整路径") : "给网页 AI，不带本机路径") })];
+    const kids = [E("div", { class: "rc-mi-text rc-ai-to", role: "none", text: `${RC_PASSES[d.pass - 1].name} · ` + (api ? `在卡里直接问（${RCAI.cfg().model}）` : agent ? RCView.fname("给本机 agent，会复制", k, "的完整路径") : "给网页 AI，不带本机路径") })];
     (RC_AI_MENU[d.pass] || []).forEach((t, i) => {
       const T = RC_AI_TASKS[t];
       const why = RCView.aiWhy(view, t);
       const b = RCView.mi(view, {
         cls: "rc-ai-task" + (i === 0 ? " rc-mi-rec" : "") + (T.cls ? " " + T.cls : ""),
-        icon: "copy",
+        icon: api ? "send" : "copy",
         text: T.label + (t === "doubts" && open ? `（${open} 条）` : ""),
         title: why || T.tip,
         disabled: !!why,
@@ -2516,6 +2531,26 @@ var RCView = {
       );
     // 1.4.1：读 EPUB、网页快照、原文件时只写“带路径”。菜单 264 px 宽，留给字的是 208 px；“带网页快照路径”“带 EPUB 路径”“带原文件路径”
     // 在 Zotero 字号大一档（1.15）时放不下，末尾成了省略号。带的是哪种文件，悬停提示里有，换过去以后菜单顶上一行、“交给 AI”那一块也写着。PDF 那句和 1.4.0 一字不差
+    // 1.5：卡里的 AI 和复制之间来回换；还没连接的，给一项“连接你自己的 AI…”
+    if (hasAI)
+      kids.push(
+        api
+          ? RCView.mi(view, { cls: "rc-ai-api", icon: "copy", text: "换成复制给网页 AI", title: "不在卡里问，改成复制提示词，粘进网页 AI", onclick: () => {
+              ctx.setAITarget && ctx.setAITarget("web");
+              RCView.fillAIMenu(view);
+              view.aimenu.querySelector(".rc-ai-api")?.focus();
+            } })
+          : ready
+            ? RCView.mi(view, { cls: "rc-ai-api", icon: "send", text: `换成卡里的 AI（${RCAI.cfg().model}）`, title: "不用复制粘贴：在卡里直接问，回答边写边出来", onclick: () => {
+                ctx.setAITarget && ctx.setAITarget("api");
+                RCView.fillAIMenu(view);
+                view.aimenu.querySelector(".rc-ai-api")?.focus();
+              } })
+            : RCView.mi(view, { cls: "rc-ai-api rc-ai-connect", icon: "plug", text: "连接你自己的 AI…", title: "填上中转站或官方接口的地址、密钥、模型：核对、追问直接在卡里做", onclick: () => {
+                RCView.closeMenu(view);
+                RCChat.openConn(view);
+              } })
+      );
     const swap = RCView.mi(view, {
       cls: "rc-ai-swap",
       icon: "swap",
@@ -2527,7 +2562,8 @@ var RCView = {
         view.aimenu.querySelector(".rc-ai-swap")?.focus();
       },
     });
-    kids.push(swap, RCView.mi(view, { cls: "rc-ai-pdf", icon: "folder", text: RCView.fname("在文件夹里显示", k, ""), onclick: () => { RCView.closeMenu(view); RCView.showPDF(view); } }));
+    if (!api) kids.push(swap);
+    kids.push(RCView.mi(view, { cls: "rc-ai-pdf", icon: "folder", text: RCView.fname("在文件夹里显示", k, ""), onclick: () => { RCView.closeMenu(view); RCView.showPDF(view); } }));
     view.aimenu.replaceChildren(...kids);
   },
   /* 复制一项任务，吸顶头里出一行反馈 */
@@ -2535,6 +2571,8 @@ var RCView = {
     const { ctx } = view;
     const T = RC_AI_TASKS[t];
     if (!T || !ctx.aiCopy) return;
+    // 1.5：卡里的 AI：不复制，直接问（我的研究题目还没写的，照旧先写题目）
+    if (RCView.aiTarget(view) === "api" && typeof RCChat !== "undefined" && !(t === "topic" && !(ctx.topic && ctx.topic()))) return RCChat.start(view, t);
     if (t === "topic" && !(ctx.topic && ctx.topic())) {
       RCView.feed(view, "先写下你的研究题目，保存以后再点一次“连到我的题目”。"); // 先出反馈行，吸顶头量出来的高度才算上它
       RCView.editTopic(view);
@@ -2877,6 +2915,7 @@ var RCView = {
     if (!view) return;
     view.dead = true;
     RCView.closeMenu(view);
+    if (typeof RCChat !== "undefined") RCChat.detach(view);
     if (view.ro) view.ro.disconnect();
     if (view.io) view.io.disconnect();
     if (view.mo) view.mo.disconnect();
@@ -4979,6 +5018,7 @@ var ReadingCard = {
 
   shutdown() {
     this._alive = false;
+    if (typeof RCChat !== "undefined") RCChat.shutdown();
     if (this._clock) RC_TIMER.clearInterval(this._clock);
     this._clock = 0;
     // 1.4：排着的存盘、重试的定时器也取消（flushAll 已经存过了），停用以后不再动
@@ -6140,7 +6180,8 @@ var ReadingCard = {
     L.push("", "引用：" + this.citeLine(item));
     // 3. PDF（1.4.1：读的是 EPUB、网页快照时这样叫，见 fileFor；o.kind 没给就自己看，PDF 的几句和 1.4.0 一字不差）
     const fk = o.kind || (o.pdf && o.pdf.att ? this.kindOf(o.pdf.att) : "") || this.fileKind(item, null);
-    if (!agent) L.push(`${fk}：我会一起上传。` + RCView.fname("没看到", fk, "的话先提醒我，不要凭记忆回答。"));
+    if (o.target === "api") L.push("论文：全文附在最后的【论文全文】里，按 PDF 的页分开，每页标了印在页面上的页码。只依据这份全文回答，不要凭记忆；全文里找不到的，就说找不到。");
+    else if (!agent) L.push(`${fk}：我会一起上传。` + RCView.fname("没看到", fk, "的话先提醒我，不要凭记忆回答。"));
     else {
       if (o.pdf && o.pdf.path) L.push(`${fk}：${o.pdf.path}`);
       else L.push(`${fk}：` + RCView.fname("Zotero 里没找到这篇的", RCView.fileWord(fk), "，先问我要，不要凭记忆回答。"));
@@ -6190,9 +6231,11 @@ var ReadingCard = {
     const d = this._cards.get(item.id)?.data;
     if (!d || !RC_AI_TASKS[task]) return null;
     const seq = (this._aiSeq = (this._aiSeq || 0) + 1);
-    const target = this.aiTarget();
+    // 1.5：复制只分网页 AI、本机 agent 两种（卡里的 AI 不走复制；万一从别处点了复制，按网页 AI 复制）
+    const cur = () => (this.aiTarget() === "agent" ? "agent" : "web");
+    const target = cur();
     const pdf = target === "agent" ? await this.pdfFor(item, body) : null;
-    if (seq !== this._aiSeq || this.aiTarget() !== target || (body && body._rcItemID !== item.id)) return { stale: true };
+    if (seq !== this._aiSeq || cur() !== target || (body && body._rcItemID !== item.id)) return { stale: true };
     const kind = (pdf && this.kindOf(pdf.att)) || this.fileKind(item, body); // 1.4.1：PDF、EPUB、网页快照，复制的话和反馈一样叫
     const text = this.aiText(item, d, task, { target, pdf, topic: this.topic(), kind });
     Zotero.Utilities.Internal.copyTextToClipboard(text);
@@ -6247,11 +6290,14 @@ var ReadingCard = {
   },
   /* 交给 AI 的目标：网页 AI（默认，不带本机路径）或本机 agent */
   aiTarget() {
-    return this.pref("aiTarget", "web") === "agent" ? "agent" : "web";
+    const t = this.pref("aiTarget", "web");
+    // 1.5：卡里的 AI（ai.js）：连接好了才算数，断开了就退回网页 AI
+    if (t === "api") return typeof RCAI !== "undefined" && RCAI.ready() ? "api" : "web";
+    return t === "agent" ? "agent" : "web";
   },
   setAITarget(t) {
     this._aiSeq = (this._aiSeq || 0) + 1; // 1.4：还在找 PDF 的那次复制作废（见 aiCopy）
-    this.setPref("aiTarget", t === "agent" ? "agent" : "web");
+    this.setPref("aiTarget", t === "agent" ? "agent" : t === "api" ? "api" : "web");
     this.eachView((v) => RCView.paintTarget(v));
   },
   /* 我的研究题目：只存在这台电脑的设置里，不写进每一篇的子笔记（题目常改，也可能是不想公开的想法） */
