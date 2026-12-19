@@ -30,25 +30,25 @@
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="docs/界面预览.png"><img src="docs/images/thumbs/focus.jpg" width="100%" alt="专注模式下的一行标题、计时器和三遍进度"></a><br>
-<strong>专注</strong><br>
-点一下四角图标，阅读器右侧只留提问卡，长标题收成一行，再点一下就能恢复原来的布局。
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/reading.jpg" width="100%" alt="阅读中的提问卡，浅色和深色：计时头部、三遍进度，只有正在写的题是白卡"></a><br>
+<strong>阅读中</strong><br>
+只有正在写的那一题浮成白卡，勾了完成就收成两行。写下第一个字就开始计时，超时和建议时间写在分钟旁边。
 </td>
 <td width="50%" valign="top">
-<a href="docs/界面预览.png"><img src="docs/images/thumbs/handoff.jpg" width="100%" alt="交给 AI 菜单里的导读、讲解疑问和贴回回复"></a><br>
-<strong>交给 AI</strong><br>
-按阅读进度选择导读、核对、考考我或写终稿，复制提示词给 AI，贴回的终稿会按题号分开，用蓝字显示。
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/check.jpg" width="100%" alt="AI 核对后的指正清单，浅色和深色：读错的词划掉，后面跟着正确说法"></a><br>
+<strong>AI 核对</strong><br>
+底部一条就能连 AI、核对和追问。读错的词划掉、后面紧跟正确说法，点页码跳到 PDF，也能一键画到 PDF 上。不连 AI 也能复制提示词给网页版 AI。
 </td>
 </tr>
 <tr>
 <td width="50%" rowspan="3" valign="middle">
-<a href="docs/界面预览.png"><img src="docs/images/thumbs/takeaways.jpg" width="100%" alt="深色收获卡把读前的猜测和实际结果放在一起，下方是第 8 问的积木"></a><br>
-<strong>深色模式下的收获卡</strong><br>
-填好「先猜」和「比一比」，读完就能把最初的猜测和实际结果放在一起看。
+<a href="docs/界面预览.png"><img src="docs/images/thumbs/figure.jpg" width="100%" alt="图表助手，浅色和深色：中文盖在原图文字的位置"></a><br>
+<strong>读图</strong><br>
+框住一张图或表，先看缩略图再决定读不读。读完中文直接盖在原图文字的位置，按住看原文，拿不准的词点一下看原词。
 </td>
 <td width="50%" valign="middle">
-<strong>卡里的 AI 和图表助手（可选）</strong><br>
-在卡里提问、逐条追问，把核对时找到出处的指正一键标到 PDF 上，也能框选图表看中文译文。
+<strong>外观</strong><br>
+在 Zotero 设置里换强调色（6 个预设，也能自己调），动效可选丰富、克制或关闭；浅色、深色都照顾到。
 </td>
 </tr>
 <tr>
