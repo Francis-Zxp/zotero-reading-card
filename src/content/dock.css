@@ -1,0 +1,163 @@
+/* 坞在正文末尾占位，滚动时贴住可见区域底边。 */
+.rc :is(.rc-chat, .rc-fx, .rc-turn, .rc-q, .rc-drow, .rc-foot, .rc-paste, .rc-rev, .rc-status) {
+  scroll-margin-bottom: .43em;
+}
+.rc .rc-dock-wrap, .rc .rc-histmenu {
+  --rc-glass: #fff;
+  --rc-solid: var(--rc-ink);
+  --rc-chosen: #fff;
+  --rc-glass-edge: inset 0 0 0 1px rgba(255,255,255,.82), 0 0 0 1px rgba(15,18,25,.08), 0 10px 28px -12px rgba(15,18,25,.22);
+}
+@media (prefers-color-scheme: dark) {
+  .rc .rc-dock-wrap, .rc .rc-histmenu {
+    --rc-glass: #22242a;
+    --rc-solid: #e2e4e9;
+    --rc-chosen: #34363d;
+    --rc-glass-edge: inset 0 0 0 1px rgba(255,255,255,.11), 0 0 0 1px rgba(0,0,0,.35), 0 12px 30px -12px rgba(0,0,0,.7);
+  }
+}
+.rc-dock-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: .43em;
+  padding: .43em .71em .71em;
+  background: var(--rc-ground);
+  container: rc-dock / inline-size;
+}
+.rc-dock-wrap.typing { background: transparent; pointer-events: none; }
+.rc-dock-wrap > * { pointer-events: auto; }
+.rc .rc-histmenu, .rc .rc-dock, .rc .rc-suggestion {
+  background: var(--rc-glass);
+  backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow: var(--rc-glass-edge);
+}
+.rc-dock {
+  --rc-orb-clip: inset(calc(100% - 2.86em) calc(100% - 2.86em) .29em .29em round 1.285em);
+  position: relative;
+  min-height: 3.14em;
+  border-radius: 1.57em;
+  padding: .43em .5em .43em .43em;
+  transform-origin: left center;
+}
+.rc .rc-dock .rc-btn, .rc .rc-suggestion {
+  font-size: max(12px, .857em);
+  border-radius: 999px;
+  min-height: 32px;
+  padding: 0 .65em;
+}
+.rc-dock-bar, .rc-dock-suggest, .rc-dock-h, .rc-dock-key, .rc-dock-alt, .rc-dock-services {
+  display: flex;
+  align-items: center;
+  gap: .36em;
+}
+.rc-dock-suggest { padding: 0 .14em; pointer-events: none; }
+.rc .rc-suggestion { pointer-events: auto; flex: 0 1 auto; }
+.rc-dock-bar { min-height: 2.29em; flex-wrap: wrap; }
+.rc .rc-dock .rc-compose { display: contents; }
+.rc .rc-dock:is([data-state="ready"], [data-state="offline"], [data-state="full"], [data-state="typing"], [data-state="connect"]) .rc-compose { display: none; }
+.rc .rc-dock .rc-iconbtn { width: max(32px, 2.29em); height: max(32px, 2.29em); padding: 0; font-size: 1em; }
+.rc .rc-orb-btn .rc-orb {
+  display: block;
+  position: relative;
+  width: 1.43em;
+  height: 1.43em;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--rc-glow-1), var(--rc-glow-2) 50%, var(--rc-glow-3));
+}
+.rc .rc-orb-btn[data-state="offline"] .rc-orb { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rc-ink-3); }
+.rc .rc-dock .rc-dock-check {
+  flex: 1 1 0;
+  font-size: 1em;
+  font-weight: 600;
+  color: var(--rc-ink);
+  gap: .43em;
+  padding: 0;
+}
+.rc-dock-check .rc-btn-t, .rc-dock-time { font-size: .929em; }
+.rc-dock-count, .rc-dock-cta { color: var(--rc-ink-2); font-size: max(12px, .857em); font-weight: 400; }
+.rc-dock-count:empty { display: none; }
+.rc-dock-cta { margin-left: auto; padding: 0 .43em; }
+.rc .rc-dock[data-state="full"] .rc-dock-cta, .rc .rc-dock .rc-dock-read, .rc .rc-dock .rc-dock-go,
+.rc .rc-dock .rc-send.ready, .rc .rc-dock .rc-send.ready:hover, .rc .rc-dock-suggest .rc-recheck {
+  background: var(--rc-solid);
+  color: var(--rc-field);
+  font-weight: 600;
+}
+.rc-dock[data-state="full"] .rc-dock-cta { padding: 0 .86em; border-radius: 999px; display: flex; align-items: center; min-height: max(32px,2.68em); }
+@container rc-dock (max-width: 20em) {
+  .rc .rc-dock .rc-dock-check { gap: .29em; }
+  .rc-dock[data-state="full"] .rc-dock-cta { padding-inline: .5em; }
+}
+.rc-dock-time { flex: 1; font-variant-numeric: tabular-nums; }
+.rc .rc-dock .rc-dock-stop, .rc .rc-dock .rc-send, .rc .rc-dock .rc-conn-btn, .rc .rc-dock .rc-dock-to { background: var(--rc-well); }
+.rc .rc-dock :is(.rc-conn-btn, .rc-dock-to) { min-width: 32px; max-width: 34%; flex: 0 1 auto; }
+.rc .rc-dock .rc-conn-btn { margin: 0 0 0 auto; gap: .14em; }
+.rc .rc-dock .rc-conn-btn .rc-ico { width: 1em; height: 1em; }
+.rc .rc-dock textarea.rc-ask { width: 0; min-width: 12em; flex: 1 1 0; font-size: 1em; }
+.rc .rc-dock .rc-quote, .rc .rc-dock .rc-pend { order: -2; flex-basis: 100%; font-size: max(12px, .857em); }
+.rc .rc-dock.two-row textarea.rc-ask { order: -1; flex-basis: 100%; padding-inline: .57em; }
+.rc .rc-dock[data-state="run"] .rc-conn-btn, .rc .rc-dock[data-state="run"] .rc-dock-to,
+.rc .rc-dock[data-state="figure"] :is(.rc-dock-to, .rc-conn-btn, .rc-quote) { display: none; }
+.rc .rc-dock[data-state="run"] .rc-send { order: 1; }
+/* 输入区至少 12em，另给两个图标、收件人和模型留位。宽栏只缩短胶囊。 */
+@container rc-dock (width > 30em) {
+  .rc-dock[data-state="ask"]:not(.two-row) .rc-dock-bar { flex-wrap: nowrap; }
+}
+@container rc-dock (max-width: 30em) {
+  .rc .rc-dock textarea.rc-ask { order: -1; flex-basis: 100%; padding-inline: .57em; }
+  .rc .rc-dock[data-state="figure"] :is(.rc-dock-read, .rc-send) { margin-left: auto; }
+}
+@container rc-dock (max-width: 20em) {
+  .rc .rc-dock .rc-conn-btn { max-width: 29%; }
+}
+.rc .rc-dock.two-row[data-state="figure"] :is(.rc-dock-read, .rc-send) { margin-left: auto; }
+.rc-dock-tray { max-height: min(62vh, 28em, var(--rc-tray-limit, 62vh)); overflow-y: auto; overscroll-behavior: contain; padding: .43em; }
+.rc-dock-connect { display: flex; flex-direction: column; gap: .5em; }
+.rc-dock-h { justify-content: space-between; }
+.rc-dock-services, .rc-dock-key { border-radius: .86em; background: var(--rc-well); padding: 3px; }
+.rc .rc-dock .rc-dock-services .rc-btn { flex: 1 1 auto; border-radius: .75em; padding: 0 .28em; }
+.rc .rc-dock-services .rc-btn[aria-pressed="true"] { background: var(--rc-chosen); color: var(--rc-ink); box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.rc .rc-dock-connect input {
+  appearance: none;
+  margin: 0;
+  padding: .36em .57em;
+  border-radius: .71em;
+  border: 0;
+  background: var(--rc-well);
+  color: var(--rc-ink);
+  min-height: 32px;
+  font: inherit;
+}
+.rc .rc-dock-connect .rc-dock-secret { flex: 1; background: transparent; outline: none; }
+.rc-dock-key:focus-within { box-shadow: 0 0 0 2px var(--rc-ring); }
+.rc-dock-error, .rc-dock-info { font-size: max(12px, .857em); color: var(--rc-ink-2); overflow-wrap: anywhere; }
+.rc-dock-error { min-height: 3em; color: var(--rc-err); line-height: 1.5; }
+.rc-dock-connect[data-result="err"] .rc-dock-key { box-shadow: 0 0 0 1.5px var(--rc-err); }
+.rc-dock-ok { color: var(--rc-ok); width: 1.43em; height: 1.43em; margin-inline-end: .57em; }
+.rc-dock-connect:not([data-result="ok"]) .rc-dock-ok, .rc-dock-connect[data-result="ok"] .rc-dock-paste { display: none; }
+.rc .rc-dock .rc-dock-go { min-height: 2.85em; font-size: .929em; }
+.rc .rc-dock .rc-dock-go:hover:not(:disabled) { background: var(--rc-solid); color: var(--rc-field); opacity: .9; }
+.rc-dock-alt { justify-content: center; flex-wrap: wrap; }
+.rc .rc-dock .rc-dock-alt .rc-btn { padding: 0 .32em; }
+.rc .rc-dock-connect .rc-btn-t { white-space: normal; overflow-wrap: anywhere; }
+.rc-dock[data-state="connect"] .rc-dock-bar { display: none; }
+.rc-dock-h strong { flex: 1; font-size: .929em; }
+.rc .rc-dock .rc-orb-btn::after {
+  content: "最近问答";
+  position: absolute;
+  left: .5em;
+  bottom: calc(100% + .57em);
+  padding: .29em .57em;
+  font-size: max(12px, .857em);
+  border-radius: .57em;
+  background: var(--rc-solid);
+  color: var(--rc-field);
+  pointer-events: none;
+  opacity: 0;
+}
+.rc .rc-dock .rc-orb-btn:hover::after { opacity: 1; transition: opacity 120ms 320ms; }
+.rc .rc-dock[data-state="typing"] { clip-path: var(--rc-orb-clip); }

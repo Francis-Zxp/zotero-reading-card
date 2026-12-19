@@ -1,8 +1,8 @@
-/* 读论文提问卡 1.4（1.4.2：吸顶头按 Gemini 的视觉复查改了六处，见各处注释；AI 指正的导入框和侧栏菜单的两项）
-   底色跟着 Zotero 的侧栏走（--material-sidepane），深浅色也跟着 Zotero 走。不做主题、不做彩色背景。
-   只有一个强调色：太阳橙，只给“正在进行”的东西——在走的表、正在写的那一问、进度条。
-   AI 写的字用墨水蓝。其余一律中性色。完成用中性色的实心勾，不用绿色。
-   字号以 Zotero 的字号为 1em，全部写成 em；间距是 4 的倍数；圆角 6 / 8 / 12 / 胶囊（1.4.1：吸顶头 14，它里面 tab 的轨道 10）。
+@import url("dock.css");
+@import url("motion.css");
+@import url("figure.css");
+/* 读论文提问卡 1.6
+   地色上只浮起当前题。强调色由 theme.js 写入，完成、指正使用固定语义色。
    兼容 Zotero 7（Gecko 115）：新写的规则不用 :has()，要按条件生效的，由 readingcard.js 在宿主元素上记属性（rc-focus-host 等）。 */
 .rc, .rc-menu {
   --rc-surface: #ffffff;
@@ -10,13 +10,20 @@
   --rc-subtle: #f1f1f3;
   --rc-line: #e4e4e8;
   --rc-line-strong: #cdcdd4;
-  --rc-ink: #18181b;
-  --rc-ink-2: #5b5b64;
-  --rc-ink-3: #8a8a94;
-  --rc-sun: #ff5a1c;
-  --rc-sun-deep: #e0490f;
-  --rc-sun-ink: #c2410c;
-  --rc-on-sun: #18181b;
+  --rc-ink: #17181c;
+  --rc-ink-2: #45484f;
+  --rc-ink-3: #686b73;
+  --rc-accent: var(--rc-accent-light, #e16211);
+  --rc-accent-ink: var(--rc-accent-ink-light, #b54b00);
+  --rc-accent-soft: var(--rc-accent-soft-light, color-mix(in srgb, var(--rc-accent) 12%, transparent));
+  --rc-on-accent: var(--rc-on-accent-light, #000);
+  --rc-glow-1: var(--rc-glow-1-light, #34d399);
+  --rc-glow-2: var(--rc-glow-2-light, #22d3ee);
+  --rc-glow-3: var(--rc-glow-3-light, #3b82f6);
+  --rc-sun: var(--rc-accent);
+  --rc-sun-deep: var(--rc-meter-run-over);
+  --rc-sun-ink: var(--rc-accent-ink);
+  --rc-on-sun: var(--rc-on-accent);
   --rc-ai: #1d5fa9;
   --rc-ai-bg: #f1f5fb;
   --rc-ai-line: #96b8e2;
@@ -27,44 +34,49 @@
   --rc-tab-on: #ffffff;
   /* 1.4.1：吸顶头里三遍 tab 的轨道，比 subtle 再浅一档 */
   --rc-seg-track: #f5f5f7;
-  /* 次要小字（例句、tab 第二行、菜单里的说明行、“建议 15 分钟”）：浅色就是 ink-3；深色单独调亮，对比度不低于 4.5:1 */
-  --rc-ink-sub: #8a8a94;
-  /* 进度条单独一组，不借文字的颜色。超出建议时间的那段一律比正常那段深一档（浅色深色都是） */
-  --rc-meter-track: #ebebef;
+  /* 深浅两种底色上，超时段都用强调色里较深的一档 */
+  --rc-meter-track: #dedfe2;
   /* 1.4.1：这一遍还没有用时、表也没走时的轨道，比 meter-track 再淡一档（和卡片底色的对比度大约只有它的一半） */
   --rc-meter-idle: #f4f4f7;
   --rc-meter: #8a8a94;
   --rc-meter-over: #5b5b64;
-  --rc-meter-run: #ff5a1c;
-  --rc-meter-run-over: #e0490f;
-  /* 1.4.2：吸顶头上“专注”开着时的底：很淡的暖色（以前是灰块）；没开始时开始键的底 */
-  --rc-warm: color-mix(in srgb, #ff5a1c 12%, transparent);
+  --rc-meter-run: var(--rc-accent);
+  --rc-meter-run-over: var(--rc-accent-ink);
+  /* 专注按钮选中时用淡强调色。 */
+  --rc-warm: var(--rc-accent-soft);
   --rc-play-idle: var(--rc-well);
   --rc-warn: #b45309;
   --rc-warn-bg: #fef7ec;
   --rc-err: #c8372d;
   --rc-err-bg: #fdf1f0;
-  --rc-ground: var(--material-sidepane, #f5f5f7);
-  --rc-ring: var(--color-accent, var(--accent-blue, #4072e5));
-  --rc-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
-  --rc-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --rc-ground: #f3f3f4;
+  --rc-surface2: #ecedef;
+  --rc-hair: rgba(15,18,25,.07);
+  --rc-ok: #15803d;
+  --rc-ink-sub: var(--rc-ink-3);
+  --rc-ring: var(--rc-accent);
+  --rc-fast: 120ms cubic-bezier(.2, 0, 0, 1);
+  --rc-ease: cubic-bezier(.05, .7, .1, 1);
 }
 @media (prefers-color-scheme: dark) {
   /* 1.4.2（Gemini 复查：深色下底色、卡片、轨道几乎一样，层次塌了）：拉开三层——侧栏的底（Zotero 的 #303030）、
      抬起来的卡片（surface，亮一档）、卡片里凹下去的轨道（seg-track，暗一档）；选中的 tab 再亮一档。字跟着调亮，次要小字在卡片上不低于 4.5:1 */
   .rc, .rc-menu {
-    --rc-surface: #3a3a3f;
+    --rc-surface: #2b2c31;
     --rc-field: #1e1e21;
     --rc-subtle: #46464c;
     --rc-line: #4a4a51;
     --rc-line-strong: #5c5c64;
-    --rc-ink: #ededef;
-    --rc-ink-2: #b4b4bc;
-    --rc-ink-3: #71717a;
-    --rc-sun: #ff7a42;
-    --rc-sun-deep: #cc5220;
-    --rc-sun-ink: #ff8a57;
-    --rc-on-sun: #18181b;
+    --rc-ink: #f1f2f4;
+    --rc-ink-2: #bfc2c8;
+    --rc-ink-3: #999ca4;
+    --rc-accent: var(--rc-accent-dark, #ea6a1f);
+    --rc-accent-ink: var(--rc-accent-ink-dark, #ff803d);
+    --rc-accent-soft: var(--rc-accent-soft-dark, color-mix(in srgb, var(--rc-accent) 12%, transparent));
+    --rc-on-accent: var(--rc-on-accent-dark, #000);
+    --rc-glow-1: var(--rc-glow-1-dark, #34d399);
+    --rc-glow-2: var(--rc-glow-2-dark, #22d3ee);
+    --rc-glow-3: var(--rc-glow-3-dark, #3b82f6);
     --rc-ai: #8dbcf0;
     --rc-ai-bg: #232c39;
     --rc-ai-line: #43648b;
@@ -73,27 +85,31 @@
     --rc-well-2: rgba(255, 255, 255, 0.1);
     --rc-tab-on: #45454b;
     --rc-seg-track: #2e2e32;
-    --rc-ink-sub: #a9a9b2;
     --rc-meter-track: #505057;
     --rc-meter-idle: #444449;
     --rc-meter: #8a8a94;
     --rc-meter-over: #5d5d66;
-    --rc-meter-run: #ff7a42;
-    --rc-meter-run-over: #cc5220;
-    --rc-warm: color-mix(in srgb, #ff7a42 18%, transparent);
+    --rc-meter-run: var(--rc-accent-ink);
+    --rc-meter-run-over: var(--rc-accent);
     --rc-play-idle: rgba(255, 255, 255, 0.12);
     --rc-warn: #eab354;
     --rc-warn-bg: #332b1e;
     --rc-err: #e56a61;
     --rc-err-bg: #362222;
-    --rc-ground: var(--material-sidepane, #242426);
+    --rc-ground: #1e1f22;
+    --rc-surface2: #17181b;
+    --rc-hair: rgba(255,255,255,.08);
+    --rc-ok: #4ade80;
+    --rc-ink-sub: var(--rc-ink-3);
   }
 }
 .rc {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: .71em;
+  background: var(--rc-ground);
+  font-variant-numeric: tabular-nums;
   width: 100%;
   min-width: 0;
   padding: 2px 0 12px;
@@ -104,6 +120,7 @@
 .rc [hidden] { display: none !important; }
 .rc-loading { color: var(--rc-ink-2, var(--fill-secondary)); padding: 6px 0; }
 .rc button { cursor: default; }
+.rc :is(input, textarea) { caret-color: var(--rc-accent); }
 .rc :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 1px; }
 .rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* 只给读屏软件看的字（图标按钮的名字、核对圆圈的状态） */
@@ -137,7 +154,7 @@
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
-  transition: background-color var(--rc-fast), border-color var(--rc-fast), color var(--rc-fast), transform var(--rc-fast);
+  transition: transform var(--rc-fast);
 }
 .rc-btn .rc-ico { width: 16px; height: 16px; flex: none; }
 /* 1.3.2：按钮再长也不超出卡片；真放不下时字收成省略号，不把侧栏撑宽 */
@@ -160,46 +177,21 @@
 .rc-btn.rc-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-err) 14%, var(--rc-err-bg)); }
 .rc-iconbtn.rc-btn { width: 32px; padding: 0; }
 
-/* ---------- 吸顶头：专注时的标题行、计时一行、紧贴其下的进度条、三遍的 tab ----------
-   1.4.1（用户：太挤，和下面松散的内容不协调）：一张卡片，四周 10–12 px 的内边距，圆角 14；
-   里面不再套框：标题行没有线、没有底色，靠字号和间距分开；进度条缩进在内边距里，是上面那块表的进度 */
+/* 吸顶时只压缩头部，不改变题目在文档中的位置。 */
+.rc:not(.rc-prefs) { container: rc-pane / inline-size; }
 .rc-bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--rc-surface);
-  box-shadow: 0 0 0 1px var(--rc-line);
-  overflow: clip;
-  transition: box-shadow 200ms var(--rc-ease), border-radius 200ms var(--rc-ease);
+  position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: .71em;
+  padding: .71em 1.14em; background: var(--rc-ground);
+  border-bottom: 1px solid var(--rc-hair);
 }
-/* 吸住没有，由 readingcard.js 比吸顶头和它本来的位置（卡片顶上 1 px 的哨兵 .rc-stick）算，不靠 IntersectionObserver 的比例。
-   吸住以后：四角都成直角（像一条工具栏）；上面用侧栏的底色盖一截，滚过去的字从哪儿都露不出来。
-   1.4.2（Gemini 复查：滚上来的题号在吸顶头底边被切成半截）：下面再垫 10 px 侧栏底色的不透明缓冲、左右各伸出 8 px（盖满侧栏的宽），
-   缓冲的下沿一道通栏的发丝线、线下一层很淡的影：滚上来的字在那道线上整齐地没进去。都是阴影，不占地方、不推动下面的字；
-   卡片底下有 12 px 内边距，吸顶头最多走到那里，缓冲不会盖到下一栏 */
-.rc-stick { position: absolute; top: 2px; left: 0; width: 1px; height: 1px; pointer-events: none; visibility: hidden; } /* top 和 .rc 的上内边距一样：吸顶头本来的位置 */
-.rc-bar.stuck {
-  border-radius: 0;
-  overflow: visible; /* 吸住时四角是直角，不用再裁；下面那块接住点击的缓冲要伸到吸顶头外面 */
-  box-shadow:
-    0 2px 0 8px var(--rc-ground),
-    0 3px 0 8px var(--rc-line),
-    0 16px 12px -10px rgba(0, 0, 0, 0.18),
-    0 -12px 0 0 var(--rc-ground);
-}
-/* 1.4.2 复查：缓冲是阴影画的，只盖住画面、挡不住鼠标：一个按钮滚到一半被盖住时，点那条“空白”会点到它。
-   这里垫一块看不见的真元素（缓冲加发丝线那 11 px、左右伸出 8 px），接住点击 */
-.rc-bar.stuck::after { content: ""; position: absolute; left: -8px; right: -8px; top: 100%; height: 11px; }
+.rc-stick { position: absolute; top: 2px; left: 0; width: 1px; height: 1px; visibility: hidden; }
+.rc-bar.stuck { box-shadow: 0 .29em .57em rgba(0,0,0,.04); }
 /* 专注时的论文标题：“作者 年份 · 题目”，一行放不下就省略；点一下展开成两行。
    1.4.1：没有线、没有底色（它就是吸顶头这张卡片的第一行），小一号、淡一档，下面空 6 px 接计时一行 */
 .rc-ptitle {
   display: block;
   width: 100%;
-  min-height: 16px;
+  min-height: 32px;
   margin: 0 0 6px;
   padding: 0;
   border: 0;
@@ -210,63 +202,30 @@
   font-size: 0.923em;
   line-height: 16px;
   text-align: start;
-  transition: color var(--rc-fast);
 }
 .rc-ptitle:hover { color: var(--rc-ink); }
 .rc-ptitle-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-ptitle[aria-expanded="true"] .rc-ptitle-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.4; }
-.rc-bar-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 32px; }
-.rc-bar-btns { display: flex; align-items: center; gap: 2px; }
-/* 开始 / 暂停 / 继续：胶囊，在走时是橙色实心 */
-.rc-btn.rc-play { min-height: 32px; padding: 0 12px 0 10px; border-radius: 999px; font-weight: 600; }
-.rc-bar.run .rc-btn.rc-play { background: var(--rc-sun); color: var(--rc-on-sun); }
-/* 1.4.2：没在走时开始键的底：深色下亮一档（以前比“专注”的灰块还暗，像点不了） */
-.rc-bar:not(.run) .rc-btn.rc-play { background: var(--rc-play-idle); }
-.rc-bar:not(.run) .rc-btn.rc-play:hover:not(:disabled) { background: var(--rc-well-2); }
-.rc-bar.run .rc-btn.rc-play:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-sun) 88%, #fff); }
-.rc-clock { font-size: 1.54em; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* 过了一小时（1:14:05 比 42:11 多两位）字小一档，状态一行不被挤到放不下“建议 60 分钟”（复查） */
-.rc-bar.hr .rc-clock { font-size: 1.3em; }
-.rc-bar:not(.run):not(.paused) .rc-clock { color: var(--rc-ink-sub); }
-/* 状态一行：“已读 16 分”“建议 15 分钟”各自不折行，两段之间只靠间距、不放分隔符；放不下时整段换到第二行，最多两行 */
-.rc-bar-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 8px;
-  max-height: 32px;
-  overflow: hidden;
-  container-type: inline-size; /* 下面按这一格的宽决定放不放“第一遍”前缀 */
-  color: var(--rc-ink-2);
-  font-size: 0.923em;
-  font-weight: 500;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
+.rc-bar-head { display: flex; align-items: center; gap: .57em; }
+.rc-bar-btns { display: flex; align-items: center; margin-left: auto; }
+.rc-bar .rc-btn.rc-play {
+  flex: none; width: max(32px,2.29em); height: max(32px,2.29em); border-radius: 50%; padding: 0;
+  background: var(--rc-surface); border: 1px solid var(--rc-hair); color: var(--rc-ink);
 }
-.rc-goalt { display: contents; }
-.rc-pass, .rc-g { white-space: nowrap; }
-/* 第一段太长时自己折成两行，不被裁掉。过了一小时只写分钟（“已读 74 分”），两段在 357、420 宽都排得进两行（复查） */
-.rc-g.rc-g1 { white-space: normal; word-break: keep-all; text-wrap: balance; }
-/* 表在别的遍走时的“第一遍”前缀：过了建议时间、这一格又排不下“第一遍 已读 74 分”一行时不显示，免得把第二段挤出去。
-   在走的那一遍 tab 上是橙字，悬停这一格有全文（复查） */
-@container (max-width: 9.5em) {
-  .rc-bar.over .rc-pass { display: none; }
-}
-.rc-g:empty { display: none; }
-/* 1.4.2 复查：量“超时 +14 分”排成一行有多宽（RCView.tick），看不见、不占地方 */
-.rc-gprobe { position: absolute; top: 0; left: 0; visibility: hidden; white-space: nowrap; pointer-events: none; }
-.rc-g.rc-g2 { color: var(--rc-ink-sub); font-weight: 400; }
-/* 1.4.1：Zotero 字号调大、侧栏又窄时，第二段在自己那一行也可能放不下：收成省略号，不裁掉半个字（悬停这一格有全文） */
-.rc-g.rc-g2 { overflow: hidden; text-overflow: ellipsis; }
-.rc-pass-n:not(:empty) { color: var(--rc-sun-ink); }
-/* 读完一遍的那一刻（发布前修正 V2-5）：这一格临时换成“第一遍完成”“3/3”，用正文的颜色；淡入 120 ms、淡出 160 ms，吸顶头不变高。
-   复查：两段只靠间距、不放“·”，放不下一行时从两段中间换行 */
-.rc-done-t { display: none; color: var(--rc-ink); }
-.rc-done-t > span { white-space: nowrap; }
-.rc-done-t > span:empty { display: none; }
-.rc-bar-meta.flash > :not(.rc-done-t) { display: none; }
-.rc-bar-meta.flash > .rc-done-t { display: flex; flex-wrap: wrap; column-gap: 8px; animation: rc-fade-in 120ms var(--rc-ease) both; }
-.rc-bar-meta.flash.flash-out > .rc-done-t { animation: rc-fade-out 160ms var(--rc-ease) both; }
+.rc-btn.rc-play .rc-btn-t, .rc-bar .rc-pass { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.rc-clock { flex: none; line-height: 1; font-size: var(--rc-digit-size, 2.57em); font-weight: 400; letter-spacing: -.025em; white-space: nowrap; transform-origin: top left; }
+.rc-min { position: relative; display: inline-block; font-weight: 700; }
+.rc-min > span { display: inline-block; }
+.rc-min > [data-rc-prev] { position: absolute; top: 0; right: 0; opacity: 0; pointer-events: none; }
+.rc-min > [data-rc-prev]::before { content: attr(data-rc-prev); }
+.rc-sec { color: var(--rc-ink-2); }
+.rc-colon, .rc-bar:not(.run):not(.paused) .rc-clock, .rc-bar:not(.run):not(.paused) .rc-clock span { color: var(--rc-ink-3); font-weight: 400; }
+.rc-baseline { display: inline-block; width: 0; height: 0; }
+.rc-goalt { display: block; position: relative; font-size: max(12px,.8572em); line-height: 1; white-space: nowrap; color: var(--rc-ink-3); }
+.rc-clock-line { position: relative; display: block; }
+.rc-g1 { color: var(--rc-ink-2); }
+.rc-bar.run.over .rc-g1 { font-weight: 600; color: var(--rc-accent-ink); }
+.rc-bar-meta { flex: 1; }
 @keyframes rc-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -277,103 +236,110 @@
 }
 .rc-live { display: none; }
 /* 1.4.2（Gemini 复查：AI、专注、⋯ 三个按钮三种样子）：三个一样大（32 × 32）、一样的文字按钮（没有底，悬停才有），圆角 8；
-   AI 两个字母放在正中。“专注”开着时是很淡的暖色底、橙色图标，不再是一块灰（菜单开着的 AI、⋯ 照旧是浅灰底） */
+   AI 两个字母放在正中。“专注”开着时是淡底、强调色图标，不再是一块灰（菜单开着的 AI、⋯ 照旧是浅灰底） */
 .rc-bar-btns .rc-btn.rc-ghost { width: 32px; min-width: 32px; min-height: 32px; padding: 0; border-radius: 8px; }
-.rc-btn.rc-aibtn { letter-spacing: 0.02em; }
 .rc-btn[aria-expanded="true"].rc-ghost { background: var(--rc-sel); color: var(--rc-ink); }
 .rc-btn.rc-focus[aria-pressed="true"] { background: var(--rc-warm); color: var(--rc-sun-ink); }
+.rc-bar .rc-btn.rc-focus[aria-pressed="false"]:hover:not(:disabled) { background: transparent; color: var(--rc-ink); }
 .rc-btn.rc-focus[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-sun) 18%, transparent); color: var(--rc-sun-ink); }
 
-/* 三遍：tab 轨道是很浅的底（1.4.1 比 subtle 再浅一档，少一层框的感觉），选中的那一遍抬起来；第二行小字“39 分 · 3/3”。
-   tab 自己没有颜色：只有在走的那一遍第二行是橙字 */
 .rc-seg {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  margin: 8px 0 0;
-  padding: 2px;
-  border-radius: 10px;
-  background: var(--rc-seg-track);
+  position: relative; display: flex; align-items: center; padding: 2px; border-radius: .71em;
+  background: color-mix(in srgb,var(--rc-ink) 5%,transparent);
 }
 .rc-seg button {
-  appearance: none;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  margin: 0;
-  padding: 1px 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--rc-ink-2);
-  font: inherit;
-  font-size: 0.923em;
-  line-height: 14px;
-  transition: background-color var(--rc-fast), color var(--rc-fast);
+  appearance: none; display: flex; flex: 1; align-items: center; justify-content: center; gap: .29em;
+  margin: 0; padding: 0; border: 0; border-radius: .57em; color: var(--rc-ink-2); font: inherit;
+  font-size: .929em; background: transparent; min-height: 32px; white-space: nowrap;
 }
-.rc-seg button:hover { color: var(--rc-ink); }
-.rc-seg-n { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; font-weight: 500; white-space: nowrap; }
-.rc-seg-nt { overflow: hidden; text-overflow: ellipsis; }
-.rc-seg-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rc-ink-sub); font-variant-numeric: tabular-nums; }
-/* 1.4.2（Gemini 复查：选中的 tab 套一圈 1 px 的线，和卡片的外框叠成框套框）：不要线。浅色是白底加一层很淡的影，深色只靠亮一档的底 */
-.rc-seg button[aria-pressed="true"] { background: var(--rc-tab-on); color: var(--rc-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 6px -2px rgba(0, 0, 0, 0.08); }
+.rc-slider { position: absolute; top: 2px; bottom: 2px; width: calc((100% - 4px) / 3); border-radius: .57em; background: var(--rc-surface); box-shadow: 0 1px 3px rgba(0,0,0,.09); pointer-events: none; }
+.rc-seg button { position: relative; }
+.rc-seg button[aria-pressed="true"] { color: var(--rc-ink); font-weight: 600; }
+.rc-bar.compact .rc-slider { display: none; }
+.rc-seg-n { display: flex; align-items: center; gap: .36em; }
+.rc-seg-t { font-size: max(12px,.923em); color: var(--rc-ink-sub); font-weight: 400; }
+@media (prefers-color-scheme: light) {
+  .rc-seg-t { color: #5e626b; }
+}
 @media (prefers-color-scheme: dark) {
-  .rc-seg button[aria-pressed="true"] { box-shadow: none; }
+  .rc-slider { background: #41444c; box-shadow: inset 0 0 0 1px #7c818d; }
+  .rc-seg button[aria-pressed="true"] .rc-seg-t { color: var(--rc-ink-2); }
+  .rc-seg button.run[aria-pressed="true"] .rc-seg-t { color: color-mix(in srgb, var(--rc-accent-ink) 78%, white); }
 }
-.rc-seg button[aria-pressed="true"] .rc-seg-t { color: var(--rc-ink-2); }
-.rc-seg button.run .rc-seg-t { color: var(--rc-sun-ink); }
-/* 读完一遍：名称后面一个勾，刚读完时 240 ms 描出来 */
-.rc-seg-ck { display: none; width: 12px; height: 12px; flex: none; }
-.rc-seg-ck path { stroke-width: 2; stroke-dasharray: 13; stroke-dashoffset: 0; }
-.rc-seg button.done .rc-seg-ck { display: block; }
-.rc-seg-ck.fresh path { animation: rc-draw 240ms var(--rc-ease) both; }
+.rc-seg button.run .rc-seg-t { color: var(--rc-accent-ink); }
+.rc-pie { width: .92em; height: .92em; border-radius: 50%; color: var(--rc-ink-3); border: 1px solid; padding: 1px; background: conic-gradient(currentColor var(--pie,0turn), transparent 0) content-box; }
+.rc-seg button[aria-pressed="true"] .rc-pie { color: var(--rc-accent); }
+.rc-seg-short, .rc-seg-ck, .rc-seg-dot, .rc-seg button.done .rc-pie { display: none; }
+.rc-seg button.done .rc-seg-ck {
+  display: block; flex: none; width: .92em; height: .92em; padding: 1px; border-radius: 50%;
+  background: color-mix(in srgb,var(--rc-ok) 14%,transparent); color: var(--rc-ok);
+  fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
+}
+.rc-seg-ck path { stroke-width: 2.15; }
+.rc-seg-ck.fresh path { animation: rc-draw 200ms var(--rc-ease) 200ms both; }
+.rc[data-rc-motion="rich"] .rc-seg-ck.fresh { animation: rc-stamp 200ms var(--rc-ease); }
+.rc-bar.compact { flex-direction: row; gap: 0; padding-block: .43em; align-items: center; }
+.rc-bar.compact .rc-ptitle, .rc-bar.compact .rc-focus, .rc-bar.compact .rc-clock-line:last-child,
+.rc-bar.compact :is(.rc-seg-t,.rc-seg-nt,.rc-seg-short) { display: none; }
+.rc-bar.compact .rc-clock { font-size: 1.43em; }
+.rc-bar.compact .rc-clock-line { top: 0 !important; }
+.rc-bar.compact .rc-goalt { height: auto !important; }
+.rc-bar.compact .rc-bar-head { display: contents; }
+.rc-bar.compact .rc-bar-meta { margin-inline: .43em; }
+.rc-bar.compact .rc-play { margin-right: .43em; }
+.rc-bar.compact .rc-bar-btns { order: 3; }
+.rc-bar.compact .rc-seg { background: none; padding: 0; }
+.rc-bar.compact .rc-seg button { min-width: 32px; background: none; box-shadow: none; }
+.rc-bar.compact .rc-track { position: absolute; left: 0; right: 0; bottom: max(3px,.22em); }
+@media (prefers-color-scheme: dark) {
+  .rc-seg button[aria-pressed="true"] .rc-pie { color: var(--rc-accent-ink); }
+  .rc-bar.compact .rc-seg button[aria-pressed="true"] { background: #41444c; box-shadow: inset 0 0 0 1px #7c818d; }
+}
+@container rc-pane (max-width: 25em) {
+  .rc-bar .rc-focus { display: none; }
+  .rc-bar { padding-inline: .71em; }
+}
+@container rc-pane (max-width: 22em) {
+  .rc-seg-short { display: inline; }
+  .rc-seg-nt { display: none; }
+  .rc-bar.compact { padding-inline: .29em; }
+}
+@container rc-pane (max-width: 20em) {
+  .rc-clock { font-size: var(--rc-digit-size, 2.28em); }
+  .rc-bar.compact .rc-bar-meta { margin-inline: .29em; font-size: 12px; }
+  .rc-bar.compact .rc-play { margin-right: .14em; width: max(32px,1.93em); height: max(32px,1.93em); }
+  .rc-bar.compact .rc-clock { font-size: 1.22em; }
+}
 @keyframes rc-draw {
-  from { stroke-dashoffset: 13; }
-  to { stroke-dashoffset: 0; }
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
 }
-/* 读前写了猜测：第一遍的 tab 右上角一个小点 */
-.rc-seg-dot { position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--rc-ink-3); }
-
-/* 进度条：1.4.1 起在计时一行正下方，缩进在内边距里，4 px、两头圆，是上面那块表的进度（以前 6 px 贴着卡片底边横穿，看着像一块灰条）。
-   满刻度是建议时间；超过以后满刻度跟着用时变长，建议处一道刻度，超出的那段深一档。
-   这一遍还没有用时、表也没走：只留一道很淡的轨道（--rc-meter-idle，比平常的轨道还淡），按开始时吸顶头不跳 */
-/* 1.4.2（Gemini 复查：建议处那道 2 px 的刻度是挖出来的缝，看着像进度条裂了）：两段连着画，中间不留缝（正常那段右头、超出那段左头都是方的）；
-   建议处的刻度改成一根竖着的小标记，上下各伸出轨道 3 px、正文的灰色，压在轨道上，看着是个记号 */
-.rc-track {
-  position: relative;
-  display: flex;
-  flex: none;
-  height: 4px;
-  margin: 6px 0 0;
-  border-radius: 999px;
-  background: var(--rc-meter-track);
-}
-.rc-bar:not(.run):not(.paused) .rc-track { background: var(--rc-meter-idle); }
+.rc-track { position: relative; display: flex; height: 2px; background: var(--rc-meter-track); border-radius: 999px; }
+.rc-head-dot { position: absolute; width: .43em; height: .43em; border-radius: 50%; background: var(--rc-meter-run); top: 50%; margin: -.215em 0 0 -.215em; }
+.rc-bar.over .rc-head-dot { background: var(--rc-meter-run-over); }
 /* 宽度一秒才变一次，不加过渡：过渡会让布局每一帧都重算 */
 .rc-fill, .rc-overseg { position: relative; flex: none; height: 100%; border-radius: 999px; overflow: hidden; }
-.rc-fill { background: var(--rc-meter); }
-.rc-overseg { background: var(--rc-meter-over); }
+.rc-fill { background: var(--rc-meter); transform-origin: left; }
+.rc-overseg { background: var(--rc-meter-over); transform-origin: right; }
 .rc-bar.run .rc-fill { background: var(--rc-meter-run); }
 .rc-bar.run .rc-overseg { background: var(--rc-meter-run-over); }
 .rc-bar.over .rc-fill { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .rc-overseg { border-radius: 0 999px 999px 0; }
 .rc-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--rc-ink-2); }
 @media (prefers-reduced-motion: no-preference) {
-  /* 在走、看得见的时候，一道柔光从左往右流过（用户 1.3.1 要的）：透明度 0.35，3 秒走一趟；只动 transform，交给合成线程。
+  /* 在走、看得见的时候，一道柔光从左往右流过（用户 1.3.1 要的）：透明度 0.35，800 ms 走一趟；只动 transform，交给合成线程。
      光带固定 56 px 宽，画在和进度一样宽的层正中，整层左右平移：进度短的时候光带也不会被压扁 */
-  .rc-bar.run.in-view .rc-fill::after {
+  .rc[data-rc-motion="rich"]:not(.rc-working) .rc-bar.run.in-view .rc-fill::after {
     content: "";
     position: absolute;
     inset: 0;
     background: linear-gradient(90deg, rgba(255, 255, 255, 0) calc(50% - 28px), rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0) calc(50% + 28px));
     transform: translateX(-75%);
-    animation: rc-flow 3s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    animation: rc-flow 800ms cubic-bezier(.2, 0, 0, 1) infinite;
     pointer-events: none;
   }
 }
+.rc[data-rc-motion="rich"]:not(.rc-working) .rc-bar.run.in-view .rc-head-dot { animation: rc-breathe 800ms ease-in-out infinite alternate; }
 @keyframes rc-flow {
   from { transform: translateX(-75%); }
   to { transform: translateX(75%); }
@@ -456,112 +422,106 @@
 .rc-note.rc-warn > .rc-ico { color: var(--rc-warn); }
 .rc-note-b { display: flex; flex-direction: column; gap: 8px; }
 .rc-note-b > .rc-row:empty { display: none; }
-.rc-overnote { color: var(--rc-ink-2); }
+.rc .rc-overnote {
+  grid-template-columns: minmax(0,1fr) auto 32px; align-items: center; gap: .29em;
+  color: var(--rc-ink-2); background: transparent; padding: 0 1.14em; font-size: max(12px,min(.8572em,3.75cqi));
+}
+.rc-overnote .rc-over-close { grid-column: 3; }
+.rc-overnote .rc-btn { font-size: inherit; padding: 0; color: var(--rc-accent-ink); }
+.rc-goal.condensed > :not(.rc-goal-x) { display: none; }
+.rc-overnote:not([hidden]) + .rc-goal.condensed { display: none; }
+.rc .rc-goal { padding: 0 1.14em; flex-wrap: wrap; align-items: center; font-size: 1em; }
+.rc-goal b, .rc-goal-t { font-size: .8572em; }
+.rc-goal:not(.condensed) .rc-goal-x { flex-basis: 100%; }
+.rc-goal .rc-typebtn { background: transparent; border-color: transparent; min-height: 32px; margin: 0; font-size: max(12px,.8572em); }
+.rc .rc-goal-help { border-radius: 50%; background: var(--rc-well); }
 .rc-goal { display: flex; align-items: baseline; gap: 2px 6px; font-size: 0.923em; color: var(--rc-ink-2); }
 .rc-goal b { flex: none; color: var(--rc-ink); font-weight: 500; }
-/* 目标字长时（设计案例、方法在 357 宽）在自己那一栏里折行，类型按钮留在第一行右边，不单独掉到第二行 */
-.rc-goal-t { flex: 1 1 auto; min-width: 0; }
+/* 展开时目标独占第一行，类型和展开按钮留在同一行。 */
+.rc-goal-t { flex: 1; min-width: 0; }
 .rc-goal b::after { content: "："; font-weight: 400; color: var(--rc-ink-3); }
 .rc-goal-x:empty { display: none; }
 
 /* ---------- 每一问 ---------- */
-.rc-list { display: flex; flex-direction: column; gap: 20px; padding-top: 2px; }
-.rc-q { position: relative; display: flex; flex-direction: column; }
-/* 橙线只跟着真正在写的那一问：画在题号下面那一条空里（框里面），不伸到卡片外面 */
-/* 正在写的那一问左边一道橙线。1.4.0：画在答题区（.rc-qb）上，从标题行下面开始：
-   第 5 问上面多“读前你猜”、第 7 问上面多“我的题目”（还会开着小框）时，线不再从题号上面穿过去 */
-.rc-qb::before {
-  content: "";
-  position: absolute;
-  left: 9px;
-  top: 2px;
-  bottom: 2px;
-  width: 2px;
-  border-radius: 1px;
-  background: transparent;
-  transition: background-color 200ms var(--rc-ease);
+.rc-list { position: relative; display: flex; flex-direction: column; gap: .14em; }
+.rc-q { position: relative; display: flex; flex-direction: column; padding: .71em 1.14em; border-radius: .86em; }
+.rc-q.active {
+  margin: .57em .29em;
+  padding: .86em .85em;
+  background: var(--rc-surface);
+  box-shadow: 0 0 0 1px var(--rc-hair), 0 2px 6px rgba(0,0,0,.045), 0 6px 16px rgba(0,0,0,.025);
 }
-.rc-q:focus-within .rc-qb::before { background: var(--rc-sun); }
-.rc-guessline { margin: 0 0 6px 28px; padding-left: 8px; border-left: 2px solid var(--rc-line-strong); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; overflow-wrap: anywhere; } /* 左边一道线：和上一题收起的“这篇不适用 · 恢复”分开 */
-.rc-qh { display: flex; align-items: flex-start; gap: 8px; }
-.rc.narrow .rc-qh { gap: 6px; }
-/* 题号：中性浅底；写了“我的话”（停手以后）变成实心 */
-.rc-no {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 22px;
-  margin-top: 0;
-  padding-bottom: 2px; /* 数字往上让一点，和下面的色条之间留出空隙 */
-  border-radius: 6px;
-  background: var(--rc-well-2);
-  color: var(--rc-ink-2);
-  font-size: 0.846em;
-  font-weight: 700;
-  line-height: 1;
-  transition: background-color 180ms var(--rc-ease), color 180ms var(--rc-ease);
+.rc-q.active .rc-stripe {
+  position: absolute; left: 0; top: .86em; bottom: .86em;
+  transform-origin: top;
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--rc-accent);
 }
-.rc-q[data-filled="1"] .rc-no { background: var(--rc-ink); color: var(--rc-field); }
-/* 和 PDF 高亮对应的颜色：题号下沿一道 2 px 的浅色条（RC_COLORS 不动，只在这里降饱和） */
-.rc-no[data-c]::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 2px;
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--c) 72%, var(--rc-ink-3));
+.rc-qh { position: relative; display: flex; align-items: flex-start; gap: .43em; }
+.rc-no { flex: none; width: max(32px,2.29em); min-height: 32px; padding: .36em; margin: -.36em; color: var(--rc-ink-3); font-weight: 600; line-height: 1.6; cursor: pointer; }
+.rc-q.active .rc-no { color: var(--rc-accent-ink); }
+.rc-q[data-na] .rc-no { opacity: .4; cursor: default; }
+.rc-title { flex: 1; margin: -.36em 0; padding: .36em 0; min-height: 32px; font-size: 1em; font-weight: 600; line-height: 1.5; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
+.rc-q.active .rc-title { font-size: 1.07em; font-weight: 650; line-height: 1.46; }
+.rc-q.completed .rc-title, .rc-q.folded .rc-title { font-weight: 500; color: var(--rc-ink-2); }
+@container rc-pane (max-width: 24em) {
+  .rc-q.active .rc-title { font-size: 1em; line-height: 1.5; }
 }
-.rc-q[data-na] .rc-no { opacity: 0.4; }
-/* 题目两行时上下差不多长（balance），只在标点处换行（keep-all），不把“多少”拆成两半；一段实在放不下才随处折 */
-.rc-title { flex: 1; margin: 0; font-size: 1.077em; font-weight: 600; line-height: 1.45; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
-.rc-q[data-na] .rc-title { color: var(--rc-ink-3); }
-/* 核对：标题行右端 20 px 的小圆圈（能点的范围还是 32 px）。自己写了才出现：用 visibility 显隐，位置一直占着，开始打字时题目不会重新折行 */
+.rc-q[data-na] { flex-direction: row; align-items: center; gap: .43em; }
+.rc-q[data-na] :is(.rc-title, .rc-ok) { display: none; }
+.rc-q[data-na] .rc-qh { display: contents; }
+.rc-q[data-na] .rc-qmore { order: 1; margin-left: auto; }
 .rc-ok, .rc-qmore {
-  appearance: none;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: -5px -4px -5px 0;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--rc-ink-3);
+  position: relative; appearance: none; flex: none; display: grid; place-items: center; font: inherit;
+  width: max(32px,2.29em); height: max(32px,2.29em); padding: 0; margin: -.36em -.2em;
+  background: transparent; border: 0; border-radius: .57em; color: var(--rc-ink-3);
 }
-.rc-qmore { margin-right: -6px; }
-.rc-qmore .rc-ico { width: 16px; height: 16px; }
-.rc-qmore:hover:not(:disabled), .rc-qmore[aria-expanded="true"] { background: var(--rc-well); color: var(--rc-ink); }
-.rc-ok { visibility: hidden; }
-.rc-q[data-state="mine"]:not([data-na]) .rc-ok { visibility: visible; }
-.rc-ok-c {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid var(--rc-line-strong);
-  border-radius: 50%;
-  transition: background-color var(--rc-fast), border-color var(--rc-fast);
+.rc-ok { margin-inline-end: 0; }
+/* 圆标始终贴着题名行的右边。隐藏的菜单不占题名宽度，也不截获点击。 */
+.rc-qmore { opacity: 0; }
+.rc-q:not([data-na]) .rc-qmore { position: absolute; right: 0; pointer-events: none; }
+.rc-q .rc-qh:is(:hover, :focus-within) .rc-qmore, .rc-q .rc-qmore[aria-expanded="true"] {
+  position: relative; pointer-events: auto; opacity: 1;
 }
-.rc-ok:hover:not(:disabled) .rc-ok-c { border-color: var(--rc-ink-3); }
-.rc-ok-ck { display: none; width: 14px; height: 14px; color: var(--rc-field); }
-.rc-ok-ck path { stroke-width: 1.85; }
-.rc-ok-dot { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--rc-ink-2); }
-.rc-ok[data-ok="ok"] .rc-ok-c { border-color: var(--rc-ink); background: var(--rc-ink); }
-.rc-ok[data-ok="ok"] .rc-ok-ck { display: block; }
-.rc-ok[data-ok="stale"] .rc-ok-c { border-color: var(--rc-ink-2); }
-.rc-ok[data-ok="stale"] .rc-ok-dot { display: block; }
-.rc-qb { position: relative; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding-left: 28px; }
+.rc-qmore:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
+.rc-ok-c { display: grid; place-items: center; width: 1.29em; height: 1.29em; border-radius: 50%; color: var(--rc-ok); }
+.rc-ok[data-ring="empty"] .rc-ok-c { border: 1.5px dashed var(--rc-ink-3); opacity: .78; }
+.rc-ok[data-ring="writing"] .rc-ok-c { border: 1.5px solid var(--rc-accent); padding: 2px; background: conic-gradient(var(--rc-accent) 50%,transparent 0) content-box; }
+.rc-ok[data-ring="filled"] .rc-ok-c { border: 1.5px solid var(--rc-ink-2); }
+.rc-ok[data-ring="done"] .rc-ok-c { background: color-mix(in srgb,currentColor 14%,transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb,currentColor 24%,transparent); }
+.rc-ok-ck { display: none; width: 1em; height: 1em; color: var(--rc-ok); }
+.rc-ok-ck path { stroke-width: 2.15; stroke-linecap: round; }
+.rc-ok[data-ring="done"] .rc-ok-ck { display: block; }
+.rc-qb { position: relative; display: flex; flex-direction: column; gap: .43em; margin: .43em 0 0 2em; }
+.rc-guessline { padding-left: 8px; border-left: 2px solid var(--rc-line-strong); color: var(--rc-ink-2); font-size: .8572em; overflow-wrap: anywhere; }
+.rc-q:not(.active) :is(.rc-mine, .rc-attach-row, .rc-hint, .rc-eg, .rc-qfoot, .rc-chips, .rc-tools),
+.rc-q:not(.active)[data-src="0"] .rc-srcbox, .rc-q.short-hint:not(.show-hint) :is(.rc-hint,.rc-eg),
+.rc-q.active .rc-answer, .rc-q .rc-answer:empty, .rc-q:not(.folded) .rc-stitch:not([hidden]) ~ .rc-answer,
+.rc-q.folded .rc-qb > :not(.rc-answer), .rc-q:not(.active)[data-state="empty"]:where([data-src="0"]) .rc-qb,
+.rc-q[data-src="0"]:not(.editing-src) textarea.rc-src, .rc-q[data-src="1"]:not(.has-selection) .rc-attach-row, .rc-q.editing-src:not(.has-selection) .rc-attach-row { display: none; }
+.rc-q:not(.active):not([data-na])[data-state="empty"] .rc-qb.has-final { display: flex; }
+.rc-q:not(.active) .rc-answer { color: var(--rc-ink); line-height: 1.6; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rc-q .rc-answer:not(:empty) { min-height: 32px; padding: .29em 0; margin: -.29em 0; }
+.rc-answer:hover { background: var(--rc-well); }
+.rc-answer .rc-stat { white-space: nowrap; }
+.rc-q.has-selection[data-src="0"] .rc-no:is(:hover, :focus-visible) { background: var(--rc-warm); border-radius: .43em; }
+.rc-q.folded .rc-answer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .929em; color: var(--rc-ink-3); }
+.rc-q.folded { padding-block: .57em; }
+.rc-q.folded:hover { background: var(--rc-well); }
+.rc-q .rc-hint, .rc-q .rc-eg, .rc-words, .rc-teach { color: var(--rc-ink-3); font-size: .8572em; line-height: 1.5; }
+.rc-qfoot, .rc-attach-row, .rc-goal-x { display: flex; flex-wrap: wrap; align-items: center; gap: .43em; }
+.rc-qfoot, .rc-goal-x { justify-content: flex-end; }
+.rc-goal-x { margin-left: auto; flex: none; }
+.rc .rc-unfold, .rc .rc-attach, .rc .rc-hint-more, .rc .rc-goal-help, .rc .rc-d-help, .rc .rc-onb-more {
+  appearance: none; font: inherit; font-size: max(12px,.8572em); color: var(--rc-ink-2); background: transparent;
+  min-height: 32px; min-width: 32px; margin: 0; padding: 0; border: 0;
+}
+.rc .rc-attach.ready, .rc .rc-attach:hover, .rc .rc-hint-more:hover, .rc .rc-unfold:hover, .rc .rc-onb-more:hover, .rc .rc-d-help:hover { color: var(--rc-accent-ink); }
+.rc-teach { display: none; }
+.rc-teach.first, .rc-attach:not(.ready):is(:hover,:focus) + .rc-teach { display: inline; }
 .rc-q[data-na] .rc-qb { display: none; }
-.rc-naline { display: flex; align-items: center; gap: 6px; margin-top: 2px; padding-left: 28px; color: var(--rc-ink-sub); font-size: 0.923em; }
+.rc-naline { display: flex; align-items: center; gap: 6px; color: var(--rc-ink-sub); font-size: 0.923em; }
 .rc-na-sep { color: var(--rc-ink-3); }
-.rc-na-undo { appearance: none; min-height: 28px; margin: -4px 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--rc-ink-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.rc-na-undo { appearance: none; min-height: 32px; margin: -4px 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--rc-ink-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .rc-na-undo:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
 .rc-hint { font-size: 0.96em; color: var(--rc-ink-2); line-height: 1.5; }
 .rc-eg { font-size: 0.923em; color: var(--rc-ink-sub); line-height: 1.5; }
@@ -581,13 +541,29 @@
   color: var(--rc-ink);
   font: inherit;
   line-height: 1.6;
-  transition: border-color var(--rc-fast), background-color var(--rc-fast), box-shadow var(--rc-fast);
 }
 .rc textarea::placeholder, .rc input::placeholder { color: var(--rc-ink-3); opacity: 1; }
 .rc textarea:disabled, .rc input:disabled { opacity: 0.6; }
 .rc textarea:focus, .rc input:focus { outline: none; }
 /* 原文：一块浅底引文，左边一道线。空的时候只占一行，右边是“填入高亮” */
 .rc-srcbox { display: flex; align-items: flex-start; }
+.rc .rc-excerpt {
+  display: flex; flex: none; align-items: flex-start; gap: .36em;
+  height: auto; max-height: none; margin: 0 0 .29em; white-space: normal;
+  appearance: none; text-align: left; font: inherit; font-size: max(12px,.8572em); line-height: 1.5;
+  min-height: 32px; padding: 0 .71em .29em; border: 0; border-left: 2px solid var(--rc-line-strong);
+  color: var(--rc-ink-2); background: transparent;
+}
+.rc .rc-excerpt > button {
+  appearance: none; height: auto; max-height: none; min-width: max(32px, 2.68em); min-height: max(32px, 2.68em);
+  font: inherit; color: inherit; text-align: left; margin: 0; padding: 0; border: 0;
+  white-space: normal; overflow-wrap: anywhere; background: transparent; border-radius: .29em;
+}
+.rc .rc-excerpt-open { flex: 1; }
+.rc-excerpt-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rc .rc-excerpt .rc-source-page { flex: none; max-width: 40%; text-align: center; background: var(--rc-well); padding: 0 .43em; }
+.rc .rc-excerpt > button:hover { background: var(--rc-well-2); }
+.rc-excerpt:not([hidden]) ~ :is(textarea.rc-src, .rc-srcside) { display: none; }
 .rc-srcside { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .rc-tools:not(:empty) { margin-left: 6px; }
 .rc-q[data-src="1"] .rc-srcbox { flex-direction: column; align-items: stretch; }
@@ -595,7 +571,7 @@
 .rc-q[data-src="1"] .rc-tools { margin-left: auto; }
 .rc-q[data-src="0"] .rc-srcbox .rc-fold { display: none; }
 /* 有原文时“展开 · 共 N 行”靠上，紧贴原文框；右边“填入 N 条高亮”按钮 32 px 高，不把它往下推（复查） */
-.rc-q[data-src="1"] .rc-srcside { align-items: flex-start; }
+.rc-q[data-src="1"] .rc-srcside { align-items: flex-start; flex-wrap: wrap; }
 .rc textarea.rc-src {
   flex: 1 1 auto;
   min-height: 32px;
@@ -603,31 +579,19 @@
   border: 0;
   border-left: 2px solid var(--rc-line-strong);
   border-radius: 0 8px 8px 0;
-  background: var(--rc-well);
+  background: transparent;
   color: var(--rc-ink-2);
-  font-size: 1em;
+  font-size: .929em;
 }
 .rc textarea.rc-src::placeholder { font-size: 0.923em; }
 /* 空原文只占一行：占位字不折行 */
 .rc-q[data-src="0"] textarea.rc-src { white-space: nowrap; padding-right: 6px; }
 .rc textarea.rc-src:hover:not(:disabled) { background: var(--rc-well-2); }
 .rc textarea.rc-src:focus { border-left-color: var(--rc-ink-3); color: var(--rc-ink); }
-/* 长原文没在写的时候只露 3 行 */
-.rc textarea.rc-src.fold { max-height: calc(4.8em + 8px); padding-bottom: 3px; } /* 上 5 px + 3 行 + 下 3 px：第 3 行的下伸不贴底，第 4 行还藏在框外 */
-.rc-fold { display: inline-flex; align-items: center; min-height: 24px; margin: 0 0 0 -6px; padding: 0 6px; border-radius: 6px; color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.3; font-variant-numeric: tabular-nums; cursor: default; -moz-user-select: none; user-select: none; }
+.rc textarea.rc-src.fold { max-height: calc(3.2em + 8px); padding-bottom: 3px; }
+.rc-fold { display: inline-flex; align-items: center; min-height: 32px; margin: 0 0 0 -6px; padding: 0 6px; border-radius: 6px; color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.3; font-variant-numeric: tabular-nums; cursor: default; -moz-user-select: none; user-select: none; }
 .rc-fold:hover { background: var(--rc-well); color: var(--rc-ink); }
-/* 我的话：主要写的地方，有框 */
-.rc textarea.rc-mine {
-  min-height: 62px;
-  padding: 8px 12px;
-  border: 1px solid var(--rc-line-strong);
-  border-radius: 8px;
-  background: var(--rc-field);
-  font-size: 1.077em;
-}
-.rc textarea.rc-mine[rows="1"] { min-height: 40px; }
-.rc textarea.rc-mine:hover:not(:disabled) { border-color: var(--rc-ink-3); }
-.rc textarea.rc-mine:focus { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
+.rc textarea.rc-mine { min-height: 32px; padding: 0; border: 0; background: transparent; font-size: 1em; line-height: 1.6; }
 /* 第 8 问的积木：每块料一个抬起来的小块（surface 底、1 px 线框，深色下也看得清）；块和它后面的“+”连在一起折行；
    “→ 新问题”整体放在最后一行，新问题用正文色加粗。第二遍里和收获卡里一样 */
 .rc-stitch {
@@ -661,15 +625,16 @@
   color: var(--rc-ink-2);
   font: inherit;
   font-size: 0.923em;
-  transition: background-color var(--rc-fast), border-color var(--rc-fast), color var(--rc-fast);
 }
 .rc-chip:hover:not(:disabled) { background: var(--rc-well); color: var(--rc-ink); }
-.rc-chip[aria-pressed="true"] { border-color: var(--rc-ink-2); background: var(--rc-sel); color: var(--rc-ink); font-weight: 500; }
+.rc-chip[aria-pressed="true"] { border-color: var(--rc-accent); background: var(--rc-accent-soft); color: var(--rc-ink); font-weight: 500; }
 
 /* ---------- 没懂的地方 ---------- */
+.rc > :is(.rc-doubts, .rc-foot, .rc-ledger, .rc-status) { margin-inline: 1.14em; }
 .rc-doubts { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rc-line); }
 .rc-dh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .rc-dh .rc-title { flex: none; }
+.rc .rc-d-help { border-radius: 50%; background: var(--rc-well); }
 .rc-dcount { flex: 1; font-size: 0.923em; color: var(--rc-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-doubts > .rc-hint { margin: 0; }
 .rc-dlist { display: flex; flex-direction: column; gap: 12px; }
@@ -751,7 +716,7 @@
 .rc-ledger { padding-top: 16px; border-top: 1px solid var(--rc-line); }
 .rc-ledger .rc-copyrow { width: 100%; }
 .rc-ledger-t { font-size: 0.923em; }
-.rc-check { padding-top: 16px; border-top: 1px solid var(--rc-line); }
+.rc-check { padding-inline: .71em; }
 .rc-check .rc-row > .rc-btn { flex: 1 1 auto; }
 .rc-btn.done .rc-ico { color: inherit; }
 
@@ -811,6 +776,7 @@
 
 /* ---------- 1.4 第二步：交给 AI、贴回预览、文章类型、我的研究题目、新手引导、收获卡、更新 ---------- */
 /* 交给 AI 以后的一行反馈：吸顶头最下面（tab 下面）的一条，左右贴着卡片边、底下接着卡片的圆角，过一会儿自己收起 */
+.rc-dock-wrap .rc-feed { pointer-events: auto; background: var(--rc-surface); margin: 0; }
 .rc-feed {
   display: flex;
   flex-wrap: wrap;
@@ -869,13 +835,13 @@
   color: var(--rc-ink);
   font: inherit;
   white-space: nowrap;
-  transition: background-color var(--rc-fast), border-color var(--rc-fast);
 }
 .rc-typebtn:hover:not(:disabled), .rc-typebtn[aria-expanded="true"] { background: var(--rc-well); border-color: var(--rc-ink-3); }
 .rc-typebtn .rc-ico { width: 14px; height: 14px; color: var(--rc-ink-3); }
 .rc-goal-x { display: inline-flex; flex: none; margin-left: auto; }
 /* 第 7 问上方：我的研究题目 */
 .rc-topicline {
+  min-height: 32px;
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -923,10 +889,14 @@
   background: var(--rc-surface);
   box-shadow: 0 0 0 1px var(--rc-line);
 }
+.rc .rc-onb, .rc .rc-harvest { background: transparent; border: 0; box-shadow: none; }
+.rc .rc-onb { gap: 6px; padding: 6px 1.14em 10px; }
 .rc-onb-h, .rc-hv-t { font-size: 1.077em; font-weight: 600; line-height: 1.45; text-wrap: balance; }
 .rc-onb-h { display: flex; align-items: center; gap: 8px; }
 .rc-onb-mark, .rc-hv-mark { flex: none; display: block; width: 20px; height: 20px; }
 .rc-onb-l { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: rc-onb; }
+.rc-onb-next { counter-reset: rc-onb 1; }
+.rc .rc-onb-more { align-self: flex-start; margin-left: 28px; }
 .rc-onb-l li { position: relative; padding-left: 28px; color: var(--rc-ink-2); line-height: 1.55; counter-increment: rc-onb; }
 .rc-onb-l li::before {
   content: counter(rc-onb);
@@ -946,10 +916,9 @@
 .rc-onb-l b { color: var(--rc-ink); font-weight: 500; }
 .rc-onb-l b::after { content: "："; font-weight: 400; color: var(--rc-ink-3); }
 .rc-onb-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding-top: 2px; font-size: 0.923em; color: var(--rc-ink-2); }
-.rc-onb-kind .rc-typebtn { margin: 0; min-height: 28px; }
+.rc-onb-kind .rc-typebtn { margin: 0; min-height: 32px; }
 .rc-onb-kind-d { color: var(--rc-ink-2); }
 .rc-onb-act > .rc-btn.rc-primary { flex: 1 1 auto; }
-.rc-onb-foot { padding-top: 10px; border-top: 1px solid var(--rc-line); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; }
 /* 收获卡：读完一篇。只摆写了的 */
 /* 标题行：左边 rc-mark（和新手引导一样 20×20、间距 8 px），“读完了”，右边“累计 N 篇”；三样上下居中 */
 .rc-hv-h { display: flex; align-items: center; gap: 8px; }
@@ -966,7 +935,7 @@
 .rc-hv-lib { margin-top: -6px; color: var(--rc-ink-2); font-size: 0.923em; font-variant-numeric: tabular-nums; }
 .rc-hv-20 { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink); font-size: 0.923em; }
 .rc-hv-act > .rc-btn.rc-primary { flex: 1 1 auto; }
-.rc-harvest.fresh { animation: rc-rise 220ms var(--rc-ease) both; }
+.rc-harvest.fresh { animation: rc-rise 200ms var(--rc-ease) both; }
 @keyframes rc-rise {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -1026,14 +995,14 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
    沿用这张卡的规矩（1.5 独立视觉评审后定稿）：
    - 面是 surface，分组靠微明度面块，不加粗框；内边距 12、间距 4 的倍数；能点的地方至少 32 px 高。
    - 墨水蓝只给 AI 写的字和它左边那道线（正文、指正里的一句话和改正、正文里的页码链接）。模型名、按钮、题号、引用竖线、追问的小条都是中性色。
-   - 太阳橙只给“正在进行”：面板顶上那条流动线、写字处的光标（不再用小圆点，免得和“读错”的橙点混）。
+   - 面板顶上的流动线配 AI 光色，写字处的光标用强调色（不再用小圆点，免得和“读错”的橙点混）。
    - 指正的类别色点和 PDF 上的下划线同色（读错橙、漏看青、读对石板灰）；类别的字用中性色。
    - 不用通用的星光图标：这张卡的 AI 记号就是墨水蓝加左线。
-   动效：展开 280 ms 指数减速，收起 180 ms 加速；新的一轮升起 6 px；指正一条条落下（间隔 50 ms）；画上以后每条描出一个勾。
+   动效：展开 200 ms 淡入，收起 120 ms 淡出；新的一轮升起 6 px；指正一条条落下（间隔 60 ms）；画上以后每条描出一个勾。
    只在“刚发生”时播：切换条目、侧栏重画时恢复出来的不重播（ai.js 只给刚发生的加类名） */
 .rc, .rc-menu {
-  --rc-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --rc-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --rc-out: cubic-bezier(.05, .7, .1, 1);
+  --rc-in: cubic-bezier(.2, 0, 0, 1);
   --rc-t-err: #ea580c;
   --rc-t-miss: #0d9488;
   --rc-t-ok: #7c8aa0;
@@ -1049,17 +1018,17 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-btn.rc-conn-btn.on .rc-ico { display: none; }
 .rc-btn.rc-conn-btn.on::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--rc-ink-3); }
 
-/* 展开、收起的外壳：只变高度（grid 的行 0fr → 1fr），里面的字不挤不拉 */
+/* 展开、收起的外壳：只过渡透明度，行高直接切换 */
 .rc-reveal {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 180ms var(--rc-in), opacity 140ms var(--rc-in);
+  transition: opacity 120ms var(--rc-in);
 }
 .rc-reveal.open {
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows 280ms var(--rc-out), opacity 220ms var(--rc-out) 40ms;
+  transition: opacity 200ms var(--rc-out);
 }
 .rc-reveal.rc-still { transition: none; }
 .rc-reveal-in { min-height: 0; overflow: hidden; }
@@ -1092,7 +1061,6 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   font: inherit;
   font-size: 0.96em;
   line-height: 1.4;
-  transition: border-color var(--rc-fast), box-shadow var(--rc-fast);
 }
 .rc input.rc-input, .rc textarea.rc-input { -moz-appearance: none; appearance: none; }
 /* Zotero 设置窗口给输入框加了自己的焦点底线：一律用卡片的样子（外框变深、一圈柔光） */
@@ -1126,7 +1094,6 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   color: var(--rc-ink);
   font: inherit;
   font-size: 0.846em;
-  transition: background-color var(--rc-fast), color var(--rc-fast);
 }
 .rc-c-mopt:hover, .rc-c-mopt:focus-visible { background: var(--rc-surface); }
 .rc-c-mopt.on { background: var(--rc-ink); color: var(--rc-field); }
@@ -1136,7 +1103,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-c-adv { display: flex; flex-direction: column; gap: 8px; }
 .rc-c-note { color: var(--rc-ink-sub); font-size: 0.846em; line-height: 1.5; }
 /* 状态框：中性的面；第一行结果，第二行（会先思考）小一号，旁边“关掉思考” */
-.rc-c-status { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; animation: rc-fade-in 160ms var(--rc-out) both; }
+.rc-c-status { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; animation: rc-fade-in 200ms var(--rc-out) both; }
 .rc-c-status.ok { color: var(--rc-ink); }
 .rc-c-status.err { background: var(--rc-err-bg); color: var(--rc-err); }
 .rc-c-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; color: var(--rc-ink-2); font-size: 0.917em; }
@@ -1156,17 +1123,37 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   position: relative;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--rc-line);
-  border-radius: 12px;
-  background: var(--rc-surface);
+  border: 1px solid var(--rc-hair);
+  border-radius: 1.14em;
+  background: var(--rc-surface2);
   overflow: hidden;
 }
-.rc-chat-h { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 6px 6px 12px; }
-.rc-chat-t { min-width: 0; overflow: hidden; color: var(--rc-ink); font-size: 0.96em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.rc-chat-h, .rc-chat-fold { display: flex; align-items: center; gap: .29em; min-height: 44px; padding: .43em .43em 0 .86em; }
+.rc-chat-t { min-width: 0; overflow: hidden; color: var(--rc-ink); font-size: 1em; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.rc-chat-fold { border-radius: 1.14em; padding: .43em; background: var(--rc-surface2); }
+.rc-chat-fold .rc-chat-mini { flex: 1; justify-content: flex-start; }
+.rc-chat-tools:empty { display: none; }
+.rc-chat .rc-chat-stop { display: none; }
+.rc-chat:not(.with-details) .rc-me-task { display: none; }
+.rc-chat.checking { min-height: max(12.57em, var(--rc-skeleton-height, 0px)); }
+.rc-chat.checking .rc-chat-body { padding-top: 0; }
+.rc-chat.checking .rc-ai-st, .rc-chat .rc-btn.rc-chat-meta {
+  min-height: max(32px, 2.68em); font-size: max(12px,.8572em); line-height: 1.5;
+}
+.rc-chat .rc-btn.rc-chat-meta { align-self: start; color: var(--rc-ink-3); height: auto; padding: 0 1em; }
+.rc-chat .rc-chat-meta .rc-btn-t { white-space: normal; text-align: left; }
+.rc-chat-meta[aria-expanded="true"] { font-weight: 600; }
+.rc-chat:not([data-state="run"]) .rc-chat-line { visibility: hidden; }
+.rc-chat .rc-chat-foot { font-size: max(12px,.8572em); padding: .43em 1em; }
+.rc-reasoning { white-space: pre-wrap; overflow-wrap: anywhere; flex-basis: 100%; user-select: text; }
+.rc-verdict {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 1em; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
 .rc-btn.rc-chat-stop { gap: 6px; font-size: 0.846em; }
 .rc-btn.rc-chat-stop .rc-ico { width: 12px; height: 12px; }
-/* 顶上那条线：等和写的时候，一段太阳橙从左往右流过；完了是一道发丝线 */
-.rc-chat-line { position: relative; height: 1px; overflow: hidden; background: var(--rc-line); transition: background-color 240ms var(--rc-out); }
+/* 顶上那条线：开始回答时，AI 光色从左往右扫过一次；完了是一道发丝线 */
+.rc-chat-line { position: relative; height: 1px; overflow: hidden; background: var(--rc-line); }
 .rc-chat-line.run { background: color-mix(in srgb, var(--rc-sun) 18%, var(--rc-line)); }
 .rc-chat-line.run::after {
   content: "";
@@ -1175,12 +1162,12 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   bottom: 0;
   left: 0;
   width: 42%;
-  background: linear-gradient(90deg, transparent, var(--rc-sun) 50%, transparent);
-  animation: rc-ai-flow 1.5s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  background: linear-gradient(90deg, transparent, var(--rc-glow-1), var(--rc-glow-2), var(--rc-glow-3), transparent);
+  animation: rc-ai-flow 800ms var(--rc-out) both;
 }
-.rc-chat-body { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.rc-chat-body { display: flex; flex-direction: column; gap: .86em; padding: .43em .86em .86em; }
 .rc-turn { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.rc-turn.rc-ai-in { animation: rc-ai-rise 320ms var(--rc-out) both; }
+.rc-turn.rc-ai-in { animation: rc-ai-fade 180ms var(--rc-out) both; }
 /* 你发出去的：一块微明度面（任务的那一块只写发了什么，任务名在面板头上） */
 .rc-me { gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--rc-well); }
 .rc-me-t { color: var(--rc-ink); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1204,16 +1191,10 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   user-select: text;
 }
 /* AI 写的：左边一道蓝线、蓝字 */
-.rc-ai-body { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 2px solid var(--rc-ai-line); }
+.rc-ai-body { display: flex; flex-direction: column; gap: .43em; }
 .rc-ai-st { display: flex; align-items: center; min-height: 22px; color: var(--rc-ink-2); font-size: 0.923em; }
 .rc-ai-st-t {
-  background: linear-gradient(90deg, var(--rc-ink-2) 0%, var(--rc-ink-2) 38%, var(--rc-ink) 50%, var(--rc-ink-2) 62%, var(--rc-ink-2) 100%);
-  background-size: 300% 100%;
-  background-position: 100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: rc-ai-shine 2.4s linear infinite;
+  animation: rc-ai-fade 200ms var(--rc-out) both;
   font-variant-numeric: tabular-nums;
 }
 .rc-think { color: var(--rc-ink-sub); font-size: 0.846em; }
@@ -1221,7 +1202,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: var(--rc-ai);
+  color: var(--rc-ink);
   line-height: 1.65;
   overflow-wrap: break-word;
   -moz-user-select: text;
@@ -1238,7 +1219,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-md-q { padding-left: 12px; border-left: 2px solid var(--rc-line-strong); color: var(--rc-ink-2); white-space: pre-wrap; }
 .rc-md-pre { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; white-space: pre-wrap; }
 .rc-md-tagk { display: inline-block; min-width: 1.6em; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; font-weight: 600; text-align: center; }
-.rc-md .rc-md-in { animation: rc-ai-fade 260ms var(--rc-out) both; }
+.rc-md .rc-md-in { animation: rc-ai-fade 200ms var(--rc-out) both; }
 /* 核对完、清单出来以后：正文先收成四行，下面淡出（清单是主角）；“展开回答全文”再看全部 */
 .rc-md.rc-md-fold {
   max-height: 6.6em;
@@ -1248,7 +1229,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 }
 .rc-btn.rc-md-more { align-self: flex-start; flex-direction: row-reverse; margin: -6px 0 -4px -8px; color: var(--rc-ink-2); font-size: 0.846em; font-weight: 400; }
 /* 页码：行内的链接（不打乱中文标点的换行） */
-.rc-pgl { white-space: nowrap; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 2px; transition: text-decoration-color var(--rc-fast); }
+.rc-pgl { display: inline-flex; min-height: 32px; align-items: center; white-space: nowrap; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 2px; }
 .rc-pgl:hover { text-decoration-color: currentColor; }
 .rc .rc-pgl:focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 1px; border-radius: 2px; }
 .rc-caret {
@@ -1259,7 +1240,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   vertical-align: -0.15em;
   border-radius: 1px;
   background: var(--rc-sun);
-  animation: rc-ai-blink 1s ease-in-out infinite;
+  animation: rc-ai-blink 800ms cubic-bezier(.2, 0, 0, 1);
 }
 /* 出错、停止：在蓝线外面（这是插件说的话，不是 AI 写的）；错误用卡片原有的错误色 */
 .rc-turn-err { padding: 8px 12px; border-radius: 8px; background: var(--rc-err-bg); color: var(--rc-err); font-size: 0.923em; line-height: 1.5; }
@@ -1267,61 +1248,80 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-ai-errbtns { display: flex; flex-wrap: wrap; gap: 0 4px; margin: -4px 0 0 -8px; }
 
 /* 指正清单：一块微明度面，条目之间一道细线（不套白卡）。标题行右边是主操作 */
-.rc-fix { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 4px; border-radius: 12px; background: var(--rc-well); color: var(--rc-ink); }
-.rc-fix-h { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.rc-fix-t { font-size: 0.96em; font-weight: 600; }
-.rc-fix-n { color: var(--rc-ink-2); font-size: 0.846em; font-variant-numeric: tabular-nums; }
-.rc-fix-h .rc-btn.rc-draw { flex: 0 1 auto; min-height: 32px; padding: 0 12px; gap: 6px; font-size: 0.846em; }
-.rc-fix-h .rc-btn.rc-draw .rc-ico { width: 14px; height: 14px; }
-.rc-fix-done { display: inline-flex; align-items: center; gap: 4px; margin-right: -8px; color: var(--rc-ink); font-size: 0.846em; font-weight: 600; animation: rc-ai-fade 220ms var(--rc-out) both; }
-.rc-fix-done .rc-btn.rc-undraw { margin-left: 2px; font-size: 1em; font-weight: 400; }
+.rc-fix { display: flex; flex-direction: column; gap: .29em; color: var(--rc-ink); }
+.rc-fix-h { display: flex; align-items: center; }
+.rc-fix-h .rc-btn.rc-draw, .rc-fix-done {
+  appearance: none; border: 0; border-radius: .71em; margin: 0; padding: 0 .57em; min-height: 32px;
+  display: inline-flex; align-items: center; gap: .29em; color: var(--rc-ink-2); background: var(--rc-well);
+  font: inherit; font-size: max(12px,.8572em); font-weight: 600; white-space: nowrap;
+}
+.rc-fix-done:hover, .rc-fix-h .rc-btn.rc-draw:hover { background: var(--rc-well-2); }
+.rc-fix-done .rc-ok-tick { color: var(--rc-ok); }
 .rc-fix-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: -6px; color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
 .rc-fix-sub.err { color: var(--rc-err); }
 .rc-btn.rc-fix-open { margin: -6px 0; padding: 0 6px; color: var(--rc-ink); font-size: 1em; font-weight: 400; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
 .rc-fix-list { display: flex; flex-direction: column; }
-.rc-fx { display: flex; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--rc-line); }
-.rc-fx.rc-fx-new { animation: rc-ai-drop 360ms var(--rc-out) both; animation-delay: calc(var(--i, 0) * 50ms); }
-.rc-fx-h { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; transition: background-color var(--rc-fast); }
+.rc-fx { position: relative; display: flex; flex-direction: column; padding-block: .71em; border-top: 1px solid var(--rc-hair); }
+.rc-fx.rc-fx-new { animation: rc-ai-fade 200ms var(--rc-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.rc-fx-h { display: flex; flex-direction: column; gap: .29em; min-height: 32px; cursor: pointer; }
 .rc-fx-h:hover { background: var(--rc-well); }
-.rc-fx-top { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.rc-tdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--rc-ink-3); }
-.rc-tdot[data-t="err"] { background: var(--rc-t-err); }
-.rc-tdot[data-t="miss"] { background: var(--rc-t-miss); }
-.rc-tdot[data-t="ok"] { background: var(--rc-t-ok); }
-.rc-fx[data-st="pending"] .rc-tdot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rc-ink-3); }
-.rc-fx-type { color: var(--rc-ink); font-size: 0.846em; font-weight: 600; }
-.rc-fx[data-st="pending"] .rc-fx-type { color: var(--rc-ink-2); }
-.rc-fx-q, .rc-fx-pg { color: var(--rc-ink-2); font-size: 0.846em; white-space: nowrap; }
-.rc-fx-pg { font-variant-numeric: tabular-nums; }
-.rc-fx-chev { flex: none; width: 14px; height: 14px; color: var(--rc-ink-3); transition: transform 200ms var(--rc-out), color var(--rc-fast); }
-.rc-fx-h:hover .rc-fx-chev { color: var(--rc-ink); }
-.rc-fx.open .rc-fx-chev { transform: rotate(180deg); }
-.rc-fx-issue { display: block; padding-left: 14px; color: var(--rc-ai); font-size: 0.96em; line-height: 1.5; overflow-wrap: break-word; }
-.rc-fx-note { display: block; padding-left: 14px; color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
-.rc-fx-body { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 0 14px; animation: rc-ai-fade 200ms var(--rc-out) both; }
+.rc .rc-fx-h:focus:not(:focus-visible) { outline: none; }
+.rc-fx-top { display: flex; align-items: center; gap: .43em; min-height: 32px; padding-right: 5em; flex-wrap: wrap; }
+.rc-fx-chev { display: none; }
+.rc .rc-fx, .rc .rc-review-link { --mark: var(--rc-ink-3); }
+.rc :is(.rc-fx,.rc-review-link)[data-t="err"] { --mark: #dc2626; }
+.rc :is(.rc-fx,.rc-review-link)[data-t="miss"] { --mark: #a16207; }
+.rc :is(.rc-fx,.rc-review-link)[data-t="ok"] { --mark: var(--rc-ok); }
+@media (prefers-color-scheme: dark) {
+  .rc :is(.rc-fx,.rc-review-link)[data-t="err"] { --mark: #f87171; }
+  .rc :is(.rc-fx,.rc-review-link)[data-t="miss"] { --mark: #fbbf24; }
+}
+.rc-review-link, .rc-tdot { color: var(--mark); font-weight: 600; }
+.rc .rc-review-link { align-self: flex-start; appearance: none; border: 0; margin: .29em 0 0 2.33em; padding: 0; min-height: 32px; font: inherit; font-size: max(12px,.8572em); background: transparent; }
+.rc-tdot { position: relative; display: inline-grid; place-items: center; flex: none; width: 1.43em; height: 1.43em; border-radius: 50%; background: color-mix(in srgb,currentColor 12%,transparent); line-height: 1; }
+.rc-fx.open::before { content: ""; position: absolute; top: .86em; bottom: .86em; left: -.57em; width: 2px; background: var(--mark); }
+.rc-fx-type { font-weight: 600; }
+.rc-fx-q, .rc-edited, .rc-fx-note { color: var(--rc-ink-3); font-size: max(12px,.8572em); }
+.rc-fx .rc-btn.rc-fx-pg { position: absolute; right: 0; top: .83em; min-height: 32px; max-width: 5.71em; padding: 0 .43em; font-size: max(12px,.8572em); color: var(--rc-ink-2); background: var(--rc-well); }
+.rc-fx-issue { display: block; padding-left: 1.86em; color: var(--rc-ink); font-size: 1em; line-height: 1.6; overflow-wrap: anywhere; }
+.rc-fx-note { padding-left: 2.17em; }
+.rc-fx.rc-outdated .rc-fx-issue, .rc-chat.rc-outdated .rc-verdict { color: var(--rc-ink-3); }
+.rc .rc-fx.rc-outdated { --mark: var(--rc-ink-3); }
+.rc-fx .rc-edited { white-space: nowrap; color: var(--rc-ink-2); }
+.rc-chat .rc-foot-t, .rc-histmenu .rc-btn-t, .rc-s-note { overflow-wrap: anywhere; }
+.rc-fx-body { display: flex; flex-direction: column; gap: .43em; padding: .57em 0 0 1.86em; animation: rc-ai-fade 200ms var(--rc-out) both; }
+/* 两个短词和标点一起换行。遇到长词可在词对之间折行，单词超宽时保留全文。 */
+.rc-swap, .rc-swap-wrong, .rc-swap-right { display: inline-block; width: max-content; max-width: 100%; overflow-wrap: anywhere; }
+.rc-swap-wrong, .rc-swap-right { padding-inline: .21em; background: color-mix(in srgb,currentColor 10%,transparent); border-radius: .21em; }
+.rc-swap-wrong { color: #b91c1c; }
+.rc-swap-right { color: #116d34; text-decoration: none; font-weight: 600; margin-left: .29em; max-width: calc(100% - .29em); }
+@media (prefers-color-scheme: dark) {
+  .rc-swap-wrong { color: var(--mark); }
+  .rc-swap-right { color: var(--rc-ok); }
+}
 .rc-fx-more { display: flex; flex-direction: column; gap: 8px; }
 /* 展开后：标签在内容上面一行（多出宽度，不把一个字挤到下一行） */
 .rc-fx-row { display: flex; flex-direction: column; gap: 0; font-size: 0.923em; line-height: 1.5; }
-.rc-fx-k { color: var(--rc-ink-sub); font-size: 0.875em; }
+.rc-fx-k { color: var(--rc-ink-sub); font-size: max(12px,.929em); }
 .rc-fx-v { color: var(--rc-ink-2); overflow-wrap: break-word; -moz-user-select: text; user-select: text; }
-.rc-fx-fix .rc-fx-v { color: var(--rc-ai); }
+.rc-fx-fix .rc-fx-v { color: var(--rc-ink); }
 .rc-fx-src .rc-fx-v { padding-left: 10px; border-left: 2px solid var(--rc-line-strong); }
 .rc-fx-act { display: flex; gap: 0 4px; margin: 0 0 -6px -8px; }
-.rc-fx-act .rc-btn { gap: 4px; color: var(--rc-ink-2); font-size: 0.846em; font-weight: 400; }
+.rc-fx-act .rc-btn { gap: 4px; color: var(--rc-ink-2); font-size: max(12px,.8572em); font-weight: 400; }
 .rc-fx-act .rc-btn .rc-ico { width: 14px; height: 14px; }
 .rc-fix-foot { padding: 0 0 6px; color: var(--rc-err); font-size: 0.846em; line-height: 1.5; }
 /* 画上以后：每条右边描出一个勾（中性色的实心笔画，不用绿色） */
 .rc-ok-tick { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--rc-ink); }
 .rc-ok-tick svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .rc-ok-tick path { stroke-dasharray: 1; stroke-dashoffset: 0; }
-.rc-ok-tick.go path { animation: rc-ai-tick 420ms var(--rc-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.rc-ok-tick.go path { animation: rc-draw 320ms var(--rc-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
 
 /* 面板底下：主操作一行（写终稿的“贴回卡里”）、输入框、一行用量 */
 .rc-chat-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 12px 12px; }
-.rc-chat-act > * { animation: rc-ai-fade 220ms var(--rc-out) both; }
+.rc-chat-act > * { animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-check .rc-chat-act > .rc-btn { flex: none; }
 .rc-act-say { color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
-.rc-compose { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-top: 1px solid var(--rc-line); animation: rc-ai-fade 220ms var(--rc-out) both; }
+.rc-compose { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-top: 1px solid var(--rc-line); animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-compose-row {
   display: flex;
   align-items: flex-end;
@@ -1330,7 +1330,6 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   border: 1px solid var(--rc-line-strong);
   border-radius: 12px;
   background: var(--rc-field);
-  transition: border-color var(--rc-fast), box-shadow var(--rc-fast);
 }
 .rc-compose-row:focus-within { border-color: var(--rc-ink-3); box-shadow: 0 0 0 3px var(--rc-sel); }
 /* 输入框本身不要 Zotero 自带的框、底线和焦点线：焦点只表现在外面那一圈上 */
@@ -1362,15 +1361,25 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   border-radius: 9px;
   background: transparent;
   color: var(--rc-ink-3);
-  transition: background-color 180ms var(--rc-out), color 180ms var(--rc-out), transform 120ms var(--rc-out);
+  transition: transform 120ms var(--rc-out);
 }
 .rc-btn.rc-send:disabled { opacity: 1; }
 .rc-btn.rc-send.ready { background: var(--rc-well-2); color: var(--rc-ink); }
 .rc-btn.rc-send.ready:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-ink) 16%, transparent); }
 .rc-btn.rc-send.ready:active:not(:disabled) { transform: scale(0.92); }
-.rc-quote { display: flex; align-items: center; gap: 6px; padding: 0 0 0 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; animation: rc-ai-fade 180ms var(--rc-out) both; }
+.rc-quote { display: flex; align-items: center; gap: 6px; padding: 0 0 0 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-quote-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-btn.rc-quote-x { color: var(--rc-ink-2); }
+/* 1.6：读图时先写好的问题（读完图就问） */
+.rc-pend { display: flex; align-items: center; gap: 6px; padding: 0 0 0 12px; border-radius: 8px; background: var(--rc-ai-bg); color: var(--rc-ai); font-size: 0.846em; animation: rc-ai-fade 200ms var(--rc-out) both; }
+.rc-pend[hidden] { display: none; }
+.rc-pend-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-btn.rc-pend-x { color: var(--rc-ai); }
+/* 1.6：“之前的对话”菜单：条目一行写不下就换行（标题 · 追问几次 · 时间） */
+.rc-histmenu { width: min(22em, calc(100% - 16px)); }
+.rc-dock-wrap > .rc-histmenu { position: static; flex: none; align-self: flex-start; }
+.rc-histmenu .rc-mi .rc-btn-t { white-space: normal; text-align: start; line-height: 1.4; }
+.rc-histmenu .rc-hist-i.cur { font-weight: 600; }
 .rc-chat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 0 12px 12px; color: var(--rc-ink-sub); font-size: 0.8em; font-variant-numeric: tabular-nums; }
 .rc-compose:not([hidden]) + .rc-chat-foot { padding-top: 0; }
 .rc-chat-foot:empty { display: none; }
@@ -1401,13 +1410,13 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-fig-cap-o { color: var(--rc-ink-2); font-size: 0.846em; }
 .rc-fig-cap-z { color: var(--rc-ai); }
 .rc-fig-q { color: var(--rc-ink-2); font-size: 0.846em; }
-.rc-figv { display: flex; flex-direction: column; gap: 8px; animation: rc-ai-fade 240ms var(--rc-out) both; }
+.rc-figv { display: flex; flex-direction: column; gap: 8px; animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-figv-bar { display: flex; align-items: center; gap: 4px; }
 .rc-figv-bar .rc-btn { font-size: 0.846em; }
 .rc-seg2 { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--rc-well); }
 .rc-seg2-b {
   appearance: none;
-  min-height: 28px;
+  min-height: 32px;
   margin: 0;
   padding: 0 12px;
   border: 0;
@@ -1416,14 +1425,11 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   color: var(--rc-ink-2);
   font: inherit;
   font-size: 0.846em;
-  transition: background-color 160ms var(--rc-out), color 160ms var(--rc-out), box-shadow 160ms var(--rc-out);
 }
-.rc-seg2-b { min-height: 32px; }
-.rc-btn.rc-figv-tick[aria-pressed="true"] { background: var(--rc-sel); color: var(--rc-ink); }
 .rc-seg2-b[aria-pressed="true"] { background: var(--rc-surface); color: var(--rc-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--rc-line), 0 1px 2px rgba(0, 0, 0, 0.06); }
 .rc-figv-stage { position: relative; overflow: hidden; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px var(--rc-line); }
 .rc-figv-img { display: block; width: 100%; height: auto; }
-.rc-figv-ov { position: absolute; inset: 0; pointer-events: none; transition: opacity 200ms var(--rc-out); }
+.rc-figv-ov { position: absolute; inset: 0; pointer-events: none; transition: opacity 120ms var(--rc-out); }
 .rc-figv.raw .rc-figv-ov { opacity: 0; }
 .rc-figl {
   position: absolute;
@@ -1437,7 +1443,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   font-weight: 500;
   line-height: 1.15;
   white-space: nowrap;
-  animation: rc-ai-fade 240ms var(--rc-out) both;
+  animation: rc-ai-fade 200ms var(--rc-out) both;
 }
 .rc-figl.left { justify-content: flex-start; }
 .rc-figl.lift { background: #fff; box-shadow: 0 0 0 1px #d1d5db; }
@@ -1468,13 +1474,13 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-prefs .rc-m-up { margin-top: -4px; color: var(--rc-ink-2); }
 .rc-figv-lost { margin-top: 8px; color: var(--rc-ink-sub); font-size: 0.846em; }
 .rc-figv-g { margin-top: 8px; padding-bottom: 2px; color: var(--rc-ink-2); font-size: 0.8em; }
-.rc-figv-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--rc-line); border-radius: 4px; transition: background-color var(--rc-fast); }
+.rc-figv-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--rc-line); border-radius: 4px; }
 .rc-figv-row:hover { background: var(--rc-well); }
 .rc-figv-o { flex: 1 1 45%; min-width: 0; color: var(--rc-ink-2); font-size: 0.846em; overflow-wrap: break-word; }
 .rc-figv-z { flex: 1 1 55%; min-width: 0; color: var(--rc-ai); overflow-wrap: break-word; }
 .rc-figv-row.dim .rc-figv-z { color: var(--rc-ink-2); }
 /* 表 */
-.rc-tbl { display: flex; flex-direction: column; gap: 8px; animation: rc-ai-fade 240ms var(--rc-out) both; }
+.rc-tbl { display: flex; flex-direction: column; gap: 8px; animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-tbl-h { display: flex; flex-direction: column; gap: 2px; }
 .rc-tbl-title { color: var(--rc-ai); font-size: 0.96em; font-weight: 600; }
 .rc-tbl-title.lab { color: var(--rc-ink); }
@@ -1493,19 +1499,15 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-tbl-t tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--rc-surface); }
 .rc-tbl-t tr > th:first-child { background: var(--rc-subtle); }
 .rc-tbl-t tr:first-child > :first-child { z-index: 3; }
-.rc-c-o { display: block; }
-.rc-c-z { display: block; margin-top: 2px; color: var(--rc-ai); font-weight: 400; }
 .rc-tbl-t [role="button"] { cursor: default; }
 .rc-tbl-t [role="button"]:hover { background: var(--rc-well-2); }
 .rc-tbl-t .st-differ::after, .rc-tbl-t .st-unclear::after, .rc-tbl-t .st-fixed::after, .rc-tbl-t .st-chosen::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent var(--rc-ink-3) transparent transparent; }
 .rc-tbl-t td.st-differ, .rc-tbl-t td.st-unclear, .rc-tbl-t tr > .st-differ:first-child, .rc-tbl-t tr > .st-unclear:first-child { background: var(--rc-warn-bg); }
 .rc-tbl-t .st-differ::after, .rc-tbl-t .st-unclear::after { border-right-color: var(--rc-warn); }
-.rc-tbl-t .st-differ .rc-c-o, .rc-tbl-t .st-unclear .rc-c-o { text-decoration: underline dashed var(--rc-warn); text-underline-offset: 3px; }
-.rc-tbl-t .st-fixed .rc-c-o { color: var(--rc-ai); }
 .rc-tbl-t .st-fixed::after { border-right-color: var(--rc-ai); }
 .rc-tbl-t .st-onlyA, .rc-tbl-t .st-onlyB { outline: 1px dashed var(--rc-line-strong); outline-offset: -3px; color: var(--rc-ink-2); }
 .rc-tbl-t .sel { box-shadow: inset 0 0 0 2px var(--rc-ink); }
-.rc-tbl-card { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 8px; background: var(--rc-well); font-size: 0.923em; animation: rc-ai-fade 180ms var(--rc-out) both; }
+.rc-tbl-card { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 8px; background: var(--rc-well); font-size: 0.923em; animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-tbl-card-h { display: flex; align-items: center; gap: 4px; min-height: 32px; margin-top: -4px; }
 .rc-tbl-card-t { color: var(--rc-ink); font-weight: 600; }
 .rc-tbl-card-r { display: flex; gap: 8px; line-height: 1.5; }
@@ -1531,27 +1533,13 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-figv-big .rc-figv-list { max-height: calc(100vh - 160px); overflow: auto; }
 
 @keyframes rc-ai-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes rc-ai-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes rc-ai-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rc-ai-flow { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
-@keyframes rc-ai-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes rc-ai-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-@keyframes rc-ai-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-
-/* ---------- 系统开了“减少动画”：没有位移、没有流动的光、没有描勾，一律瞬间切换。放在最后，只管插件自己的范围 ---------- */
-@media (prefers-reduced-motion: reduce) {
-  .rc *, .rc *::before, .rc *::after, .rc-menu, .rc-menu * {
-    animation: none !important;
-    transition: none !important;
-  }
-  .rc .rc-btn:active:not(:disabled) { transform: none !important; }
-  /* 1.5：卡里的 AI：流动线停下来时不留一道粉线，退回中性的发丝线 */
-  .rc .rc-chat-line.run { background: var(--rc-line); }
-}
 
 /* ===================== 1.5.2 设置页（content/settings.js；设计见 开发\设计\设置页\定稿.md） =====================
    安静、对齐、克制：跟着 Zotero 设置窗口的底色，分组一层白（深色 #3a3a3f）+ 细边、圆角 12、无阴影；
-   状态是 16 px 线条图标 + 短字，中性勾表示好了（不用绿色），橙色只在“正在测试 / 正在检查更新”时出现。
+   状态是 16 px 线条图标 + 短字，中性勾表示好了（不用绿色），强调色标出“正在测试 / 正在检查更新”。
    按容器宽度排（容器查询），默认约 580 px；宽于 640 px 时总览四列对齐 */
 .rc.rc-prefs { --rc-s-drawer: color-mix(in srgb, var(--rc-seg-track) 70%, var(--rc-surface)); max-width: 720px; gap: 24px; padding: 0 0 28px; container: rcprefs / inline-size; }
 @media (prefers-color-scheme: dark) { .rc.rc-prefs { --rc-s-drawer: #323237; } }
@@ -1587,7 +1575,6 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
   color: var(--rc-ink);
   font: inherit;
   text-align: start;
-  transition: background-color 180ms var(--rc-out);
 }
 .rc-prefs .rc-s-mrow:first-child { border-top: 0; }
 .rc-prefs .rc-s-mrow:hover { background: var(--rc-well); }
@@ -1622,7 +1609,7 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-st[data-st="edit"] .rc-s-sti { width: 10px; height: 10px; margin: 0 3px; color: var(--rc-ink-3); }
 .rc-prefs .rc-s-st[data-st="warn"] { color: var(--rc-warn); }
 .rc-prefs .rc-s-st[data-st="err"] { color: var(--rc-err); }
-.rc-prefs .rc-s-st[data-st="run"] .rc-s-sti, .rc-prefs .rc-s-resi.run, .rc-prefs .rc-s-res.run .rc-s-resi { color: var(--rc-sun); animation: rc-s-spin 900ms linear infinite; }
+.rc-prefs .rc-s-st[data-st="run"] .rc-s-sti, .rc-prefs .rc-s-resi.run, .rc-prefs .rc-s-res.run .rc-s-resi { color: var(--rc-sun); animation: rc-s-spin 800ms linear; }
 @keyframes rc-s-spin { to { transform: rotate(360deg); } }
 
 /* ---- 编辑区：在三行下面展开 ---- */
@@ -1632,6 +1619,8 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-edh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; margin: -4px 0 -4px; }
 .rc-prefs .rc-s-note { display: flex; flex-direction: column; gap: 2px; color: var(--rc-ink-2); font-size: 0.923em; line-height: 1.5; }
 .rc-prefs .rc-s-note.top { margin-top: 0; }
+.rc-prefs .rc-s-recipient { font-size: max(12px, 1em); }
+.rc-prefs .rc-s-recipient, .rc .rc-dock-info { font-weight: 500; line-height: 1.5; }
 .rc-prefs .rc-s-f { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
 .rc-prefs .rc-s-fl { padding-top: 8px; color: var(--rc-ink); font-size: 0.923em; font-weight: 500; }
 .rc-prefs .rc-s-fc { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -1654,7 +1643,7 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-peek { flex: none; }
 .rc-prefs .rc-s-peek.on { color: var(--rc-ink); background: var(--rc-well); }
 /* 模型列表：在输入框下面展开，和输入框左边对齐 */
-.rc-prefs .rc-s-list { display: flex; flex-direction: column; max-height: 232px; margin: -4px 0 0 100px; padding: 4px; overflow: auto; border: 1px solid var(--rc-line); border-radius: 8px; background: var(--rc-field); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); animation: rc-s-in 160ms var(--rc-out) both; }
+.rc-prefs .rc-s-list { display: flex; flex-direction: column; max-height: 232px; margin: -4px 0 0 100px; padding: 4px; overflow: auto; border: 1px solid var(--rc-line); border-radius: 8px; background: var(--rc-field); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); animation: rc-s-in 200ms var(--rc-out) both; }
 @container rcprefs (max-width: 480px) { .rc-prefs .rc-s-list { margin-left: 0; } }
 .rc-prefs .rc-s-lsay { padding: 6px 8px 4px; color: var(--rc-ink-2); font-size: 0.846em; }
 .rc-prefs .rc-s-opt { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
@@ -1670,7 +1659,7 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-adv-m { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--rc-well); font-size: 0.917em; }
 .rc-prefs .rc-s-adv { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 4px; border-top: 1px dashed var(--rc-line); }
 /* 测试结果：按钮上方两行，不用灰框；AI 回的字是墨水蓝 */
-.rc-prefs .rc-s-res { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; line-height: 1.5; animation: rc-ai-fade 180ms var(--rc-out) both; }
+.rc-prefs .rc-s-res { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; line-height: 1.5; animation: rc-ai-fade 200ms var(--rc-out) both; }
 .rc-prefs .rc-s-resi { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--rc-ink); }
 .rc-prefs .rc-s-resi.none { width: 0; }
 .rc-prefs .rc-s-res.err .rc-s-resi, .rc-prefs .rc-s-res.err .rc-s-res1 { color: var(--rc-err); }
@@ -1701,7 +1690,6 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 /* ---- 卡片、更新、关于：一行一件事 ---- */
 .rc-prefs .rc-s-row { appearance: none; display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; margin: 0; padding: 10px 16px; border: 0; border-top: 1px solid var(--rc-line); border-radius: 0; background: transparent; color: var(--rc-ink); font: inherit; text-align: start; }
 .rc-prefs .rc-s-group > .rc-s-row:first-child { border-top: 0; }
-.rc-prefs .rc-s-row.click { transition: background-color 180ms var(--rc-out); }
 .rc-prefs .rc-s-row.click:hover:not(:disabled) { background: var(--rc-well); }
 .rc-prefs .rc-s-row:disabled { opacity: 1; }
 .rc-prefs .rc-s-row:disabled .rc-s-rt { color: var(--rc-ink-2); }
@@ -1725,12 +1713,12 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-radio:hover:not(:disabled) { background: var(--rc-well); }
 .rc-prefs .rc-s-radio:disabled { opacity: 1; }
 .rc-prefs .rc-s-radio:disabled .rc-s-rt { color: var(--rc-ink-2); }
-.rc-prefs .rc-s-rdot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--rc-line-strong); border-radius: 50%; transition: border-color 180ms var(--rc-out), border-width 180ms var(--rc-out); }
+.rc-prefs .rc-s-rdot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--rc-line-strong); border-radius: 50%; }
 .rc-prefs .rc-s-radio.on .rc-s-rdot { border: 5px solid var(--rc-ink); }
 /* 开关：36 × 20，中性深色 */
 .rc-prefs .rc-s-switch { appearance: none; position: relative; flex: none; width: 44px; height: 32px; margin: 0 -4px 0 0; padding: 0; border: 0; background: transparent; }
-.rc-prefs .rc-s-switch::before { content: ""; position: absolute; top: 6px; left: 4px; width: 36px; height: 20px; border-radius: 999px; background: var(--rc-line-strong); transition: background-color 180ms var(--rc-out); }
-.rc-prefs .rc-s-knob { position: absolute; top: 8px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 180ms var(--rc-out); }
+.rc-prefs .rc-s-switch::before { content: ""; position: absolute; top: 6px; left: 4px; width: 36px; height: 20px; border-radius: 999px; background: var(--rc-line-strong); }
+.rc-prefs .rc-s-knob { position: absolute; top: 8px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 200ms var(--rc-out); }
 .rc-prefs .rc-s-switch[aria-checked="true"]::before { background: var(--rc-ink); }
 .rc-prefs .rc-s-switch[aria-checked="true"] .rc-s-knob { transform: translateX(16px); background: var(--rc-field); }
 .rc-prefs .rc-s-switch:focus-visible { outline: none; }
@@ -1742,8 +1730,200 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
   .rc-prefs .rc-btn:not(.rc-primary):not(.rc-ghost) { border-color: var(--rc-line); background: rgba(255, 255, 255, 0.08); }
 }
 .rc-prefs .rc-s-topicv { max-width: 240px; }
-@media (prefers-reduced-motion: reduce) {
-  .rc-prefs .rc-s-ed, .rc-prefs .rc-s-list, .rc-prefs .rc-s-res { animation: none; }
-  .rc-prefs .rc-s-st[data-st="run"] .rc-s-sti, .rc-prefs .rc-s-res.run .rc-s-resi { animation: none; }
-  .rc-prefs .rc-s-knob, .rc-prefs .rc-s-switch::before, .rc-prefs .rc-s-chev, .rc-prefs .rc-s-rdot { transition: none; }
+
+/* ==== 1.6 图表助手 ==== */
+/* 译图：译文盖在原处（颜色由脚本按原文的颜色给），按住图看原图 */
+.rc-figv-stage { cursor: default; touch-action: none; user-select: none; -moz-user-select: none; }
+.rc-figv-stage:focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 2px; }
+.rc-figv-img { pointer-events: none; }
+.rc-figv.peek .rc-figv-ov { opacity: 0; transition-duration: 120ms; }
+.rc-figl.cover { font-weight: 500; }
+.rc-figl.left.vert { justify-content: center; }
+.rc-figv-hint { margin-left: 4px; color: var(--rc-ink-3); font-size: 0.8em; white-space: nowrap; }
+.rc-figv-foot { display: flex; }
+.rc-btn.rc-figv-lb { margin: -4px 0 -4px -8px; font-size: 0.846em; }
+.rc-btn.rc-figv-lb .rc-ico { width: 14px; height: 14px; transition: transform 200ms var(--rc-out); }
+.rc-btn.rc-figv-lb.open .rc-ico { transform: rotate(180deg); }
+/* 图题：译文为主（AI 写的，墨水蓝、半粗），原文小字在下 */
+.rc-fig-cap-z { font-weight: 600; }
+.rc-fig-cap-z.raw { color: var(--rc-ink); }
+/* 面板底部：之前问过的图表 */
+.rc-fig-foot { display: flex; margin-top: -4px; }
+.rc-btn.rc-fig-hist { margin-left: -8px; font-size: 0.846em; }
+/* 核对数字的那一段（对话里） */
+.rc-fig-chk { gap: 4px; }
+.rc-fig-chk-t { padding-left: 12px; border-left: 2px solid var(--rc-ai-line); color: var(--rc-ink); font-size: 0.923em; line-height: 1.55; }
+/* 表：显示方式（译文 / 双语 / 原文 / 原表）、核对数字那一行 */
+.rc-tbl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rc-tbl-bar > .rc-btn { font-size: 0.846em; }
+.rc-tbl-chk { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
+.rc-tbl-chk .rc-tbl-say { color: inherit; font-size: 1em; }
+.rc-tbl-chk .rc-btn { min-height: 32px; margin: -4px 0 -4px -4px; font-size: 1em; }
+.rc-c-m { display: block; }
+.rc-c-s { display: block; margin-top: 2px; color: var(--rc-ink-2); font-size: 0.9em; font-weight: 400; }
+.rc-tbl-t .has-tr { min-width: 5em; max-width: 17em; white-space: normal; overflow-wrap: anywhere; }
+.rc-tbl-t .st-differ .rc-c-m, .rc-tbl-t .st-unclear .rc-c-m { text-decoration: underline dashed var(--rc-warn); text-underline-offset: 3px; }
+.rc-tbl-t .st-fixed .rc-c-m { color: var(--rc-ai); }
+.rc-tbl-note-m { color: var(--rc-ink); }
+.rc-tbl-note-s { color: var(--rc-ink-2); }
+.rc-tbl .rc-figv-tbl .rc-figv-stage { max-height: none; }
+.rc-tbl-big .rc-tbl-s { max-height: none; }
+/* 设置页：翻译成哪种语言（一排可以点的语言） */
+.rc-prefs .rc-s-fi > .rc-s-langs { flex: 1 1 auto; }
+.rc-prefs .rc-s-langs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-prefs .rc-s-lang {
+  appearance: none;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--rc-well);
+  color: var(--rc-ink-2);
+  font: inherit;
+  font-size: 0.923em;
 }
+.rc-prefs .rc-s-lang:hover { background: var(--rc-well-2); color: var(--rc-ink); }
+.rc-prefs .rc-s-lang[aria-checked="true"] { background: var(--rc-tab-on); color: var(--rc-ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rc-line-strong), 0 1px 2px rgba(0, 0, 0, 0.06); }
+.rc-prefs .rc-s-lang:focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 1px; }
+.rc-prefs input.rc-s-vlang { margin-top: 8px; max-width: 300px; }
+.rc-figv-none { color: var(--rc-ink-2); font-size: 0.846em; }
+
+/* 动效档位只影响本插件。克制保留淡入淡出，关闭时立即切到最终状态。 */
+.rc[data-rc-motion="subtle"] :is(.rc-harvest.fresh, .rc-turn.rc-ai-in, .rc-fx.rc-fx-new, .rc-s-ed, .rc-s-list, .rc-seg-ck.fresh path, .rc-ok-tick.go path) {
+  animation-name: rc-ai-fade;
+  animation-duration: 120ms;
+  animation-delay: 0s;
+}
+.rc[data-rc-motion="subtle"] :is(.rc-s-sti, .rc-s-resi, .rc-caret) { animation: none !important; }
+.rc[data-rc-motion="subtle"] :is(.rc-btn, .rc-ico, .rc-fx-chev, .rc-s-chev, .rc-s-knob) { transition: none; }
+.rc[data-rc-motion]:not([data-rc-motion="rich"]) .rc-btn:active:not(:disabled) { transform: none !important; }
+.rc[data-rc-motion]:not([data-rc-motion="rich"]) .rc-chat-line.run::after { content: none; }
+.rc[data-rc-motion="off"] .rc-chat-line.run { background: var(--rc-line); }
+.rc[data-rc-motion="off"], .rc[data-rc-motion="off"] *, .rc[data-rc-motion="off"] *::before, .rc[data-rc-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rc, .rc *, .rc *::before, .rc *::after, .rc-menu, .rc-menu * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .rc .rc-btn:active:not(:disabled) { transform: none !important; }
+  .rc .rc-chat-line.run { background: var(--rc-line); }
+  .rc .rc-chat-line.run::after { content: none; }
+}
+
+/* 外观：左边选色，右边预览卡片。窄窗口把预览放在下面。 */
+.rc-prefs .rc-s-color-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12.5em, 34%); gap: 1.14em; align-items: center; padding: 1.14em; }
+.rc-prefs .rc-s-colors, .rc-prefs .rc-s-custom-ed { display: flex; flex-direction: column; gap: .57em; }
+.rc-prefs .rc-s-color-title, .rc-prefs .rc-s-palette, .rc-prefs .rc-s-color-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: .57em; }
+.rc-prefs .rc-s-color-title .rc-s-rd { font-variant-numeric: tabular-nums; }
+.rc-prefs .rc-s-chips { display: flex; flex-wrap: wrap; gap: .29em; }
+.rc-prefs .rc-s-swatch, .rc-prefs .rc-s-custom {
+  appearance: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: max(32px, 2.46em);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--rc-ink-2);
+  font: inherit;
+}
+.rc-prefs .rc-s-swatch { width: max(32px, 2.46em); border-radius: 50%; }
+.rc-prefs .rc-s-swatch > span {
+  display: grid;
+  place-items: center;
+  width: 1.71em;
+  height: 1.71em;
+  border-radius: 50%;
+  background: var(--rc-s-chip);
+  box-shadow: inset 0 0 0 1px var(--rc-well-2);
+}
+.rc-prefs .rc-s-swatch .rc-ico { width: 1.29em; height: 1.29em; stroke-width: 2.1; color: white; visibility: hidden; }
+.rc-prefs .rc-s-swatch[aria-checked="true"] .rc-ico { visibility: visible; }
+.rc-prefs .rc-s-swatch[aria-checked="true"] > span { outline: 2px solid var(--rc-accent); outline-offset: 2px; }
+.rc-prefs .rc-s-custom { margin-inline-start: auto; border-radius: .57em; padding: 0 .57em; gap: .29em; }
+.rc-prefs .rc-s-swatch:hover, .rc-prefs .rc-s-custom:hover { background: var(--rc-well); }
+.rc-prefs .rc-s-custom[aria-expanded="true"] .rc-s-chev { transform: rotate(0deg); }
+.rc-prefs .rc-s-custom[aria-pressed="true"] {
+  color: var(--rc-ink);
+  background: color-mix(in srgb, var(--rc-accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--rc-accent);
+}
+@media (prefers-color-scheme: dark) {
+  .rc-prefs .rc-s-custom[aria-pressed="true"] { background: var(--rc-accent-soft); }
+  /* 莓粉边缘与偏蓝的深灰混色会发紫。只把最外 1 px 逐渐转暖，中心保留预设色。 */
+  .rc-prefs .rc-s-swatch[data-accent="berry"] > span {
+    background: radial-gradient(closest-side, var(--rc-s-chip) calc(100% - 1px), #db2755);
+    box-shadow: none;
+  }
+  .rc-prefs .rc-s-swatch[data-accent="graphite"] > span { background: #e4e4e7; }
+  .rc-prefs .rc-s-swatch[data-accent="graphite"] .rc-ico { color: #17181c; }
+  .rc-prefs .rc-s-motion .rc-seg2-b[aria-pressed="true"] {
+    background: #41444c;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16);
+  }
+}
+.rc-prefs .rc-s-hue {
+  --rc-track-em: .57;
+  appearance: none;
+  flex: 1 1 4em;
+  width: 4em;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.rc-prefs .rc-s-hue::-moz-range-track {
+  height: calc(var(--rc-track-em) * 1em);
+  border-radius: 1em;
+  background: linear-gradient(to right, #e61919, #e6e619, #19e619, #19e6e6, #1919e6, #e619e6, #e61919);
+}
+.rc-prefs .rc-s-hue::-moz-range-thumb {
+  width: 1em;
+  height: 1em;
+  border: 2px solid var(--rc-surface);
+  border-radius: 50%;
+  background: var(--rc-accent);
+  box-shadow: 0 0 0 1px var(--rc-line-strong), 0 1px 3px rgba(0, 0, 0, .2);
+}
+.rc-prefs input.rc-input.rc-s-hex { flex: none; width: max(96px,6em); padding-inline: .5em; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.rc-prefs .rc-btn.rc-s-reset { flex: none; min-width: 72px; padding-inline: .4em; }
+.rc-prefs .rc-s-color-note, .rc-prefs .rc-s-appearance .rc-s-rd, .rc-prefs .rc-s-motion .rc-seg2-b, .rc-prefs .rc-s-reset { font-size: max(12px, .923em); }
+.rc-prefs .rc-s-motion-row { flex-wrap: wrap; gap: .57em 1.14em; }
+.rc-prefs .rc-s-motion-row .rc-s-rl { flex-basis: 15em; }
+.rc-prefs .rc-s-motion { align-self: center; }
+.rc-prefs .rc-s-motion .rc-seg2-b { transition: none; }
+.rc-prefs .rc-s-preview { display: grid; gap: .57em; padding: .71em .86em; border: 1px solid var(--rc-hair); border-radius: .86em; background: var(--rc-ground); }
+.rc-prefs .rc-s-preview-head { display: flex; align-items: center; gap: .57em; }
+.rc-prefs .rc-s-preview-time { color: var(--rc-ink-2); font-size: 1.57em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rc-prefs .rc-s-preview-time strong { color: var(--rc-ink); }
+.rc-prefs .rc-s-preview-time > span { color: var(--rc-ink-3); }
+.rc-prefs .rc-s-preview-over { color: var(--rc-accent-ink); font-size: max(12px, .923em); font-weight: 600; }
+.rc-prefs .rc-s-preview-ball {
+  position: relative;
+  width: 1.43em;
+  height: 1.43em;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 36% 18%, rgba(255, 255, 255, .9), transparent 32%),
+    linear-gradient(135deg, var(--rc-glow-1), var(--rc-glow-2) 52%, var(--rc-glow-3));
+  box-shadow: inset 0 0 0 1px var(--rc-well), 0 .15em .57em color-mix(in srgb, var(--rc-glow-3) 24%, transparent);
+}
+.rc-prefs .rc-s-preview-card { position: relative; padding: .57em .71em; border-radius: .57em; background: var(--rc-surface); font-size: max(12px, .923em); }
+.rc-prefs .rc-s-preview-card::before { content: ""; position: absolute; inset: .57em auto .57em 0; width: 3px; border-radius: 2px; background: var(--rc-accent); }
+.rc-prefs .rc-s-preview-card strong { color: var(--rc-accent-ink); margin-inline-end: .57em; }
+@container rcprefs (max-width: 39em) {
+  .rc-prefs .rc-s-color-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rc-prefs[data-rc-motion="rich"] .rc-s-custom-ed { animation: rc-ai-rise 200ms var(--rc-ease); }
+  .rc-prefs[data-rc-motion="rich"] .rc-s-preview-ball { animation: rc-s-wake 480ms cubic-bezier(.05, .7, .1, 1); }
+  .rc-prefs[data-rc-motion="subtle"] .rc-s-preview-ball { animation: rc-s-soft 320ms cubic-bezier(.2, 0, 0, 1); }
+}
+@keyframes rc-s-wake { from { opacity: 0; transform: scale(.6); } 65% { transform: scale(1.12); } }
+@keyframes rc-s-soft { from { opacity: .45; } }

@@ -1,0 +1,115 @@
+/* 读图前只显示框选预览。托盘中的提问框与核对后的追问框共用。 */
+.rc-fig-tray { display: flex; gap: .64em; align-items: center; padding: .35em .5em .21em; }
+.rc-fig-tray .rc-fig-thumb { width: 4.4em; height: 2.9em; object-fit: contain; border-radius: .43em; }
+.rc-fig-tray > div { flex: 1; }
+.rc-fig-tray b { display: block; font-weight: 600; font-size: .929em; overflow-wrap: anywhere; }
+.rc-fig-choice { display: inline-flex; align-items: center; gap: .36em; min-height: 32px; font-size: max(12px, .857em); color: var(--rc-ink-2); }
+.rc-fig-choice input { color-scheme: light dark; accent-color: var(--rc-ink); margin: 0; }
+.rc-fig-cancel { flex: none; }
+
+.rc-chat[data-task="figure"] .rc-chat-t::before {
+  content: "";
+  display: inline-block;
+  width: .5em;
+  height: .5em;
+  margin-right: .43em;
+  vertical-align: .12em;
+  border-radius: 50%;
+  background: linear-gradient(135deg,var(--rc-glow-1),var(--rc-glow-2),var(--rc-glow-3));
+}
+.rc-fig-tools { display: flex; align-items: center; gap: .29em; flex: none; }
+.rc-fig-tools .rc-seg2-b { padding: 0 .57em; min-width: 32px; font-size: max(.857em, 12px); }
+.rc-fig-tools .rc-figv-big-b { display: inline-flex; }
+.rc-chat[data-task="figure"] .rc-chat-body { padding: 0 1em 1em; gap: .71em; }
+.rc-chat[data-task="figure"] .rc-me { padding: 0; background: transparent; }
+.rc-chat[data-task="figure"] .rc-me-t { font-weight: 650; }
+.rc-chat[data-task="figure"] .rc-ai-body { padding-left: 0; border: none; }
+.rc-chat .rc-btn.rc-fig-source { min-width: 32px; min-height: 32px; align-self: flex-start; color: var(--rc-ink-2); }
+.rc-chat .rc-figbox { gap: .57em; }
+.rc-figbox .rc-fig-cap-z { color: var(--rc-ink); font-size: .929em; font-weight: 500; }
+.rc-figbox .rc-btn.rc-figv-lb { align-self: flex-start; min-height: 32px; gap: 2px; flex-direction: row-reverse; font-size: max(.857em, 12px); }
+.rc-figbox .rc-figv-lb:not(.open) .rc-ico { transform: rotate(-90deg); }
+.rc-figbox .rc-figv-lb.open .rc-ico { transform: none; }
+.rc-chat .rc-fig-detail .rc-chat-foot { padding: 0; }
+.rc-fig-detail .rc-figv-o .rc-fig-cap-o { font-size: inherit; }
+.rc-fig-detail :is(.rc-figv-o, .rc-figv-g, .rc-figv-lost) { font-size: max(.857em, 12px); }
+.rc-figbox .rc-seg2-b { font-size: max(.857em, 12px); padding-inline: .65em; }
+.rc .rc-tbl-t .rc-num { text-align: right; font-variant-numeric: tabular-nums; }
+.rc .rc-tbl-t [role="button"] { height: 32px; }
+
+/* 图的白纸、原字底色、译文一起压暗。表的格子仍使用卡片色。 */
+.rc-chat .rc-figbox > .rc-figv { margin-inline: -.86em; }
+.rc-chat .rc-figbox > .rc-fig-scanning { margin-inline: -.86em; margin-bottom: 2em; }
+.rc-chat .rc-fig-res > .rc-ai-st { order: 1; min-height: 32px; font-size: max(12px, .857em); }
+.rc-chat .rc-figv-stage {
+  border-radius: 0;
+  box-shadow: none;
+  border-block: 1px solid var(--rc-line);
+  touch-action: pan-y;
+}
+@media (prefers-color-scheme: dark) {
+  .rc .rc-figv-stage, .rc .rc-fig-thumb { background-color: #fff; filter: brightness(.9); }
+}
+.rc-figv-ov .rc-figl.lift { box-shadow: inset 0 0 0 1px #d1d5db; }
+.rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }
+.rc-figv-ov .dim { outline: 1px dashed #686b73; outline-offset: -1px; color: #45484f; }
+.rc-figv-ov .dim::after {
+  content: "?";
+  display: inline-block;
+  flex: none;
+  margin-left: 3px;
+  width: 13px;
+  line-height: 11px;
+  text-align: center;
+  border: 1px solid #686b73;
+  border-radius: 50%;
+  background: white;
+  font-size: 10px;
+  writing-mode: horizontal-tb;
+}
+.rc .rc-fig-unsure { position: absolute; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; cursor: pointer; }
+.rc-fig-pop {
+  position: absolute;
+  max-width: calc(100% - 4px);
+  padding: .24em .54em;
+  border-radius: .48em;
+  background: rgb(255 255 255 / .92);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgb(15 18 25 / .2);
+  color: #17181c;
+  font-size: max(12px, .857em);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.rc-fig-outside { display: grid; grid-column: 1; grid-row: 3; gap: 4px; padding-inline: .86em; }
+.rc-fig-outside:empty, .rc-figv.raw .rc-fig-outside { display: none; }
+.rc-fig-outside .rc-fig-pop { position: static; justify-self: start; }
+.rc-fig-pair { font-size: max(12px, .857em); overflow-wrap: anywhere; }
+.rc-fig-frame, .rc-fig-seen { display: none; }
+.rc[data-rc-motion="subtle"] .rc-fig-scanning .rc-fig-seen {
+  display: block;
+  position: absolute;
+  background: color-mix(in srgb, var(--rc-glow-2) 10%, transparent);
+  animation: rc-ai-fade 140ms ease-out both;
+}
+.rc[data-rc-motion="rich"] .rc-fig-frame:not([hidden]) {
+  display: block;
+  position: absolute;
+  background: color-mix(in srgb, var(--rc-glow-2) 14%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--rc-glow-1) 60%, #111);
+  outline-offset: 1px;
+}
+.rc[data-rc-motion="rich"] .rc-fig-scanning[data-rc-visible="1"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 22%;
+  background: linear-gradient(90deg,transparent,color-mix(in srgb, var(--rc-glow-2) 20%, transparent) 96%,var(--rc-glow-1));
+  animation: rc-fig-sweep 800ms ease-in-out infinite alternate;
+}
+@keyframes rc-fig-sweep { from { transform: translateX(-100%); } to { transform: translateX(455%); } }
+.rc[data-rc-motion="rich"] .rc-figv-ov :is(.rc-figm, .rc-figl, .rc-figd) {
+  animation: rc-ai-fade 120ms var(--rc-out) var(--rc-fig-delay, 0ms) both;
+}
+.rc[data-rc-motion="subtle"] .rc-figv-ov :is(.rc-figm, .rc-figl, .rc-figd) { animation: rc-ai-fade 120ms var(--rc-out) both; }

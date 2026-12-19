@@ -1,9 +1,9 @@
 "use strict";
 /* ================= 设置页（Zotero 设置 → 读论文提问卡），1.5.2 重新设计 =================
    设计见 开发\设计\设置页\定稿.md（Codex、Gemini 各自的方案 + 调研合起来的结论）。
-   - 四节并列：AI 与模型、卡片、更新、关于。每节是 #rc-prefs-body（.main-section）下面的一个子元素：
+   - 五节并列：AI 与模型、卡片、外观、更新、关于。每节是 #rc-prefs-body（.main-section）下面的一个子元素：
      Zotero 设置的搜索会一节一节地找、一节一节地藏；Zotero 自己插的页面名 h1 也在 #rc-prefs-body 里，画的时候不能冲掉。
-   - “AI 与模型”上面三行总览：文字模型、看图模型、表格核对，每行写它做什么、现在用什么、能不能用；点一行，在三行下面展开它的编辑区。
+   - “AI 与模型”上面三行总览：文字模型、看图模型、核对数字（MinerU），每行写它做什么、现在用什么、能不能用；点一行，在三行下面展开它的编辑区。
    - 已经配好的页面是安静的：没有实心主按钮；只有编辑区里有没保存的改动时，才出现一个。
    - 打开页面不发任何网络请求（设置窗口里鼠标停在左栏、在搜索框打字时，这一页就会被加载）。
    - 已保存的配置和正在编辑的草稿分开：新设置没通过测试，总览照旧写原来的。 */
@@ -28,7 +28,7 @@ var RCSet = {
     el.replaceChildren(this.icon(view, k, "rc-s-sti"), this.E(view, "span", { class: "rc-s-stt", text }));
   },
   host(base) {
-    return RCAI.origin(base).replace(/^https?:\/\//, "");
+    return RCAI.host(base);
   },
   // 服务地址的规范形（补 /v1、去掉结尾的 /…，和发请求、存密钥用的一样）：比地址变没变都用它
   norm(base) {
@@ -146,13 +146,42 @@ var RCSet = {
   },
 
   /* ---------- 整页 ---------- */
+  // 关掉设置窗口以后，已经排进队的保存仍会做完，换版本也要等它。
+  _saving: 0,
+  async commit(fn) {
+    this._saving++;
+    try {
+      return await RCAI.commit(fn);
+    } finally {
+      this._saving--;
+    }
+  },
+  busy() {
+    if (this._saving) return "正在保存设置";
+    if (typeof RCPane === "undefined") return "";
+    for (const view of RCPane.views) {
+      const s = view.s;
+      if (view.dead || !s) continue;
+      const host = view.doc.getElementById("rc-prefs-body");
+      if (!host?.isConnected) continue;
+      if (Object.values(s.run).some(Boolean) || s.pick?.btn.disabled || s.vPick?.btn.disabled) return "正在测试或保存设置";
+      if (this.dirtyText(view) || (s.vModel && this.dirtyVision(view)) || s.mToken?.value.trim() ||
+          (s.tpEd && !s.tpEd.hidden && s.tpIn.value.trim() !== ReadingCard.topic())) return "设置页有未保存的内容";
+      const a = view.doc.activeElement;
+      if (a && host.contains(a) && /^(input|textarea)$/.test(a.localName)) return "正在填写设置";
+    }
+    return "";
+  },
   build(view, host) {
     const E = (...a) => this.E(view, ...a);
     view.s = { open: null, run: {}, seq: { text: 0, vision: 0 }, tok: false, keyText: false, keyV: false, loaded: false };
     host.classList.add("main-section");
     // 只换我们自己的几节，Zotero 插的 h1 留着
     for (const n of [...host.children]) if (n.tagName && n.tagName.toLowerCase() !== "h1") n.remove();
-    host.append(this.secAI(view), this.secCard(view), this.secUpdate(view), this.secAbout(view));
+    host.append(this.secAI(view), this.secCard(view), this.secAppearance(view), this.secUpdate(view), this.secAbout(view));
+    const refresh = () => this.paintAppearance(view);
+    RCTheme.attach(host, refresh);
+    RCMotion.attach(host, refresh);
     const h1 = host.querySelector(":scope > h1");
     if (h1 && !h1.querySelector(".rc-s-logo")) {
       h1.classList.add("rc-s-h1");
@@ -218,6 +247,15 @@ var RCSet = {
       if (view.s.vShared) this.paintVisionMode(view);
     }
     this.paintRows(view);
+    if (view.s.vAuto) {
+      const on = ReadingCard.pref("fig.autoRead", false);
+      view.s.vAuto._set(on);
+      view.s.vAuto.disabled = !on && !RCFig.ready();
+      const host = RCAI.host(RCFig.snap().base);
+      RCView.txt(view.s.vAutoRow._d, RCFig.ready()
+        ? `开启后，框选的图片会直接发给 ${host || RCFig.vmodel()}，按用量收费。换服务后会重新确认。`
+        : "先连上看图模型，再开启自动读图。");
+    }
     this.paintCard(view);
     this.paintUpdate(view);
   },
@@ -243,13 +281,13 @@ var RCSet = {
     };
     s.rText = mrow("text", "文字模型", "核对、导读、追问");
     s.rVision = mrow("vision", "看图模型", "读图表、翻译图里的字");
-    s.rTable = mrow("table", "表格核对", "可选");
+    s.rTable = mrow("table", "核对数字", "可选");
     s.edText = this.edText(view);
     s.edVision = this.edVision(view);
     s.edTable = this.edTable(view);
     s.eds = E("div", { class: "rc-s-eds", hidden: true }, s.edText, s.edVision, s.edTable);
     s.group = E("div", { class: "rc-s-group rc-s-models" }, s.rText, s.rVision, s.rTable, s.eds);
-    return this.sec(view, "rc-s-aisec", "AI 与模型", "API,密钥,key,接口,中转站,OpenAI,服务地址,模型,文字模型,看图模型,图表,翻译,温度,最长回复,附加参数,更多设置,思考,关掉思考,另一个服务,带入,Translate,MinerU,令牌,token,表格", s.group);
+    return this.sec(view, "rc-s-aisec", "AI 与模型", "API,密钥,key,接口,中转站,OpenAI,服务地址,模型,文字模型,看图模型,图表,翻译,翻译成,目标语言,语言,language,温度,最长回复,附加参数,更多设置,思考,关掉思考,另一个服务,带入,Translate,MinerU,令牌,token,表格,核对数字", s.group);
   },
   // 展开哪一个编辑区（同一时间只展开一个）；focus：要不要把光标放进第一格
   openEd(view, role, focus) {
@@ -292,7 +330,7 @@ var RCSet = {
     const vm = RCFig.vmodel();
     const vb = RCFig.vbase();
     RCView.txt(s.rVision._v1, vm || "选一个能看图的模型");
-    RCView.txt(s.rVision._v2, vb ? this.host(vb) : "与文字模型共用服务");
+    RCView.txt(s.rVision._v2, (vb ? this.host(vb) : "与文字模型共用服务") + " · 译成" + RCFig.langInfo().ui);
     if (s.run.vision) this.st(view, s.rVision._st, "run", "测试中");
     else if (!vm) this.st(view, s.rVision._st, "off", "未设置");
     else if (vb && (s.keyV === false || ReadingCard.pref("ai.vok", false) !== true)) this.st(view, s.rVision._st, "warn", "需要密钥");
@@ -304,11 +342,11 @@ var RCSet = {
     s.rVision._v1.classList.toggle("none", !vm);
     // 表格核对
     RCView.txt(s.rTable._v1, "MinerU");
-    RCView.txt(s.rTable._v2, "再读一遍表格，逐格对照");
+    RCView.txt(s.rTable._v2, "表格上点“核对数字”才用");
     if (s.tokErr) this.st(view, s.rTable._st, "warn", "读不到令牌");
-    else if (!s.tok) this.st(view, s.rTable._st, "off", "未开启");
+    else if (!s.tok) this.st(view, s.rTable._st, "off", "未设置");
     else if (s.rVision._st.dataset.st !== "ok") this.st(view, s.rTable._st, "warn", "等看图模型");
-    else this.st(view, s.rTable._st, "ok", "已开启");
+    else this.st(view, s.rTable._st, "ok", "能核对");
     RCView.txt(s.rTable._actT, s.open === "table" ? "收起" : s.tok ? "修改" : "设置");
     s.rTable._v1.classList.toggle("none", !s.tok);
   },
@@ -339,6 +377,7 @@ var RCSet = {
     s.tRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
     s.tOff = B({ kind: "ghost", cls: "rc-s-off", text: "断开", hidden: true, onclick: () => {
         s._discAt = s._shownBase || this.norm(RCAI.cfg().base);
+        s._discRev = RCAI.trev();
         if (this.norm(RCAI.cfg().base) !== s._discAt) return this.movedElsewhere(view);
         this.confirm(view, s.tBar, ReadingCard.aiTarget() === "api" ? "断开后会删掉这个服务的密钥，交给 AI 换回复制给网页 AI。" : "断开后会删掉这个服务的密钥。", "断开", () => this.disconnect(view), () => s.run.text || s.run.disc);
       } });
@@ -373,7 +412,7 @@ var RCSet = {
       s.pick.box,
       s.advBtn,
       s.adv,
-      E("div", { class: "rc-s-note" }, E("div", { text: "密钥存在 Zotero 的密码库里，不写进设置文件。" }), E("div", { text: "在卡里提问时，论文正文和你的卡会发给这个服务。" })),
+      E("div", { class: "rc-s-note" }, E("div", { text: "密钥存在 Zotero 的密码库里，不写进设置文件。" }), (s.recipient = E("div", { class: "rc-s-recipient" }))),
       s.tRes,
       s.tBar
     );
@@ -386,8 +425,13 @@ var RCSet = {
     s.advBtn.classList.toggle("open", !!open);
   },
   // 服务地址变了（规范形不一样了）：清掉刚填的密钥，按新地址说密钥存没存
+  textRecipient(s) {
+    const host = this.host(s.base.value);
+    RCView.txt(s.recipient, host ? `连接后，论文正文和你的卡会发给 ${host}。` : "填好服务地址后，这里会显示谁会收到论文和卡片。");
+  },
   baseChanged(view) {
     const s = view.s;
+    this.textRecipient(s);
     const n = this.norm(s.base.value);
     if (n === s._baseN) return;
     s._baseN = n;
@@ -411,6 +455,7 @@ var RCSet = {
     s._shownBase = s._baseN; // 这一页展示的服务（断开时核对的就是它）
     for (const x of [s.base, s.key, s.model, s.temp, s.max, s.extra]) this.ferr(x, ""); // 旧的错误提示不留
     s.base.value = c.base;
+    this.textRecipient(s);
     s.model.value = c.model;
     s.temp.value = c.temp;
     s.max.value = c.base && c.max !== 8192 ? String(c.max) : "";
@@ -493,6 +538,7 @@ var RCSet = {
     const d = this.readText(view);
     for (const x of [s.base, s.key, s.model, s.temp, s.max, s.extra]) this.ferr(x, "");
     const was = RCAI.cfg();
+    const rev = RCAI.trev();
     const fail = (input, msg) => {
       if (input) {
         if (input === s.temp || input === s.max || input === s.extra) this.adv(view, true);
@@ -525,13 +571,15 @@ var RCSet = {
       let key = s.key.value.trim();
       if (!key && this.norm(d.base) === this.norm(was.base)) key = await RCAI.key(d.base).catch(() => "");
       if (!live()) return;
+      if (RCAI.trev() !== rev) return this.res(view, s.tRes, "err", ["连接刚在别处改过，请重新测试。"]);
       if (!key) return fail(s.key, this.norm(d.base) === this.norm(was.base) ? "填上这个服务的密钥。" : "换了服务地址，要填这个服务的密钥。");
       const c = { base: d.base, model: d.model, temp: d.temp, max: d.max, extraText: d.extraText, extra: d.extra || {}, ok: false };
       const r = await RCAI.test(c, key);
       if (!live()) return; // 测试时点了断开、或者关了窗口：作废，不提交
       // 从这里开始是提交（排在设置的提交队里）：密钥和设置一起存好，这时关了窗口也做完（只是不再更新界面）
-      const saved = await RCAI.commit(async () => {
+      const saved = await this.commit(async () => {
         if (seq !== s.seq.text) return "gone";
+        if (RCAI.trev() !== rev) return "moved"; // 别处断开或重连过，旧测试不能覆盖新连接
         try {
           await RCAI.setKey(d.base, key);
         } catch (e) {
@@ -542,6 +590,7 @@ var RCSet = {
       });
       if (saved === "ok") s._shownBase = this.norm(d.base);
       if (saved === "gone") return;
+      if (saved === "moved") return view.dead || this.res(view, s.tRes, "err", ["连接刚在别处改过，请重新测试。"]);
       if (saved === "key") return view.dead || fail(s.key, "测试通过了，但密钥没能存进密码库。再试一次。");
       const first = !was.ok;
       // 交给 AI 的方式：真第一次接上（从来没连上过），换成卡里直接问；断开过又接上，恢复断开前你用的；
@@ -620,13 +669,15 @@ var RCSet = {
     const locks = [s.base, s.key, s.model, s.temp, s.max, s.extra, s.tYes, s.tOff, s.pick.btn];
     this.lock(view, locks, true);
     const at = s._discAt || this.norm(RCAI.cfg().base); // 你点“断开”时页面上的那个服务
+    const rev = s._discRev ?? RCAI.trev();
     s._discAt = "";
+    s._discRev = null;
     let before = "web";
     try {
       // 排在设置的提交队里：别的窗口排着的保存先做完，再断开（断开就是最后的状态）
-      const err = await RCAI.commit(async () => {
+      const err = await this.commit(async () => {
         const c = RCAI.cfg();
-        if (this.norm(c.base) !== at) return "moved"; // 排着的时候服务被别处换了：不删别的服务的密钥
+        if (this.norm(c.base) !== at || RCAI.trev() !== rev) return "moved"; // 同一地址也可能已经重新连接
         try {
           await RCAI.setKey(c.base, "");
         } catch (e) {
@@ -859,6 +910,7 @@ var RCSet = {
     }
     // 另一个服务换了地址：刚填的密钥清掉，按新地址说密钥存没存
     s.vBase.addEventListener("input", () => {
+      this.paintVisionMode(view);
       const n = this.norm(s.vBase.value);
       if (n === s._vBaseN) return;
       s._vBaseN = n;
@@ -874,15 +926,36 @@ var RCSet = {
     });
     s.vKey.addEventListener("input", () => s.vPick.reset());
     for (const x of [s.vModel, s.vBase, s.vKey]) x.addEventListener("input", () => this.vDraftNote(view));
+    // 1.6：翻译成哪种语言：一排可以点的语言，最后一个“其他…”自己写
+    s.vLangs = E("div", { class: "rc-s-langs", role: "radiogroup", "aria-label": "翻译成" });
+    for (const [code, ui] of [...RCFig.LANGS.map((x) => [x[0], x[1]]), ["*", "其他…"]]) {
+      const b = E("button", { type: "button", class: "rc-s-lang", role: "radio", text: ui, "data-lang": code });
+      b._code = code;
+      b.addEventListener("click", () => this.setLang(view, code));
+      s.vLangs.append(b);
+    }
+    s.vLangIn = this.input(view, "rc-s-vlang", { type: "text", placeholder: "写语言的名字，例如 Italiano、Tiếng Việt", maxlength: "40", hidden: true, "aria-label": "其他语言" });
+    s.vLangIn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        this.saveLangIn(view);
+      }
+    });
+    s.vLangIn.addEventListener("change", () => this.saveLangIn(view));
+    s.vAuto = this.toggle(view, "自动读图", ReadingCard.pref("fig.autoRead", false), (v) => RCFig.setAuto(v));
+    s.vAutoRow = this.row(view, { cls: "rc-s-autofig", title: "自动读图", desc: "框选后自动发送给看图模型。", right: s.vAuto });
+    s.vNotice = E("div", { class: "rc-s-note" });
     return E(
       "div",
       { class: "rc-s-ed", "data-for": "vision", hidden: true },
-      E("div", { class: "rc-s-note top" }, E("div", { text: "看图模型读出图表里的字，并翻成中文。" }), E("div", { text: "论文全文的翻译在你用的翻译插件里设置。" })),
+      E("div", { class: "rc-s-note top" }, E("div", { text: "看图模型读出图表里的字，翻译以后盖在原图上。" }), E("div", { text: "论文全文的翻译在你用的翻译插件里设置。" })),
       this.field(view, "使用的服务", E("div", { class: "rc-seg2 rc-s-seg", role: "radiogroup", "aria-label": "看图用哪个服务" }, s.segShared, s.segSep), null, "", s.vShared),
       s.vSep,
       this.field(view, "看图模型", s.vModel, s.vPick.btn),
       s.vPick.box,
-      E("div", { class: "rc-s-note" }, E("div", { text: "测试只发一张示例小图；用的时候发你框的那一块图。" })),
+      this.field(view, "翻译成", s.vLangs, null, "读图表时，图里、表里的字都翻成这种语言。点了就换，不用测试。", s.vLangIn),
+      s.vAutoRow,
+      s.vNotice,
       s.vRes,
       s.vBar
     );
@@ -903,7 +976,45 @@ var RCSet = {
         })
         .catch(() => {});
     RCView.hide(s.vOff, !RCFig.vmodel());
+    this.paintLang(view);
     this.paintVisionMode(view);
+  },
+  // 1.6：翻译成哪种语言。点了就存（不用测试）；“其他…”自己写一种，按 Enter 或离开输入框时存，空着就回到原来选的
+  setLang(view, code) {
+    const s = view.s;
+    if (code === "*") {
+      s._langOther = true;
+      this.paintLang(view);
+      s.vLangIn.focus();
+      return;
+    }
+    s._langOther = false;
+    RCFig.setLang(code);
+    this.paintLang(view);
+    this.paintRows(view);
+  },
+  saveLangIn(view) {
+    const s = view.s;
+    const v = s.vLangIn.value.trim();
+    if (v) RCFig.setLang(v);
+    s._langOther = false;
+    this.paintLang(view);
+    this.paintRows(view);
+  },
+  paintLang(view) {
+    const s = view.s;
+    if (!s.vLangs) return;
+    const cur = RCFig.lang();
+    const known = RCFig.LANGS.some((x) => x[0] === cur);
+    const other = !known || !!s._langOther;
+    for (const b of s.vLangs.children) {
+      const on = b._code === "*" ? other : !other && b._code === cur;
+      b.setAttribute("aria-checked", String(on));
+      b.setAttribute("aria-pressed", String(on));
+    }
+    RCView.hide(s.vLangIn, !other);
+    if (!known && view.doc.activeElement !== s.vLangIn) s.vLangIn.value = cur;
+    else if (known && !s._langOther) s.vLangIn.value = "";
   },
   setVMode(view, m) {
     if (view.s.run.vision) return;
@@ -930,7 +1041,9 @@ var RCSet = {
     const c = RCAI.cfg();
     let keyGone = c.ok && s.keyText === false;
     const keyUnread = c.ok && s.loaded && s.keyText === null;
-    RCView.txt(s.vShared, sep ? "看图用这里填的服务和密钥，文字模型的温度、附加参数不带过来。" : !c.ok ? "文字模型还没连接：先连接它，或者选“使用另一个服务”。" : keyGone ? `用 ${this.host(c.base)}，但它的密钥不在了：先在文字模型那里重新填一次。` : keyUnread ? `用 ${this.host(c.base)}，但这会儿读不到它的密钥（密码库出错），关掉设置再打开试试。` : `用 ${this.host(c.base)}，密钥已保存。`);
+    const host = RCAI.host(sep ? s.vBase.value : c.base);
+    RCView.txt(s.vNotice, host ? `测试只发一张示例小图给 ${host}。读图时才发你框的那一块。` : "填好地址后会显示接收图片的服务器。");
+    RCView.txt(s.vShared, sep ? (host ? `看图用 ${host} 和这里填的密钥。` : "填入看图服务的地址和密钥。") : !c.ok ? "先连接文字模型，或者选“使用另一个服务”。" : keyGone ? `用 ${host}，但它的密钥不在了。先在文字模型那里重新填一次。` : keyUnread ? `用 ${host}，但这会儿读不到它的密钥（密码库出错），关掉设置再打开试试。` : `用 ${host}，密钥已保存。`);
     keyGone = keyGone || keyUnread;
     s.vShared.classList.toggle("warn", !sep && (!c.ok || keyGone));
     this.paintVisionBtn(view);
@@ -979,7 +1092,7 @@ var RCSet = {
     this.lock(view, locks, true);
     s.edVision.classList.add("run");
     this.paintVisionBtn(view);
-    this.res(view, s.vRes, "run", ["正在发一张示例小图…"]);
+    this.res(view, s.vRes, "run", [`正在发一张示例小图给 ${RCAI.host(base || RCAI.cfg().base)}…`]);
     try {
       if (sep) {
         key = s.vKey.value.trim() || (await RCAI.key(base, "v").catch(() => ""));
@@ -996,7 +1109,7 @@ var RCSet = {
       if (!/reading/i.test(texts) && !/noise/i.test(texts)) throw Object.assign(new Error("没读出示例图里的字：它可能看不了图。换一个能看图的模型。"), { rcKind: "fig-see" });
       // 从这里开始是提交（排在设置的提交队里，和文字模型的保存不交错）：关了窗口也做完
       let oldLeft = false;
-      const saved = await RCAI.commit(async () => {
+      const saved = await this.commit(async () => {
         if (seq !== s.seq.vision) return "gone";
         if (!sep && RCAI.trev() !== trev0) return "moved"; // 共用：测的那一版文字连接已经换了
         if (sep)
@@ -1006,6 +1119,7 @@ var RCSet = {
             return "key";
           }
         const oldV = RCFig.vbase();
+        if (this.norm(oldV) !== this.norm(sep ? base : "")) RCFig.resetAuto();
         ReadingCard.setPref("ai.vmodel", model);
         ReadingCard.setPref("ai.vbase", sep ? base : "");
         ReadingCard.setPref("ai.vok", !!sep);
@@ -1066,7 +1180,7 @@ var RCSet = {
     this.lock(view, locks, true);
     let err = "";
     try {
-      err = await RCAI.commit(async () => {
+      err = await this.commit(async () => {
         const vb = RCFig.vbase();
         if (vb)
           try {
@@ -1074,6 +1188,7 @@ var RCSet = {
           } catch (e) {
             return e.message || String(e);
           }
+        RCFig.resetAuto();
         for (const k of ["ai.vmodel", "ai.vbase", "ai.vok", "ai.vstale"]) ReadingCard.setPref(k, k === "ai.vmodel" || k === "ai.vbase" ? "" : false);
         RCAI.bump();
         return "";
@@ -1102,7 +1217,7 @@ var RCSet = {
     s.mToken = this.input(view, "rc-s-mtoken", { type: "password", placeholder: "粘贴 MinerU 的令牌" });
     s.mPeek = this.peek(view, s.mToken);
     s.mRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
-    s.mOff = B({ kind: "ghost", cls: "rc-s-moff", text: "删掉令牌", hidden: true, onclick: () => this.confirm(view, s.mBar, "删掉以后，表格只由看图模型读一遍。", "删掉", () => this.saveToken(view, "")) });
+    s.mOff = B({ kind: "ghost", cls: "rc-s-moff", text: "删掉令牌", hidden: true, onclick: () => this.confirm(view, s.mBar, "删掉以后，表格上的“核对数字”就用不了了。", "删掉", () => this.saveToken(view, "")) });
     s.mYes = B({ kind: "primary", cls: "rc-s-myes", text: "保存令牌", disabled: true, onclick: () => this.saveToken(view, s.mToken.value.trim()) });
     s.mBar = E("div", { class: "rc-s-bar" }, s.mOff, E("span", { class: "rc-grow" }), s.mYes);
     s.mToken.addEventListener("input", () => (s.mYes.disabled = !s.mToken.value.trim()));
@@ -1117,8 +1232,8 @@ var RCSet = {
     return E(
       "div",
       { class: "rc-s-ed", "data-for": "table", hidden: true },
-      E("div", { class: "rc-s-note top" }, E("div", { text: "MinerU 再读一遍表格，和看图模型逐格对照。" }), E("div", { text: "读得不一样的格子，再请看图模型对着原图复核。" })),
-      E("div", { class: "rc-s-warn" }, this.icon(view, "up", "rc-s-warni"), E("span", { text: "开启后，你框的表格图片也会上传到 mineru.net。" })),
+      E("div", { class: "rc-s-note top" }, E("div", { text: "读表格以后，表格上面有一个“用 MinerU 核对数字”：点了，MinerU 免费再读一遍表里的数，和看图模型读的逐个对照；对不上的，再请看图模型对着原图复核。" }), E("div", { text: "文字格不比：看图模型读字、翻译本来就更准。不点就不用 MinerU。" })),
+      E("div", { class: "rc-s-warn" }, this.icon(view, "up", "rc-s-warni"), E("span", { text: "点“核对数字”时，那张表格的图片会上传到 mineru.net。" })),
       this.field(view, "MinerU 令牌", s.mToken, s.mPeek, "", link, E("div", { class: "rc-s-fh", text: "免费申请，每天的额度以 MinerU 页面为准。令牌存在 Zotero 的密码库里。" })),
       s.mRes,
       s.mBar
@@ -1138,7 +1253,7 @@ var RCSet = {
     s.run.table = true;
     this.lock(view, [s.mToken, s.mOff, s.mYes], true);
     try {
-      await RCMinerU.setToken(t);
+      await this.commit(() => RCMinerU.setToken(t));
     } catch (e) {
       return this.res(view, s.mRes, "err", [(t ? "没存成：" : "没删掉：") + (e.message || e)]);
     } finally {
@@ -1154,7 +1269,7 @@ var RCSet = {
     s.mPeek._sync();
     s.mYes.disabled = true;
     this.paintTable(view);
-    this.res(view, s.mRes, t ? "ok" : "info", [t ? (RCFig.ready() ? "令牌存好了，下次读表格会自动核对。" : "令牌存好了。设好看图模型以后就能核对。") : "令牌删掉了。表格只由看图模型读一遍。"]);
+    this.res(view, s.mRes, t ? "ok" : "info", [t ? (RCFig.ready() ? "令牌存好了。读表格以后，点表格上的“用 MinerU 核对数字”就会用它。" : "令牌存好了。设好看图模型以后就能核对。") : "令牌删掉了。表格只由看图模型读一遍。"]);
     this.paintRows(view);
   },
 
@@ -1260,7 +1375,7 @@ var RCSet = {
       b.classList.toggle("on", t === k);
     }
     s.tgApi.disabled = !ready;
-    RCView.txt(s.tgApi._d, ready ? "把论文正文和你的卡发给文字模型的服务，回答写在卡里。" : "先在上面连接文字模型。");
+    RCView.txt(s.tgApi._d, ready ? `把论文正文和你的卡发给 ${this.host(RCAI.cfg().base)}，回答写在卡里。` : "先在上面连接文字模型。");
     const tp = ReadingCard.topic();
     RCView.txt(s.tpVal, tp || "未填写");
     s.tpVal.classList.toggle("none", !tp);
@@ -1268,7 +1383,121 @@ var RCSet = {
     s.aiSw._set(ReadingCard._showAI !== false);
   },
 
-  /* ---------- 第三节：更新 ---------- */
+  /* ---------- 第三节：外观 ---------- */
+  secAppearance(view) {
+    const E = (...a) => this.E(view, ...a);
+    const s = view.s;
+    const group = (cls, label, buttons) => E("div", {
+      class: cls, role: "radiogroup", "aria-label": label,
+      onkeydown: (e) => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const b = buttons[(buttons.indexOf(e.target) + d + buttons.length) % buttons.length];
+        b.focus();
+        b.click();
+      },
+    }, ...buttons);
+    const names = { sun: "日光橙", cobalt: "钴蓝", teal: "青绿", berry: "莓粉", grape: "葡萄紫", graphite: "石墨" };
+    s.accentName = E("span", { class: "rc-s-rd" });
+    s.swatches = Object.entries(names).map(([id, name]) => {
+      const b = E("button", {
+        type: "button", class: "rc-s-swatch", role: "radio", "data-accent": id, "aria-label": name, title: name,
+        onclick: () => {
+          this.customColor(view, false);
+          RCTheme.set(id);
+        },
+      }, E("span", {}, this.icon(view, "check")));
+      b.style.setProperty("--rc-s-chip", RCTheme.presets[id]);
+      return b;
+    });
+    s.custom = E("button", {
+      type: "button", class: "rc-s-custom", "aria-controls": "rc-s-custom-ed",
+      onclick: () => this.customColor(view, s.customEd.hidden),
+    }, "自定义", this.icon(view, "chevron", "rc-s-chev"));
+    s.hue = E("input", {
+      type: "range", class: "rc-s-hue", min: "0", max: "360", step: "1", "aria-label": "色相",
+      oninput: () => RCTheme.set(RCTheme.fromHue(Number(s.hue.value))),
+    });
+    const restore = () => {
+      this.ferr(s.hex, "");
+      s.hex.value = RCTheme.hex(RCTheme.get());
+    };
+    s.hex = this.input(view, "rc-s-hex", {
+      type: "text", "aria-label": "十六进制颜色", placeholder: "#EA6A1F",
+      oninput: () => {
+        const m = s.hex.value.trim().match(/^#?([0-9a-f]{6})$/i);
+        this.ferr(s.hex, m ? "" : "输入 6 位颜色代码，例如 #EA6A1F。");
+        if (m) RCTheme.set("#" + m[1].toUpperCase());
+      },
+      onblur: restore,
+      onkeydown: (e) => {
+        if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+        e.preventDefault();
+        if (e.key === "Escape" || !s.hex.hasAttribute("aria-invalid")) s.hex.blur();
+      },
+    });
+    s.hex._err = E("div", { class: "rc-s-ferr", id: "rc-s-hex-error", role: "alert", hidden: true });
+    const reset = RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-reset", text: "恢复默认", onclick: () => {
+      RCTheme.set("sun");
+      restore();
+      this.customColor(view, false);
+      s.custom.focus();
+    } });
+    s.customEd = E("div", { class: "rc-s-custom-ed", id: "rc-s-custom-ed", hidden: !!RCTheme.presets[RCTheme.get()] },
+      E("div", { class: "rc-s-color-inputs" }, s.hue, s.hex, reset), s.hex._err);
+    s.colorNote = E("div", { class: "rc-s-fh rc-s-color-note", role: "status", hidden: true });
+    const picker = E("div", { class: "rc-s-colors" },
+      E("div", { class: "rc-s-color-title" }, E("span", { class: "rc-s-rt", text: "强调色" }), s.accentName, s.custom),
+      E("div", { class: "rc-s-palette" }, group("rc-s-chips", "强调色预设", s.swatches)),
+      s.customEd, s.colorNote);
+    s.glowName = E("span", { class: "rc-s-rd" });
+    const preview = E("div", { class: "rc-s-preview" },
+      E("div", { class: "rc-s-preview-head" },
+        E("span", { class: "rc-s-preview-time" }, E("strong", { text: "16" }), E("span", { text: ":" }), "13"),
+        E("span", { class: "rc-s-preview-over", text: "超 1 分" })),
+      E("div", { class: "rc-s-preview-card" }, E("strong", { text: "3" }), "在哪里、谁、多少人、什么时候？"),
+      E("div", { class: "rc-s-preview-head" }, E("span", { class: "rc-s-preview-ball" }), s.glowName));
+    s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
+      E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
+    s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
+    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果",
+      E("div", { class: "rc-s-group" }, E("div", { class: "rc-s-color-row" }, picker, preview), s.motionRow),
+      E("div", { class: "rc-s-rd", text: "改完立刻生效，不用按保存。" }));
+  },
+  customColor(view, open) {
+    RCView.hide(view.s.customEd, !open);
+    RCView.attr(view.s.custom, "aria-expanded", String(open));
+  },
+  paintAppearance(view) {
+    const s = view.s;
+    if (view.dead || !s.motionRow) return;
+    const pref = RCTheme.get(), hex = RCTheme.hex(pref), motion = RCMotion.get();
+    const custom = !RCTheme.presets[pref];
+    const selected = (b, on, tabbable = on) => {
+      RCView.attr(b, "aria-checked", String(on));
+      b.tabIndex = tabbable ? 0 : -1;
+    };
+    for (const b of s.swatches) selected(b, b.dataset.accent === pref, custom ? b === s.swatches[0] : b.dataset.accent === pref);
+    RCView.txt(s.accentName, custom ? hex : s.swatches.find((b) => b.dataset.accent === pref).title);
+    RCView.txt(s.glowName, RCTheme.warmGlow(pref) ? "配暖光 AI" : "配冷光 AI");
+    RCView.attr(s.custom, "aria-pressed", String(custom));
+    RCView.attr(s.custom, "aria-expanded", String(!s.customEd.hidden));
+    if (view.doc.activeElement !== s.hex) s.hex.value = hex;
+    if (view.doc.activeElement !== s.hue) s.hue.value = RCTheme.hue(hex);
+    const note = custom ? RCTheme.warning(hex) : "";
+    RCView.txt(s.colorNote, note);
+    RCView.hide(s.colorNote, !note);
+    for (const b of s.motions) {
+      selected(b, b.dataset.motion === motion);
+      RCView.attr(b, "aria-pressed", String(b.dataset.motion === motion));
+    }
+    const reduced = view.doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    RCView.txt(s.motionRow._d, reduced ? "系统已开启减少动态效果，当前动效已关闭。" :
+      { rich: "保留小球、数字和卡片的全部动效。", subtle: "只保留光晕呼吸和淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
+  },
+
+  /* ---------- 第四节：更新 ---------- */
   secUpdate(view) {
     const E = (...a) => this.E(view, ...a);
     const s = view.s;
@@ -1368,7 +1597,7 @@ var RCSet = {
     RCView.hide(s.uBackBar, false);
   },
 
-  /* ---------- 第四节：关于 ---------- */
+  /* ---------- 第五节：关于 ---------- */
   secAbout(view) {
     const E = (...a) => this.E(view, ...a);
     const link = (cls, icon, title, desc, fn) => this.row(view, { cls: "rc-s-about " + cls, title, desc, right: E("span", { class: "rc-s-rr" }, this.icon(view, icon, icon === "chevron" ? "rc-s-chev" : "rc-s-chev2")), click: fn });

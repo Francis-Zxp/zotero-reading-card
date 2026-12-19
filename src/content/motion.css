@@ -1,0 +1,95 @@
+/* 三档动效共用 motion.js 的根属性。可见性由卡片自己的观察器维护。 */
+.rc-orb-btn { overflow: visible; }
+.rc-orb { isolation: isolate; }
+.rc-orb::before, .rc-liquid, .rc-liquid::before, .rc-liquid::after, .rc-smile, .rc-eyes { position: absolute; inset: 0; pointer-events: none; }
+.rc-orb::before { content: ""; z-index: 1; border-radius: 50%; box-shadow: inset 0 1px 1px #ffffffa0; }
+.rc-liquid { overflow: hidden; border-radius: 50%; }
+.rc-liquid::before, .rc-liquid::after { content: ""; }
+.rc-liquid::before { inset: -15%; background: radial-gradient(circle at 27% 33%,var(--rc-glow-1),transparent 49%), radial-gradient(circle at 75% 65%,var(--rc-glow-3),transparent 50%); }
+.rc-liquid::after { background: radial-gradient(ellipse at 38% 18%,#ffffffa8,transparent 37%); }
+.rc-eyes, .rc-smile { display: none; color: rgba(11,18,32,.85); }
+.rc-eyes { align-items: center; justify-content: center; gap: 18%; }
+.rc-eyes::before, .rc-eyes::after { content: ""; width: 12%; height: 22%; border-radius: 999px; background: currentColor; }
+.rc-smile { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.85; }
+.rc-orb-btn[data-state="offline"] .rc-orb > *, .rc-orb-btn[data-state="offline"] .rc-orb::before { display: none; }
+.rc-orb-btn[data-state="error"] .rc-orb::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--rc-err); border-radius: 50%; }
+.rc .rc-orb-btn[data-state="error"] .rc-orb { background: var(--rc-ink-3); }
+.rc-orb-btn[data-state="error"] .rc-liquid { display: none; }
+.rc[data-rc-motion="rich"] .rc-orb-btn:is([data-state="read"],[data-state="think"],[data-state="write"],.celebrate) .rc-orb { transform: scale(1.2); }
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="read"] .rc-eyes,
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing):hover .rc-eyes { display: flex; transform: translate(var(--look-x,0),var(--look-y,0)); }
+.rc[data-rc-motion="rich"] .rc-orb-btn.celebrate .rc-smile { display: block; }
+.rc[data-rc-motion="rich"] .rc-orb-btn:is(.celebrate,.connected,[data-state="read"]) .rc-orb::after {
+  content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid var(--rc-glow-2);
+  animation: rc-ripple 800ms var(--rc-ease) both;
+}
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="think"] .rc-orb::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--rc-glow-1);
+}
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="think"] .rc-orb::after,
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"]:is([data-state="read"],[data-state="think"]) .rc-liquid::before { animation: rc-orbit 800ms linear infinite; }
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="read"] .rc-eyes { animation: rc-read 2400ms linear infinite; }
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="read"] .rc-liquid { animation: rc-liquid 800ms ease-in-out infinite alternate; }
+.rc:not([data-rc-motion="off"]) .rc-orb-btn[data-rc-visible="1"]:is([data-state="read"],[data-state="think"],[data-state="write"]) .rc-orb::before {
+  box-shadow: inset 0 1px 1px #ffffffa0, 0 0 .8em color-mix(in srgb,var(--rc-glow-2) 58%,transparent);
+  animation: rc-breathe 800ms ease-in-out infinite alternate;
+}
+.rc[data-rc-motion="rich"] .rc-orb-btn.drawing .rc-orb { transform: rotate(-20deg) scaleX(1.08); }
+.rc[data-rc-motion="rich"] .rc-orb-btn.drawing .rc-liquid::after { background: linear-gradient(90deg,transparent,#fff9,transparent); animation: rc-flow 320ms ease-out reverse; }
+.rc[data-rc-motion="rich"] .rc-orb-btn.connected .rc-orb { animation: rc-flood 320ms var(--rc-ease) both; }
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="error"] .rc-orb,
+.rc[data-rc-motion="rich"] .rc-dock-connect[data-result="err"] .rc-dock-key { animation: rc-shake 320ms ease-out; }
+.rc[data-rc-motion="rich"] .rc-dock-connect[data-result="err"] .rc-dock-error { animation: rc-ai-rise 200ms var(--rc-ease); }
+.rc[data-rc-motion="rich"] .rc-dock[data-state="run"]::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  border: 1.5px solid var(--rc-glow-1); animation: rc-trace 800ms linear both;
+}
+.rc[data-rc-motion="rich"] :is(.rc-suggestion, .rc-dock-tray, .rc-overnote) { animation: rc-ai-rise 200ms var(--rc-ease); }
+.rc:not([data-rc-motion="off"]) :is(.rc-verdict, .rc-chat-meta) { animation: rc-ai-fade 120ms var(--rc-ease); }
+.rc[data-rc-motion="rich"] .rc-ok[data-ring="done"] .rc-ok-ck path,
+.rc[data-rc-motion="rich"] .rc-dock-ok path { animation: rc-strike 200ms var(--rc-ease); }
+.rc[data-rc-motion="rich"] .rc-fx-new .rc-tdot { animation: rc-stamp 320ms var(--rc-ease) both; animation-delay: calc(var(--i,0) * 60ms); }
+.rc[data-rc-motion="rich"] .rc-swap-wrong, .rc[data-rc-motion="rich"] .rc-swap-right { display: inline-block; }
+.rc[data-rc-motion="rich"] .rc-swap-wrong { animation: rc-strike 200ms ease-out; }
+.rc[data-rc-motion="rich"] .rc-swap-right { animation: rc-ai-fade 200ms 120ms both; }
+.rc-skeleton { display: grid; gap: .57em; overflow: hidden; position: relative; }
+.rc-skeleton i { height: .57em; border-radius: .29em; background: var(--rc-well-2); }
+.rc-skeleton i:nth-child(2) { width: 83%; }
+.rc-skeleton i:last-child { width: 66%; }
+.rc[data-rc-motion="rich"] .rc-chat[data-rc-visible="1"] .rc-skeleton::before {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(100deg,transparent,color-mix(in srgb,var(--rc-glow-1) 23%,transparent),transparent);
+  animation: rc-ai-flow 800ms linear infinite;
+}
+.rc-fx.drawn .rc-fx-issue { position: relative; }
+.rc-fx.drawn .rc-fx-issue::after { content: ""; position: absolute; left: 1.86em; bottom: 0; right: 0; height: 1px; background: var(--pdf-color,var(--rc-ink-3)); transform-origin: left; }
+.rc[data-rc-motion="rich"] .rc-fx.drawn .rc-fx-issue::after { animation: rc-underline 320ms var(--draw-delay,0ms) both; }
+.rc[data-rc-motion="rich"] .rc-fx.drawn .rc-tdot::after {
+  content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; color: var(--pdf-color,currentColor);
+  background: currentColor; box-shadow: 0 0 8px currentColor; animation: rc-fly 350ms var(--draw-delay,0ms) both;
+}
+@keyframes rc-orbit { to { transform: rotate(1turn); } }
+@keyframes rc-breathe { from { opacity: .32; } to { opacity: 1; } }
+@keyframes rc-stamp { from { opacity: 0; transform: scale(1.48); } 62% { transform: scale(.92); } }
+@keyframes rc-underline { from { transform: scaleX(0); } }
+@keyframes rc-ripple { from { opacity: .8; transform: scale(.85); } to { opacity: 0; transform: scale(1.85); } }
+@keyframes rc-fly { 0% { opacity: 0; } 10%,75% { opacity: 1; } to { opacity: 0; transform: translate(-38px,-8px); } }
+@keyframes rc-strike { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes rc-shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
+@keyframes rc-liquid { from { transform: scale(1,.95); } to { transform: rotate(45deg) scale(.94,1); } }
+@keyframes rc-flood { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
+@keyframes rc-read {
+  0%,100% { transform: translate(-11%,-9%); }
+  26% { transform: translate(11%,-9%); }
+  32% { transform: translate(-11%,0); }
+  58% { transform: translate(11%,0); }
+  65% { transform: translate(-11%,9%); }
+  91% { transform: translate(11%,9%); }
+  95% { transform: scaleY(.08); }
+}
+@keyframes rc-trace {
+  from { clip-path: inset(0 85% 75% 0); }
+  42% { clip-path: inset(0 0 75% 85%); }
+  50% { clip-path: inset(75% 0 0 85%); }
+  92% { clip-path: inset(75% 85% 0 0); opacity: 1; }
+  to { clip-path: inset(0 85% 75% 0); opacity: 0; }
+}

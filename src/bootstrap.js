@@ -23,11 +23,11 @@ async function startup({ id, version, rootURI }, reason) {
   const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
-  Services.scriptloader.loadSubScript(rootURI + "content/readingcard.js");
+  for (const file of ["theme.js", "motion.js", "readingcard.js"]) Services.scriptloader.loadSubScript(rootURI + "content/" + file);
   // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
   try {
     Services.scriptloader.loadSubScript(rootURI + "content/ai.js");
-    RCPane.register(rootURI); // Zotero 设置里的“读论文提问卡”一页
+    RCPane.register(rootURI, version); // Zotero 设置里的“读论文提问卡”一页
   } catch (e) {
     Zotero.logError(e);
   }
@@ -88,6 +88,19 @@ async function shutdown(data, reason) {
   if (reason === APP_SHUTDOWN) return;
   if (R) {
     R.shutdown();
+    // 注销分区的通知逐个异步送达。新版注册同名分区前，让还在用旧回调的阅读器先移除它。
+    if (R._paneID) {
+      for (const win of Zotero.getMainWindows()) {
+        for (const el of win.document.querySelectorAll("item-pane-custom-section[data-pane]")) {
+          if (el.dataset.pane !== R._paneID) continue;
+          try {
+            el.closest("item-details")?.renderCustomSections?.();
+          } catch (e) {
+            Zotero.logError(e);
+          }
+        }
+      }
+    }
     ReadingCard = undefined;
   }
   if (rcUpd()) RCUpdater = undefined;

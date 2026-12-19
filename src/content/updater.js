@@ -62,6 +62,7 @@ var RCUpdater = (function () {
   const ERR = {};
   for (const k in AddonManager) if (k.startsWith("ERROR_") && typeof AddonManager[k] == "number") ERR[AddonManager[k]] = k;
   const pick = (L) => (L ? { version: L.version, notes: L.notes || "", date: L.date || "" } : null);
+  const verified = new WeakMap(); // 安装器 → 下载时核过的 sha256，放行前再核一次原件
 
   const U = {
     o: null,
@@ -264,7 +265,7 @@ var RCUpdater = (function () {
         const dir = await this.dir();
         if (this._dead) return this.state;
         this._remote = !!dir && this.isRemote(dir);
-        const waiting = !!(this._pending || this._resume); // 已经有一版在等着换：查不到发布文件夹时状态不改（网盘断开、U 盘拔了也照样等空下来换）
+        const waiting = !!(this._pending || this._resume); // 查不到发布文件夹时保留已有暂存，放行前另查原件
         if (!dir) return waiting ? this.state : this.set({ status: "off", why: "没有设发布文件夹" });
         if (this.state.status !== "ready") this.set({ status: "checking" });
         let L;
@@ -315,8 +316,7 @@ var RCUpdater = (function () {
         this._pending = inst;
         this._info = pick(L);
         if (this.pref("auto", true)) {
-          await this.stage(inst);
-          if (this._dead) return this.state;
+          if (!(await this.stage(inst))) return this.state;
           this.set({ status: "ready", latest: this._info });
           this.watchIdle();
         } else {
@@ -518,6 +518,7 @@ var RCUpdater = (function () {
       if (inst.state !== AddonManager.STATE_DOWNLOADED || inst.error) throw bad("Zotero 不认这个安装包（" + (ERR[inst.error] || inst.error || inst.state) + "）");
       if (!inst.addon || inst.addon.id !== this.o.id) throw bad("安装包不是这个插件的（" + (inst.addon && inst.addon.id) + "）");
       if (inst.addon.version !== L.version) throw bad("安装包里的版本号 " + inst.addon.version + " 和 latest.json 的 " + L.version + " 不一致");
+      verified.set(inst, hex);
       inst.addListener({
         onInstallFailed: (i) => this.failed(i, "安装失败"),
         onInstallCancelled: (i) => this.failed(i, "安装被取消", true),
@@ -543,16 +544,24 @@ var RCUpdater = (function () {
     /* 先暂存：Zotero 退出再开时自动装上；在这之前空下来就当场换 */
     async stage(inst) {
       await this.backup(); // 下次启动才换上的，也先把现在这一版存一份
+      if (this._dead || this._pending !== inst) return false;
       // postpone 时 Zotero 会回调升级监听（offer），记下是自己在暂存哪一版，offer 认得出来
       this._staging = String((inst.addon && inst.addon.version) || inst.version || "");
       try {
         await inst.postpone();
       } catch (e) {
-        this.o.log("暂存失败（不要紧，空下来时直接装）：" + e);
+        this.o.log("暂存失败：" + e);
       } finally {
         this._staging = "";
       }
+      // Gecko 暂存失败时也会正常返回，此前 onInstallFailed 已经清空了 _pending。
+      if (this._dead || this._pending !== inst) return false;
       if (inst.state === AddonManager.STATE_POSTPONED) this.mark(this._info, true);
+      else if (inst.state !== AddonManager.STATE_DOWNLOADED) {
+        this.failed(inst, "暂存安装包失败");
+        return false;
+      }
+      return true;
     },
 
     mark(info, staged) {
@@ -612,7 +621,8 @@ var RCUpdater = (function () {
       if (this._idleT || this._dead) return;
       const tick = () => {
         this._idleT = 0;
-        if (this._dead || this._applying || (!this._pending && !this._resume) || !this.pref("auto", true)) return;
+        if (this._dead || this._applying || (!this._pending && !this._resume)) return;
+        if (!this.pref("auto", true) && (!this._resume || this._resumeBg)) return; // 手动从文件安装的仍要等空闲
         const b = this.busy(opts);
         if (!b) {
           this.apply();
@@ -678,7 +688,7 @@ var RCUpdater = (function () {
         // 有卡没存上：这次不换。暂存的留着（没暂存的现在暂存），下次启动 Zotero 一定是新版；在这之前存好了、空下来了，再试一次
         this._applying = false;
         const inst = this._pending;
-        if (inst && inst.state !== AddonManager.STATE_POSTPONED) await this.stage(inst);
+        if (inst && inst.state !== AddonManager.STATE_POSTPONED && !(await this.stage(inst))) return false;
         this._quietSince = Date.now();
         this.set({ status: "ready", latest: info, why: "有卡没存上，先不换（" + (r.why || "还有没存的字") + "），下次启动再换" });
         this.watchIdle();
@@ -687,7 +697,8 @@ var RCUpdater = (function () {
       const carry = r.carry;
       // 1.4.1：别处来的那份（Zotero 下载的、从文件装的），放行之前再看一眼还在不在暂存。被取消了、Zotero 放在临时文件夹里的下载没了，
       // 放行也装不上（Zotero 只记一句警告），卡就一直停在“正在换新版…”。不在了就不等它，重新查一次
-      if (!this._pending && this._resume && !(await this.installOf(info.version))) {
+      const candidate = this._pending || (await this.installOf(info.version));
+      if (!candidate) {
         if (this._dead) return false;
         this.o.log("要换的 " + info.version + " 已经不在暂存状态了，不等它，重新查");
         this.resumeGone(null, "");
@@ -696,6 +707,28 @@ var RCUpdater = (function () {
       }
       if (this._dead) return false;
       await this.backup();
+      // Gecko 会先卸载旧版，再从原件重新拷贝。原件不可用时保留暂存，不能在这次会话里放行。
+      let available = false;
+      try {
+        const bytes = await IOUtils.read(candidate.file.path);
+        available = !!bytes.byteLength && (!verified.has(candidate) || (await this.sha256(bytes)) === verified.get(candidate));
+      } catch (e) {}
+      if (this._dead || !this._applying) return false;
+      if (this._info !== info) {
+        this._applying = false;
+        this.watchIdle();
+        return false;
+      }
+      if (!available) {
+        this._applying = false;
+        if (candidate.state === AddonManager.STATE_POSTPONED) {
+          this.set({ status: "ready", why: "安装包原件不可用，重启 Zotero 时用暂存的版本" });
+        } else {
+          await this.drop();
+          this.set({ status: "error", why: "安装包原件不可用，请重新检查更新" });
+        }
+        return false;
+      }
       this.setPref("justUpdated", JSON.stringify({ from: this.o.version, to: info.version, notes: info.notes || "", at: Date.now(), carry }));
       try {
         const inst = this._pending;
