@@ -767,6 +767,11 @@ Object.assign(RCFig, {
     ReadingCard.eachView((v) => v.body.querySelectorAll(".rc-fig-auto").forEach((el) => (el.checked = on)));
     for (const v of RCPane.views) v.s?.vAuto?._set(on);
   },
+  setPDF(on) {
+    ReadingCard.setPref("fig.showOnPDF", on);
+    for (const v of RCPane.views) v.s?.vPDF?._set(on);
+    ReadingCard.eachView((v) => this.syncPDF(v));
+  },
   resetAuto() {
     ReadingCard.setPref("fig.needsConfirm", true);
     this.setAuto(false);
@@ -1439,8 +1444,9 @@ Object.assign(RCFig, {
     return { bg: rgb(bg), ink: ch[0].length >= 3 ? rgb([med(ch[0]), med(ch[1]), med(ch[2])]) : "" };
   },
   // 浅色保持原来的选色。深色按整张图的滤镜换算，再检查文字和底板的对比。
-  inkOn(x, node) {
+  inkOn(x, node, pdf = false) {
     const lum = (s, dark = false) => {
+      if (/^#[0-9a-f]{6}$/i.test(s)) s = s.slice(1).match(/../g).map(h => parseInt(h, 16)).join(",");
       const m = String(s || "").match(/(\d+),\s*(\d+),\s*(\d+)/);
       if (!m) return null;
       const f = (v) => {
@@ -1452,6 +1458,7 @@ Object.assign(RCFig, {
     };
     const ratio = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     const lb = lum(x.bg), li = lum(x.ink);
+    if (pdf) return li !== null && lb !== null && ratio(li, lb) >= 4.5 ? x.ink : ratio(0, lb ?? 1) >= 4.5 ? "#000" : "#fff";
     const light = li !== null && lb !== null && ratio(li, lb) >= 3 ? x.ink : lb !== null && lb < .25 ? "#ffffff" : "";
     if (!node) return light;
     if (light) node.style.color = light;
@@ -1714,6 +1721,7 @@ Object.assign(RCFig, {
     }
   },
   unregister() {
+    ReadingCard.eachView((v) => this.clearPDF(v));
     this._cropEvents?.abort();
     try {
       if (this._menu) Zotero.Reader.unregisterEventListener("createAnnotationContextMenu", this._menu);
@@ -1741,6 +1749,159 @@ Object.assign(RCFig, {
     const ann = pdf && pdf.att ? this.lastImageAnn(pdf.att) : null;
     if (!ann) return RCView.feed(view, "先用阅读器工具栏的“选择区域”框住一张图或表，再点“读图表”。也可以在框好的那一块上点右键，选“翻译这张图 / 表”。", false, true);
     return this.offer(view, ann, ask, allowAuto);
+  },
+
+  // 卡片里的原点在框图左上角，PDF 在左下角。先还原为 PDF 坐标，再乘这一页的
+  // viewport 矩阵。文字、底板和两者之间的空隙同步旋转、缩放。
+  pdfMatrix([a, b, c, d, e, f], [x0, y0, x1, y1], w, h) {
+    const sx = (x1 - x0) / w, sy = (y0 - y1) / h;
+    return [a * sx, b * sx, c * sy, d * sy, a * x0 + c * y1 + e, b * x0 + d * y1 + f];
+  },
+  // 只重建排好版的字和同一段的底板。卡片上移到图外的内容（例如图注）不擦掉 PDF 原文。
+  pdfLayer(doc, ov, transform, rect, theme) {
+    const layer = doc.createElement("div");
+    layer.className = "rc-pdf-fig";
+    layer.setAttribute("aria-hidden", "true");
+    const { w, h } = ov._paper;
+    Object.assign(layer.style, {
+      position: "absolute", left: "0", top: "0", zIndex: "4", width: w + "px", height: h + "px",
+      pointerEvents: "none", userSelect: "none", overflow: "hidden", transformOrigin: "0 0",
+      transform: "matrix(" + this.pdfMatrix(transform, rect, w, h).join(",") + ")",
+    });
+    const words = new Set([...ov.querySelectorAll(".rc-figl")].map(n => n._x));
+    const paper = String(theme?.background || "");
+    const themed = /^#[\da-f]{6}$|^rgb\([\d, ]+\)$/i.test(paper);
+    for (const node of ov.children) {
+      const x = node._x;
+      if (!words.has(x)) continue;
+      const copy = doc.createElement("div"), css = ov.ownerDocument.defaultView.getComputedStyle(node);
+      copy.className = node.className;
+      copy.textContent = node.textContent;
+      // 不从侧栏带入动画、事件或悬浮按钮。尺寸取变换前的样式，避免把缩放算两遍。
+      for (const key of ["display", "left", "top", "width", "height", "fontFamily", "fontWeight", "fontSize",
+        "lineHeight", "writingMode", "whiteSpace", "padding", "borderRadius", "alignItems", "justifyContent", "boxShadow"])
+        copy.style[key] = css[key];
+      const bg = themed ? paper : x.bg || x._bg || "#ffffff";
+      Object.assign(copy.style, {
+        position: "absolute", pointerEvents: "none", boxSizing: "border-box", backgroundColor: bg,
+        color: this.inkOn({ bg, ink: themed ? theme.foreground : x.ink }, null, true),
+      });
+      if (node.classList.contains("dim")) {
+        copy.style.outline = "1px dashed currentColor";
+        copy.style.outlineOffset = "-1px";
+        const q = doc.createElement("span");
+        q.textContent = "?";
+        Object.assign(q.style, { marginLeft: "3px", width: "13px", textAlign: "center", writingMode: "horizontal-tb" });
+        copy.append(q);
+      }
+      layer.append(copy);
+    }
+    return layer;
+  },
+  fadePDF(view) {
+    for (const [layer, ov] of view._pdf?.layers || []) {
+      layer.style.transition = view.root.dataset.rcMotion === "off" ? "none" : "opacity 120ms ease-out";
+      layer.style.opacity = ov.closest(".peek, .raw") ? "0" : "1";
+    }
+  },
+  clearPDF(view) {
+    const pdf = view._pdf;
+    if (!pdf) return;
+    view._pdf = null;
+    for (const off of pdf.off) try { off(); } catch (e) {}
+    for (const layer of pdf.layers.keys()) try { layer.remove(); } catch (e) {}
+  },
+  pdfUnavailable() {
+    if (this._pdfWarned) return;
+    this._pdfWarned = true;
+    Zotero.logError(new Error("提问卡没找到 PDF 阅读器的页面，图表译文只在卡片里显示。"));
+  },
+  async syncPDF(view) {
+    this.clearPDF(view);
+    if (view.dead || !view.host || this._cropEvents?.signal.aborted || !ReadingCard.pref("fig.showOnPDF", true)) return;
+    const th = RCChat.thread(view.itemID), ann = th?.fig?.src?.ann;
+    if (!ann || ann.deleted || view._chatClosed === th.id || view.chatBody?._th !== th.id) return;
+    const overlays = [...view.chatBody.querySelectorAll(".rc-figv-ov")].filter(o => o._paper && o.querySelector(".rc-figl"));
+    if (!overlays.length) return;
+    try {
+      const tab = view.host.tabID || view.host.dataset?.tabId || view.doc.defaultView.Zotero_Tabs.selectedID;
+      if (tab !== view.doc.defaultView.Zotero_Tabs.selectedID) return;
+      const reader = Zotero.Reader.getByTabID(tab);
+      if (!reader || reader.itemID !== ann.parentID) return;
+      const { pageIndex, rects } = JSON.parse(ann.annotationPosition);
+      const rect = rects?.[0];
+      if (!Number.isInteger(pageIndex) || rect?.length !== 4 || !rect.every(Number.isFinite)) return;
+      const state = view._pdf = { th, off: [], layers: new Map() };
+      await reader._initPromise;
+      if (view._pdf !== state) return;
+      const ir = reader._internalReader, main = ir?._primaryView, split = ir?._secondaryView;
+      if (!main) return this.pdfUnavailable();
+      // 读完图以后才开分屏，或关掉分屏，也要接上新视图、撤掉旧监听。
+      const shell = reader._iframeWindow?.document;
+      if (shell) {
+        const watcher = new view.doc.defaultView.MutationObserver(() => {
+          if (view._pdf !== state) return;
+          try {
+            if (main !== ir._primaryView || split !== ir._secondaryView) this.syncPDF(view);
+          } catch (e) { this.clearPDF(view); }
+        });
+        watcher.observe(shell, { childList: true, subtree: true });
+        state.off.push(() => watcher.disconnect());
+      }
+      for (const side of [main, split]) {
+        if (!side) continue;
+        this.mountPDF(view, state, side, pageIndex, rect, overlays, side === main).catch(() => {
+          if (view._pdf === state) this.pdfUnavailable();
+        });
+      }
+    } catch (e) { this.pdfUnavailable(); }
+  },
+  async mountPDF(view, state, side, pageIndex, rect, overlays, primary) {
+    await side.initializedPromise;
+    if (view._pdf !== state) return;
+    const frame = side._iframeWindow, w = frame?.wrappedJSObject || frame, app = w?.PDFViewerApplication;
+    const viewer = app?.pdfViewer;
+    if (!viewer) return this.pdfUnavailable();
+    const layers = [];
+    const remove = () => {
+      for (const layer of layers.splice(0)) {
+        state.layers.delete(layer);
+        try { layer.remove(); } catch (e) {}
+      }
+    };
+    const paint = () => {
+      if (view._pdf !== state) return;
+      try {
+        remove();
+        const page = viewer._pages?.[pageIndex];
+        if (!page?.div || !page.viewport?.transform) return this.pdfUnavailable();
+        for (const ov of overlays) {
+          const layer = this.pdfLayer(w.document, ov, page.viewport.transform, rect, w.theme || viewer.pageColors);
+          layers.push(layer);
+          state.layers.set(layer, ov);
+          page.div.append(layer);
+        }
+        this.fadePDF(view);
+      } catch (e) { this.pdfUnavailable(); }
+    };
+    // PDF.js 重画时会清空页内元素。回调跨窗口，须导出到阅读器，用原引用注销。
+    const rendered = Components.utils.exportFunction((e) => {
+      if (e.pageNumber === pageIndex + 1) paint();
+    }, w);
+    app.eventBus.on("pagerendered", rendered);
+    const off = () => {
+      remove();
+      frame.removeEventListener("unload", unload);
+      app.eventBus.off("pagerendered", rendered);
+    };
+    const unload = () => {
+      if (view._pdf !== state) return;
+      if (primary) this.clearPDF(view);
+      else try { off(); } catch (e) {}
+    };
+    state.off.push(off);
+    frame.addEventListener("unload", unload);
+    paint();
   },
 
   /* ---- 摘要：存进笔记、接着问时给模型看。1.6：表格每一格的译文都写上；图题和表题是同一句时只写一次 ---- */
@@ -1997,7 +2158,6 @@ Object.assign(RCFig, {
   // 只移除经 PDF 或墨迹校准且四周留白足够的原词。图例保留线段及原文。
   chartLayout(px, W, H, entries) {
     const placed = [];
-    const edge = 4;
     const pad = (a, p) => ({ l: a.l - p, t: a.t - p, r: a.r + p, b: a.b + p });
     const near = (a, b, gap) => a.l < b.r + gap && b.l < a.r + gap && a.t < b.b + gap && b.t < a.b + gap;
     const free = (r, bg, gap = 4.5) => px && r.l >= 0 && r.t >= 0 && r.r <= W && r.b <= H &&
@@ -2043,8 +2203,10 @@ Object.assign(RCFig, {
     for (const e of entries) {
       if (e.caption || !px) continue;
       const { src: a, w, h, vert, x, bg } = e;
+      // 竖排字的左侧墨迹会伸出行框，额外留出 1.5 px。
+      const edge = 4, inset = vert ? 5.5 : edge;
       const cx = (a.l + a.r) / 2, cy = (a.t + a.b) / 2;
-      const left = Math.max(edge, Math.min(W - w - edge, cx - w / 2));
+      const left = Math.max(inset, Math.min(W - w - inset, cx - w / 2));
       const top = Math.max(edge, Math.min(H - h - edge, cy - h / 2));
       const tryAt = (l, t) => {
         const r = { l, t, r: l + w, b: t + h };
@@ -2070,11 +2232,11 @@ Object.assign(RCFig, {
         const limit = vert ? 24 : x.role === "annotation" ? h + 12 : h;
         const outward = vert && x.role === "axis_title" ? w : 0;
         for (let dx = 0; dx <= outward && !e.rect; dx++) {
-          const l = left + (cx < W / 2 ? -dx : dx);
-          if (l < edge || l + w > W - edge) break;
+          const l = Math.max(edge, Math.min(W - edge - w, left + (cx < W / 2 ? -dx : dx)));
           for (let dy = 0; dy <= limit; dy++) {
             if (tryAt(l, top + dy) || (dy && tryAt(l, top - dy))) break;
           }
+          if (l === edge || l + w >= W - edge) break;
         }
       }
     }
@@ -2152,6 +2314,7 @@ Object.assign(RCFig, {
       segZh.setAttribute("aria-pressed", String(st.show === "zh"));
       segRaw.setAttribute("aria-pressed", String(st.show !== "zh"));
       box.classList.toggle("raw", st.show !== "zh");
+      if (!big) this.fadePDF(view);
       RCView.hide(targets, st.show !== "zh");
       hidePop();
       const n = shown().length;
@@ -2166,7 +2329,10 @@ Object.assign(RCFig, {
       RCView.hide(list, !(big || st.list) || !list.childElementCount);
     };
     // 按住图（鼠标、触摸、空格键）临时看原图，松开回来
-    const peek = (on) => box.classList.toggle("peek", !!on);
+    const peek = (on) => {
+      box.classList.toggle("peek", !!on);
+      if (!big) this.fadePDF(view);
+    };
     stage.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target.closest(".rc-fig-unsure")) return;
       hidePop();
@@ -2447,6 +2613,11 @@ Object.assign(RCFig, {
       dots.sort((a, b) => a[0].box[0] - b[0].box[0] || a[0].box[1] - b[0].box[1]);
       dots.forEach(([x, node], i) => ((x._dot = i + 1), (node.textContent = String(i + 1))));
       ov.replaceChildren(...masks, ...kids);
+      if (!big) {
+        ov._paper = { w: W, h: H };
+        this.syncPDF(view);
+        if (opt.measure) return;
+      }
       targets.replaceChildren();
       kids.filter((node) => !node._x.legible).forEach(uncertain);
       // 对照列表：按类别排，原文（中性）→ 译文；用了编号的，编号放在原文前面
@@ -2481,6 +2652,12 @@ Object.assign(RCFig, {
     img.addEventListener("load", layout);
     const RO = doc.defaultView.ResizeObserver;
     if (RO) new RO(() => layout()).observe(stage);
+    if (opt.measure) {
+      box.classList.add("rc-fig-measure");
+      box.setAttribute("inert", "");
+      box.append(stage);
+      return box;
+    }
     paintSeg();
     if (opt.detail) {
       opt.tools.prepend(seg);
@@ -2689,6 +2866,12 @@ Object.assign(RCFig, {
     RCView.hide(notes, !T.notes.length);
     const body = mode === "img" ? this.figView(view, th, big, { table: true, labels: marks }) : scroll;
     box.append(...[head, bar, chkRow, body, mode === "img" ? null : card, notes].filter(Boolean));
+    // 默认是排好的表格。仍按“原表”同宽、同字号量出可盖到 PDF 的格子。
+    if (!big && mode !== "img" && marks.length) {
+      const paper = this.figView(view, th, false, { table: true, labels: marks, measure: true });
+      paper.classList.toggle("raw", mode === "raw");
+      box.append(paper);
+    }
     if (mode !== "img" && F.sel >= 0 && flagged[F.sel]) select(F.sel);
     return box;
   },

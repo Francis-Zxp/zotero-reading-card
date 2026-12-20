@@ -691,7 +691,14 @@ var RCChat = {
         }
         delete(k) {
           H.delete(k);
+          for (const v of ReadingCard._views?.get(k) || []) {
+            if (v._pdf) RCFig.clearPDF(v);
+            if (v.historyList) RCChat.paintHistory(v, null);
+          }
           return super.delete(k);
+        }
+        clear() {
+          for (const k of this.keys()) this.delete(k);
         }
       }
       ReadingCard._threads = new Threads();
@@ -730,12 +737,81 @@ var RCChat = {
     this.openChat(view);
     this.emit(view.itemID, true);
   },
-  histLabel(th, cur) {
+  histTitle(th) {
+    const pass = RC_AI_TASKS[th.task]?.pass;
+    if (pass) return "核对 · " + RC_PASSES[pass - 1].name;
+    if (th.task === "figure") {
+      const label = th.fig?.label || th.title?.replace(/^图表：/, "") || "图表";
+      return "读图 · " + label.replace(/页的一块$/, th.fig?.res?.table ? "页的表" : "页的图");
+    }
+    return th.title || th.turns[0].text;
+  },
+  histTime(th) {
     const p2 = (v) => String(v).padStart(2, "0");
     const d = new Date(th.at || Date.now());
+    return p2(d.getHours()) + ":" + p2(d.getMinutes());
+  },
+  histLabel(th, cur) {
     const asks = th.turns.filter((t) => t.role === "me" && !t.task && !t.fig).length;
     const st = { run: "进行中", err: "出错", stop: "停了" }[th.status] || "";
-    return [th.title, asks ? `追问 ${asks} 次` : "", `${p2(d.getHours())}:${p2(d.getMinutes())}`, th.host, st, cur ? "现在这次" : ""].filter(Boolean).join(" · ");
+    return [this.histTitle(th), asks ? `追问 ${asks} 次` : "", this.histTime(th), th.host, st, cur ? "现在这次" : ""].filter(Boolean).join(" · ");
+  },
+  // 只在切换对话时重建。流式回复期间保留打开的预览和箭头上的键盘焦点。
+  paintHistory(view, cur) {
+    const list = view.historyList, prev = this.history(view.itemID);
+    list.replaceChildren();
+    list.hidden = !prev.length;
+    view.chatBack.hidden = cur?.task !== "figure" || !prev.length;
+    if (!prev.length) return;
+    if (!view.chatBack.hidden) {
+      const name = this.histTitle(prev[0]);
+      view.chatBack.title = "回到" + name;
+      RCView.txt(view.chatBack._label, "↩ 回到" + (RC_AI_TASKS[prev[0].task]?.pass ? "核对" : name));
+    }
+    const E = (...args) => RCView.el(view.doc, ...args);
+    const B = opts => RCView.btn(view.doc, { kind: "ghost", ...opts });
+    const rows = prev.map((th, index) => {
+      const name = this.histTitle(th);
+      const title = B({ cls: "rc-history-title", text: name, title: this.histLabel(th),
+        icon: th.task === "figure" ? "image" : "check", onclick: () => this.reopen(view, th) });
+      const preview = E("div", { class: "rc-history-preview", hidden: true });
+      const toggle = B({ cls: "rc-iconbtn rc-history-toggle", icon: "chevron", text: "预览" + name + "的最后一问一答", onclick: (e) => {
+        toggle.classList.toggle("by-mouse", e.detail > 0);
+        if (!preview.childElementCount) {
+          // 只读对话里显示的文字，不带发送的全文、思考过程、指正清单或操作按钮。
+          const i = th.turns.findLastIndex(t => t.role === "me");
+          const reply = th.turns[i + 1];
+          const answer = reply && (this.shown(th, reply) || reply.err);
+          const plain = text => {
+            const line = this.blocks(text).map(b => {
+              if (b.k === "tag") return "【" + b.tag + "】" + b.text;
+              return b.text ?? (b.items || b.lines).join(" ");
+            }).join(" ").replace(/\*\*|`/g, "").replace(/([）)])\s+(?=[，。！？；：、,.!?;:])/g, "$1");
+            // 全角右括号后紧跟全角标点时，收掉括号字身右边的留白。
+            return this.nb(line).split(/(）)(?=[，。！？；：、])/)
+              .map(s => s === "）" ? E("span", { class: "rc-history-close", text: s }) : s);
+          };
+          preview.append(E("b", {}, ...plain(th.turns[i]?.text || name)), E("div", {}, ...plain(answer || "没有收到回答。")));
+        }
+        preview.hidden = !preview.hidden;
+        toggle.setAttribute("aria-expanded", String(!preview.hidden));
+      } });
+      for (const type of ["keydown", "blur"]) toggle.addEventListener(type, () => toggle.classList.remove("by-mouse"));
+      toggle.setAttribute("aria-expanded", "false");
+      return E("div", { class: "rc-history-item", hidden: index >= 3 },
+        E("div", { class: "rc-history-row" }, title, E("time", { text: this.histTime(th) }), toggle), preview);
+    });
+    list.append(...rows.slice(0, 3));
+    if (rows.length <= 3) return;
+    const label = `更多 ${rows.length - 3} 条`;
+    const more = B({ cls: "rc-history-more", text: label, onclick: () => {
+      const open = rows[3].hidden;
+      for (const row of rows.slice(3)) row.hidden = !open;
+      RCView.txt(more._label, open ? "收起" : label);
+      more.setAttribute("aria-expanded", String(open));
+    } });
+    more.setAttribute("aria-expanded", "false");
+    list.append(more, ...rows.slice(3));
   },
   // “之前的对话”菜单：现在这一次在最上面，下面是之前的；最后一项打开子笔记“AI 解答”（Zotero 重启以后，之前的只在笔记里）
   historyMenu(view, anchor, mouse) {
@@ -758,7 +834,7 @@ var RCChat = {
       kids.push(
         RCView.mi(view, {
           cls: "rc-hist-i" + (th === cur ? " cur" : ""),
-          icon: th.task === "figure" ? "image" : "send",
+          icon: th.task === "figure" ? "image" : "check",
           text: this.histLabel(th, th === cur),
           onclick: () => {
             RCView.closeMenu(view);
@@ -841,7 +917,11 @@ var RCChat = {
     const group = view.checkRow;
     if (!group) return;
 
-    // 对话面板：头上只有任务名和停止、收起；模型名写在底下的用量那一行
+    view.historyList = E("section", { class: "rc-history", hidden: true, "aria-label": "之前的对话" });
+    view.chatBack = B({ kind: "ghost", cls: "rc-chat-back", hidden: true, onclick: () => {
+      const prev = this.history(view.itemID)[0];
+      if (prev) this.reopen(view, prev);
+    } });
     view.chatT = E("span", { class: "rc-chat-t" });
     view.chatStop = B({ kind: "ghost", cls: "rc-chat-stop", icon: "stop", text: "停止", hidden: true, onclick: () => this.stop(view.itemID) });
     view.chatX = B({ kind: "ghost", cls: "rc-iconbtn rc-chat-x", icon: "chevron", text: "收起", onclick: () => this.closeChat(view) });
@@ -896,6 +976,7 @@ var RCChat = {
     view.chat = E(
       "section",
       { class: "rc-chat", "aria-label": "卡里的 AI" },
+      view.chatBack,
       E("div", { class: "rc-chat-h" }, view.chatT, E("span", { class: "rc-grow" }), view.chatTools, view.chatStop, view.chatX),
       view.chatLine,
       view.chatMeta,
@@ -904,7 +985,7 @@ var RCChat = {
       view.chatAct
     );
     view.chatWrap = this.reveal(doc, view.chat, "rc-chat-wrap");
-    group.prepend(view.chatFold, view.chatWrap);
+    group.prepend(view.historyList, view.chatFold, view.chatWrap);
     this.buildDock(view);
     this.paintConnBtn(view);
     this.paint(view, true);
@@ -939,6 +1020,7 @@ var RCChat = {
     }
   },
   detach(view) {
+    if (view._pdf) RCFig.clearPDF(view);
     view._dockObserver?.disconnect();
     if (view._dockScroll) view.scroller.removeEventListener("scroll", view._dockScroll);
     if (view._scrollPad && view.scroller?.style.scrollPaddingBottom === view._scrollPad.applied)
@@ -972,12 +1054,6 @@ var RCChat = {
     view.ball = E("span", { class: "rc-orb", "aria-hidden": "true" },
       E("i", { class: "rc-liquid" }), E("i", { class: "rc-eyes" }), smile);
     view.orb.append(view.ball);
-    view.orb.addEventListener("pointermove", (e) => {
-      if (view.root.dataset.rcMotion !== "rich") return;
-      const r = view.orb.getBoundingClientRect();
-      view.orb.style.setProperty("--look-x", (e.clientX - r.left - r.width / 2) * .14 + "px");
-      view.orb.style.setProperty("--look-y", (e.clientY - r.top - r.height / 2) * .14 + "px");
-    });
     view.dockCheck = B({ cls: "rc-dock-check", onclick: () => this.check(view) });
     view.dockCount = E("span", { class: "rc-dock-count" });
     view.dockCTA = E("span", { class: "rc-dock-cta" });
@@ -2095,8 +2171,7 @@ var RCChat = {
   },
   // 只在显示时把统计式和带单位的数值连起来，原引文仍用普通空格。
   nb(s) {
-    return String(s || "").replace(/([\w)）]) ([=<>≤≥≈]) (?=[\w.(（-])/g, "$1\u00a0$2\u00a0")
-      .replace(/(\d) (?=(?:dB|[kMG]?Hz|[mμn]?s|min|[μmk]?g|[μncmk]?m|m?L|°C)\b|[%℃]|分贝)/g, "$1\u00a0");
+    return RCView.joinUnits(String(s || "").replace(/([\w)）]) ([=<>≤≥≈]) (?=[\w.(（-])/g, "$1\u00a0$2\u00a0"));
   },
   // 中文短语和括号一起换行。超过 12em 时只把左括号连在前一个字上。
   parenRanges(s) {
@@ -2251,6 +2326,7 @@ var RCChat = {
     RCView.hide(view.chatFold, true);
     view._askPass = view.ctx.data.pass;
     this.show(view, view.chatWrap, true);
+    if (!view._pdf && this.thread(view.itemID)?.fig && typeof RCFig !== "undefined") RCFig.syncPDF(view);
     view.chatWrap.setAttribute("data-rc-busy", "AI 面板开着");
     if (!locate) return;
     const th = this.thread(view.itemID);
@@ -2259,10 +2335,12 @@ var RCChat = {
       try {
         const head = view.chat.querySelector(".rc-chat-h");
         RCView.showBelowBar(view, head || view.chat);
+        if (!view.historyList.hidden) RCView.showBelowBar(view, view.historyList);
       } catch (e) {}
     }, 60);
   },
   closeChat(view) {
+    if (view._pdf) RCFig.clearPDF(view);
     this.show(view, view.chatWrap, false);
     view.chatWrap.removeAttribute("data-rc-busy");
     view._chatClosed = this.thread(view.itemID)?.id || 0;
@@ -2341,6 +2419,7 @@ var RCChat = {
   paint(view, first) {
     if (!view.chat || view.dead) return;
     const th = this.thread(view.itemID);
+    if (view._pdf && view._pdf.th !== th) RCFig.clearPDF(view);
     if (!th) {
       if (!view.chatWrap.hidden && !view.chatWrap.classList.contains("open")) return;
       if (first) view.chatWrap.hidden = true;
@@ -2356,7 +2435,10 @@ var RCChat = {
     view.chat.dataset.state = th.status;
     RCView.attr(view.chatBody, "aria-busy", run ? "true" : null); // 写的时候读屏软件先不念，写完一起念
     const pass = RC_AI_TASKS[th.task]?.pass;
-    if (view.chatBody._th !== th.id) {
+    const swap = view.chatBody._th !== th.id;
+    const before = swap && !first && view.chatBody.childElementCount && view.checkRow.offsetHeight;
+    if (swap) {
+      this.paintHistory(view, th);
       view.chat.style.setProperty("--rc-skeleton-height", "");
       view.chatTools.replaceChildren();
       view.chat.classList.remove("with-details");
@@ -2384,6 +2466,7 @@ var RCChat = {
     this.paintSend(view);
     this.paintFoot(view, th);
     this.paintLinks(view);
+    if (before) view.motion?.chatSwap(view, before);
     if (!view.chatFold.hidden) RCView.txt(view.chatMini._label, view.chatT.textContent + " ›");
     if (!first && pass && (th.turns[1]?.text || th.plan?.ok) && view._positioned !== th.id && !view._chatClosed) {
       view._positioned = th.id;
@@ -2678,7 +2761,7 @@ var RCChat = {
         const text = "p." + label;
         return th.pages.filter(p => p.label === label).length === 1
           ? RCView.btn(view.doc, { kind: "ghost", cls: "rc-mark-page", text, title: "跳到第 " + label + " 页", onclick: () => this.goPage(view, label) })
-          : E("span", { text });
+          : E("span", { class: "rc-mark-page", text });
       };
       const items = m.items || [];
       if (m.drawn) {
@@ -2702,7 +2785,9 @@ var RCChat = {
       for (const x of items) {
         if (m.drawn && !x.why) continue;
         const label = x.quote ? "“" + x.quote + "”" : "这一处";
-        box.append(E("div", { class: "rc-mark-miss" }, x.page && page(x.page), label + "没标上" + (x.why ? "，" + x.why : "")));
+        const reason = x.why === "这一页没找到相同的原文" ? "未找到" + label : label + (x.why || "");
+        box.append(E("div", { class: "rc-mark-miss" }, RCView.icon(view.doc, "close", "rc-mark-cross"),
+          x.page && page(x.page), E("span", { class: "rc-mark-reason" }, reason, E("span", { class: "rc-mark-tail", text: "，没标" }))));
       }
     }
     if (box._undo) box._undo.disabled = !!th.drawing;

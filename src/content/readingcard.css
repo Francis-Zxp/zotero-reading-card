@@ -214,12 +214,14 @@
 }
 .rc-btn.rc-play .rc-btn-t, .rc-bar .rc-pass { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .rc-clock { flex: none; line-height: 1; font-size: var(--rc-digit-size, 2.57em); font-weight: 400; letter-spacing: -.025em; white-space: nowrap; transform-origin: top left; }
-.rc-min { position: relative; display: inline-block; font-weight: 700; }
+.rc-min { position: relative; display: inline-block; color: var(--rc-ink); }
+.rc-min, .rc-sec { font-weight: 700; }
 .rc-min > span { display: inline-block; }
 .rc-min > [data-rc-prev] { position: absolute; top: 0; right: 0; opacity: 0; pointer-events: none; }
 .rc-min > [data-rc-prev]::before { content: attr(data-rc-prev); }
 .rc-sec { color: var(--rc-ink-2); }
-.rc-colon, .rc-bar:not(.run):not(.paused) .rc-clock, .rc-bar:not(.run):not(.paused) .rc-clock span { color: var(--rc-ink-3); font-weight: 400; }
+.rc-colon { color: var(--rc-ink-3); font-weight: 600; }
+.rc-bar:not(.run):not(.paused) .rc-clock, .rc-bar:not(.run):not(.paused) .rc-clock span { color: var(--rc-ink-3); font-weight: 400; }
 .rc-baseline { display: inline-block; width: 0; height: 0; }
 .rc-goalt { display: block; position: relative; font-size: max(12px,.8572em); line-height: 1; white-space: nowrap; color: var(--rc-ink-3); }
 .rc-clock-line { position: relative; display: block; }
@@ -784,7 +786,7 @@
 .rc-ai-note { margin-top: 0; }
 
 /* ---------- 保存状态、一句话的提示 ---------- */
-.rc-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding-top: 12px; border-top: 1px solid var(--rc-line); }
+.rc-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding-top: 12px; margin-bottom: max(0px, 14px - .71em); border-top: 1px solid var(--rc-line); }
 .rc-savedrow { gap: 4px !important; }
 .rc-saved { font-size: 0.923em; color: var(--rc-ink-2); }
 .rc-saved-ico { display: none; width: 14px; height: 14px; color: var(--rc-ink-2); }
@@ -1289,7 +1291,11 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-mark-row { display: flex; flex-wrap: wrap; gap: 0 3px; align-items: center; }
 .rc-mark-row .rc-ok-tick { color: var(--rc-ok); }
 .rc-mark-result .rc-btn { min-width: 32px; padding: 0 3px; font-size: inherit; color: var(--rc-ink); text-decoration: underline; text-underline-offset: 2px; }
-.rc-mark-miss .rc-btn { margin-right: 3px; }
+.rc-mark-miss { display: flex; align-items: baseline; gap: 5px; }
+.rc-mark-cross { flex: none; align-self: flex-start; width: 16px; height: 16px; margin-top: 8px; color: var(--rc-ink-3); }
+.rc-mark-miss .rc-mark-page { display: inline-flex; align-items: center; min-height: 32px; flex: none; }
+.rc-mark-reason { min-width: 0; }
+.rc-mark-tail { white-space: nowrap; }
 .rc-fix-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: -6px; color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
 .rc-fix-sub.err { color: var(--rc-err); }
 .rc-btn.rc-fix-open { margin: -6px 0; padding: 0 6px; color: var(--rc-ink); font-size: 1em; font-weight: 400; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
@@ -1408,6 +1414,24 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-pend[hidden] { display: none; }
 .rc-pend-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-btn.rc-pend-x { color: var(--rc-ai); }
+/* 标题切换，箭头只读预览；时间和箭头不随标题一起缩。 */
+.rc-history, .rc-btn.rc-chat-back { font-size: max(12px, .8572em); }
+.rc-history-row { display: flex; align-items: center; gap: 8px; }
+.rc-history .rc-btn { font-size: inherit; }
+.rc-history .rc-history-title { flex: 1; justify-content: flex-start; }
+.rc-history-row time { flex: none; white-space: nowrap; color: var(--rc-ink-3); font-variant-numeric: tabular-nums; }
+.rc-history-row .rc-ico { width: 14px; height: 14px; }
+.rc-history-toggle[aria-expanded="true"] .rc-ico { transform: rotate(180deg); }
+.rc .rc-history-toggle.by-mouse:focus { outline: none; }
+.rc-history-preview { margin: 0 .71em .57em; padding-inline-start: .86em; border-inline-start: 2px solid var(--rc-hair); color: var(--rc-ink-2); overflow-wrap: anywhere; }
+.rc-history-preview > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.rc-history-preview > b { -webkit-line-clamp: 2; color: var(--rc-ink); font-weight: 600; }
+.rc-history-close { margin-inline-end: -.4em; }
+.rc-btn.rc-chat-back { align-self: flex-start; margin: .29em .29em 0; max-width: calc(100% - .58em); }
+.rc-chat-back:not([hidden]) + .rc-chat-h { padding-top: 0; min-height: 36px; }
+.rc[data-rc-motion="rich"] .rc-history-toggle .rc-ico { transition: transform 200ms var(--rc-out); }
+.rc:not([data-rc-motion="off"]) .rc-history-preview { animation: rc-ai-fade 120ms var(--rc-out); }
+
 /* 1.6：“之前的对话”菜单：条目一行写不下就换行（标题 · 追问几次 · 时间） */
 .rc-histmenu { width: min(22em, calc(100% - 16px)); }
 .rc-dock-wrap > .rc-histmenu { position: static; flex: none; align-self: flex-start; }
@@ -1853,6 +1877,33 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-color-title, .rc-prefs .rc-s-palette, .rc-prefs .rc-s-color-inputs { display: flex; flex-wrap: wrap; align-items: center; gap: .57em; }
 .rc-prefs .rc-s-color-title .rc-s-rd { font-variant-numeric: tabular-nums; }
 .rc-prefs .rc-s-chips { display: flex; flex-wrap: wrap; gap: .29em; }
+.rc-prefs .rc-s-orb-row { flex-wrap: wrap; gap: .57em; }
+.rc-prefs .rc-s-orb-row .rc-s-rl { flex: auto; white-space: nowrap; }
+.rc-prefs .rc-s-orb {
+  appearance: none; display: inline-flex; gap: .4em; align-items: center;
+  margin: 0; padding: 0 .57em; min-height: max(32px, 2.46em);
+  border: 1px solid var(--rc-line); border-radius: .57em; background: transparent;
+  color: var(--rc-ink-2); font: inherit; font-size: max(12px, .923em);
+}
+.rc-prefs .rc-s-orb:not([data-orb="auto"],[data-orb="custom"])::before {
+  content: ""; width: 1.14em; height: 1.14em; background: var(--rc-s-chip); border-radius: 50%;
+}
+.rc-prefs .rc-s-orb:hover { background: var(--rc-well); }
+.rc-prefs .rc-s-orb[aria-checked="true"] { color: var(--rc-ink); background: var(--rc-accent-soft); border-color: var(--rc-accent); }
+.rc-prefs .rc-s-orb-pair { display: flex; align-items: center; gap: .57em; }
+.rc-prefs .rc-s-orb-pair label { position: relative; flex: none; --rc-s-chip: var(--rc-s-first); }
+.rc-prefs .rc-s-orb-pair label:last-child { --rc-s-chip: var(--rc-s-last); }
+.rc-prefs .rc-s-orb-pair input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 50%; opacity: 0; cursor: pointer;
+}
+.rc-prefs .rc-s-orb-pair input + span { outline: 1px solid var(--rc-s-chip); outline-offset: 2px; }
+.rc-prefs .rc-s-orb-pair input:focus-visible + span { outline: 2px solid var(--rc-ring); }
+.rc-prefs .rc-s-orb-blend {
+  width: 4.57em; height: .57em; border-radius: 999px;
+  background: linear-gradient(to right, var(--rc-s-first), var(--rc-s-last));
+  box-shadow: inset 0 0 0 1px var(--rc-well-2);
+}
 .rc-prefs .rc-s-swatch, .rc-prefs .rc-s-custom {
   appearance: none;
   display: inline-flex;
@@ -1934,9 +1985,9 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-motion .rc-seg2-b { transition: none; }
 .rc-prefs .rc-s-preview { display: grid; gap: .57em; padding: .71em .86em; border: 1px solid var(--rc-hair); border-radius: .86em; background: var(--rc-ground); }
 .rc-prefs .rc-s-preview-head { display: flex; align-items: center; gap: .57em; }
-.rc-prefs .rc-s-preview-time { color: var(--rc-ink-2); font-size: 1.57em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.rc-prefs .rc-s-preview-time strong { color: var(--rc-ink); }
-.rc-prefs .rc-s-preview-time > span { color: var(--rc-ink-3); }
+.rc-prefs .rc-s-preview-time { color: var(--rc-ink-2); font-size: 1.57em; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rc-prefs .rc-s-preview-time strong { color: var(--rc-ink); font-weight: inherit; }
+.rc-prefs .rc-s-preview-time > span { color: var(--rc-ink-3); font-weight: 600; }
 .rc-prefs .rc-s-preview-over { color: var(--rc-accent-ink); font-size: max(12px, .923em); font-weight: 600; }
 .rc-prefs .rc-s-preview-ball {
   position: relative;

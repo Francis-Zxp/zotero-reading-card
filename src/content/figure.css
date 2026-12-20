@@ -61,7 +61,9 @@
   .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
 }
 /* 给左侧的竖排标题和右侧的图例留出纸边，保留字号。 */
-.rc-figv:not(.rc-figv-tbl) .rc-figl.vert { line-height: 1; }
+.rc-figv:not(.rc-figv-tbl) .rc-figl.vert { line-height: .9; }
+.rc-tbl { position: relative; }
+.rc-figv.rc-fig-measure { position: absolute; inset-inline: 0; display: block; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .rc-figv:not(.rc-figv-tbl) .rc-figl.left { padding-inline: 1px; }
 .rc-figv-ov .rc-figl.lift { box-shadow: inset 0 0 0 1px #d1d5db; }
 .rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }

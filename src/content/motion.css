@@ -16,8 +16,21 @@
 .rc .rc-orb-btn[data-state="error"] .rc-orb { background: var(--rc-ink-3); }
 .rc-orb-btn[data-state="error"] .rc-liquid { display: none; }
 .rc[data-rc-motion="rich"] .rc-orb-btn:is([data-state="read"],[data-state="think"],[data-state="write"],.celebrate) .rc-orb { transform: scale(1.2); }
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="read"] .rc-eyes,
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing):hover .rc-eyes { display: flex; transform: translate(var(--look-x,0),var(--look-y,0)); }
+.rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing,.connected) .rc-orb, .rc-s-preview-ball {
+  --rc-glow-1: var(--rc-orb-1);
+  --rc-glow-2: var(--rc-orb-2);
+  --rc-glow-3: var(--rc-orb-3);
+}
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-state="read"] .rc-eyes { display: flex; }
+.rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing,.connected) .rc-eyes, .rc-s-preview-ball .rc-eyes {
+  display: flex;
+  color: var(--rc-eye);
+  transform: translate(var(--look-x,0),var(--look-y,0));
+}
+/* 两端一黑一白时，也让眼睛周围一圈有足够的对比。 */
+:is(.rc-orb-btn[data-state="idle"], .rc-s-preview-ball) .rc-eyes::before,
+:is(.rc-orb-btn[data-state="idle"], .rc-s-preview-ball) .rc-eyes::after { box-shadow: 0 0 0 1px var(--rc-orb-2); }
+[data-rc-motion="rich"] [data-state="idle"] .rc-eyes { transition: transform 120ms var(--rc-ease); }
 .rc[data-rc-motion="rich"] .rc-orb-btn.celebrate .rc-smile { display: block; }
 .rc[data-rc-motion="rich"] .rc-orb-btn:is(.celebrate,.connected,[data-state="read"]) .rc-orb::after {
   content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid var(--rc-glow-2);

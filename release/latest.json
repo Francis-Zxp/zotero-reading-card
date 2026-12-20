@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.6.2",
- "file": "reading-card-1.6.2.xpi",
- "sha256": "6aaaccbb0d9915e3e2738a0aa4750186c66a284b4d030a080e806320b7f1bc45",
- "size": 386983,
+ "version": "1.6.3",
+ "file": "reading-card-1.6.3.xpi",
+ "sha256": "de387cce25d18cbb73dd1bf89b48cc14ee97530cb75f53a84f58061ee952f607",
+ "size": 397279,
  "minZotero": "7.0",
- "date": "2026-12-20T16:16:32+0900",
- "notes": "接着问里说“标出来”，插件直接在 PDF 上高亮（表格里的数也能标，标不准就不标，能撤销）；点模型名就地换文字模型和看图模型；回答里的页码不再撑大行距；原文箭头只占第二行行尾；图上的译文离纸边更远",
+ "date": "2026-12-20T17:17:47+0900",
+ "notes": "读完图表，PDF 原处也显示译文；之前的对话列在当前对话上方，一键切回；AI 小球可以换颜色，眼睛跟着鼠标看（可关）；计时的分钟和秒一样粗；引文里数字和单位一起换行",
  "history": [
+  {
+   "version": "1.6.2",
+   "file": "reading-card-1.6.2.xpi",
+   "sha256": "6aaaccbb0d9915e3e2738a0aa4750186c66a284b4d030a080e806320b7f1bc45",
+   "size": 386983
+  },
   {
    "version": "1.6.1",
    "file": "reading-card-1.6.1.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.5.0.xpi",
    "sha256": "5a6e6e9e62a07057f9b67f3083a08e43e5dce93434ae68311b67c2ff66eae69b",
    "size": 241684
-  },
-  {
-   "version": "1.4.3",
-   "file": "reading-card-1.4.3.xpi",
-   "sha256": "79bc61308324eb1295a577114eaa85e468ef2ad07eae09341cf748663e5386b1",
-   "size": 208564
   }
  ]
 }

@@ -2512,7 +2512,7 @@ var RCView = {
         scroller.addEventListener("scroll", view.onScroll, { passive: true });
       }
     } else view.bar.classList.add("in-view");
-    if (view.orb) view.motion?.watch(view.orb);
+    if (view.orb) view.motion?.watchOrb(view.root, view.orb, view.ball, view.ask);
     if (view.chat) view.motion?.watch(view.chat);
     return view;
   },
@@ -3774,7 +3774,7 @@ var RCView = {
         const page = !active && source.match(/（第 ([^（）\n]+) 页）\s*$/);
         RCView.hide(b.excerpt, !page);
         if (page && b.excerpt._source !== source) {
-          RCView.txt(b.excerpt.firstChild.firstChild, source.slice(0, page.index));
+          RCView.txt(b.excerpt.firstChild.firstChild, RCView.joinUnits(source.slice(0, page.index)));
           RCView.attr(b.excerpt.lastChild, "data-page", page[1]);
           RCView.txt(b.excerpt.lastChild, "p." + page[1]);
           RCView.expandExcerpt(b.excerpt, false);
@@ -3969,6 +3969,11 @@ var RCView = {
       RCView.attr(b, "title", RC_PASSES[n - 1].name + " · " + (m || "未开始"));
       b.classList.toggle("run", run === n);
     }
+  },
+
+  // 只改只读文字的换行，原文还用普通空格。
+  joinUnits(text) {
+    return text.replace(/(\d) (?=(?:dB|px|[kMG]?Hz|[mμn]?s|min|[μmk]?g|[μncmk]?m|m?L|°C)\b|[%℃]|分贝)/g, "$1\u00a0");
   },
 
   // 先按没有箭头的宽度量全文，避免箭头自己挤出第三行。预览不改变正在写的题。
@@ -8241,6 +8246,9 @@ var ReadingCard = {
   onTabSelect(ids) {
     const tab = ids && ids[0];
     if (!tab) return;
+    if (typeof RCFig !== "undefined") this.eachView((v) => {
+      if (v._pdf || v.chatBody?.querySelector(".rc-figv-ov")) RCFig.syncPDF(v);
+    });
     RC_TIMER.setTimeout(() => {
       if (!this._alive) return;
       this.eachView((v) => {

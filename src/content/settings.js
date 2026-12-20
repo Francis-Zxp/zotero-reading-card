@@ -182,6 +182,7 @@ var RCSet = {
     const refresh = () => this.paintAppearance(view);
     RCTheme.attach(host, refresh);
     RCMotion.attach(host, refresh);
+    RCMotion.watchOrb(host, view.s.orbPreview);
     const h1 = host.querySelector(":scope > h1");
     if (h1 && !h1.querySelector(".rc-s-logo")) {
       h1.classList.add("rc-s-h1");
@@ -945,6 +946,7 @@ var RCSet = {
     s.vLangIn.addEventListener("change", () => this.saveLangIn(view));
     s.vAuto = this.toggle(view, "自动读图", ReadingCard.pref("fig.autoRead", false), (v) => RCFig.setAuto(v));
     s.vAutoRow = this.row(view, { cls: "rc-s-autofig", title: "自动读图", desc: "框选后自动发送给看图模型。", right: s.vAuto });
+    s.vPDF = this.toggle(view, "在 PDF 上也显示译文", ReadingCard.pref("fig.showOnPDF", true), (v) => RCFig.setPDF(v));
     s.vNotice = E("div", { class: "rc-s-note" });
     return E(
       "div",
@@ -956,6 +958,7 @@ var RCSet = {
       s.vPick.box,
       this.field(view, "翻译成", s.vLangs, null, "读图表时，图里、表里的字都翻成这种语言。点了就换，不用测试。", s.vLangIn),
       s.vAutoRow,
+      this.row(view, { title: "在 PDF 上也显示译文", desc: "读图后在原图位置显示，按住卡片里的图看原文。不会改动文件或添加标注。", right: s.vPDF }),
       s.vNotice,
       s.vRes,
       s.vBar
@@ -1459,17 +1462,39 @@ var RCSet = {
       E("div", { class: "rc-s-palette" }, group("rc-s-chips", "强调色预设", s.swatches)),
       s.customEd, s.colorNote);
     s.glowName = E("span", { class: "rc-s-rd" });
+    s.orbPreview = E("span", { class: "rc-s-preview-ball", "data-state": "idle", "aria-hidden": "true" },
+      E("i", { class: "rc-eyes" }));
     const preview = E("div", { class: "rc-s-preview" },
       E("div", { class: "rc-s-preview-head" },
         E("span", { class: "rc-s-preview-time" }, E("strong", { text: "16" }), E("span", { text: ":" }), "13"),
         E("span", { class: "rc-s-preview-over", text: "超 1 分" })),
       E("div", { class: "rc-s-preview-card" }, E("strong", { text: "3" }), "在哪里、谁、多少人、什么时候？"),
-      E("div", { class: "rc-s-preview-head" }, E("span", { class: "rc-s-preview-ball" }), s.glowName));
+      E("div", { class: "rc-s-preview-head" }, s.orbPreview, s.glowName));
+    const orbNames = { auto: "跟着强调色", cool: "冷光", warm: "暖光", ocean: "海蓝", coral: "珊瑚", custom: "自己选两种颜色" };
+    s.orbs = Object.entries(orbNames).map(([id, name]) => {
+      const b = E("button", { class: "rc-s-orb", type: "button", role: "radio", "data-orb": id, text: name,
+        onclick: () => ReadingCard.setPref("orb.color", id) });
+      if (RCTheme.orbs[id]) b.style.setProperty("--rc-s-chip", "linear-gradient(135deg," + RCTheme.orbs[id].join() + ")");
+      return b;
+    });
+    s.orbPair = ["first", "last"].map((k, i) => {
+      const pick = (e) => ReadingCard.setPref("orb." + k, e.target.value.toUpperCase());
+      return E("input", { type: "color", "aria-label": i ? "小球的第二种颜色" : "小球的第一种颜色", oninput: pick, onchange: pick });
+    });
+    const [first, last] = s.orbPair.map(input => E("label", { class: "rc-s-swatch" }, input, E("span", { "aria-hidden": "true" })));
+    s.orbCustom = E("div", { class: "rc-s-orb-pair" }, first, E("span", { class: "rc-s-orb-blend", "aria-hidden": "true" }), last);
+    s.orbCycle = this.toggle(view, "慢慢换色", false, (on) => ReadingCard.setPref("orb.cycle", on));
+    s.orbFollow = this.toggle(view, "眼睛跟着鼠标", true, (on) => ReadingCard.setPref("orb.follow", on));
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果",
-      E("div", { class: "rc-s-group" }, E("div", { class: "rc-s-color-row" }, picker, preview), s.motionRow),
+    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,慢慢换色,眼睛跟着鼠标",
+      E("div", { class: "rc-s-group" }, E("div", { class: "rc-s-color-row" }, picker, preview),
+        this.row(view, { cls: "rc-s-orb-row", title: "AI 小球",
+          right: E("div", { class: "rc-s-color-inputs" }, group("rc-s-chips", "AI 小球", s.orbs), s.orbCustom) }),
+        this.row(view, { cls: "rc-s-orb-cycle", title: "慢慢换色", right: s.orbCycle }),
+        this.row(view, { cls: "rc-s-orb-follow", title: "眼睛跟着鼠标", right: s.orbFollow }),
+        s.motionRow),
       E("div", { class: "rc-s-rd", text: "改完立刻生效，不用按保存。" }));
   },
   customColor(view, open) {
@@ -1487,7 +1512,17 @@ var RCSet = {
     };
     for (const b of s.swatches) selected(b, b.dataset.accent === pref, custom ? b === s.swatches[0] : b.dataset.accent === pref);
     RCView.txt(s.accentName, custom ? hex : s.swatches.find((b) => b.dataset.accent === pref).title);
-    RCView.txt(s.glowName, RCTheme.warmGlow(pref) ? "配暖光 AI" : "配冷光 AI");
+    const orb = RCTheme.orbOptions();
+    for (const b of s.orbs) selected(b, b.dataset.orb === orb.choice);
+    RCView.hide(s.orbCustom, orb.choice !== "custom");
+    s.orbPair.forEach((input, i) => {
+      if (input.value.toUpperCase() !== orb.pair[i]) input.value = orb.pair[i];
+      s.orbCustom.style.setProperty(i ? "--rc-s-last" : "--rc-s-first", orb.pair[i]);
+    });
+    s.orbCycle._set(orb.cycle);
+    s.orbFollow._set(orb.follow);
+    RCView.txt(s.glowName, orb.choice === "auto" ? (orb.name === "warm" ? "配暖光 AI" : "配冷光 AI") :
+      orb.choice === "custom" ? "自选颜色" : s.orbs.find((b) => b.dataset.orb === orb.choice).textContent);
     RCView.attr(s.custom, "aria-pressed", String(custom));
     RCView.attr(s.custom, "aria-expanded", String(!s.customEd.hidden));
     if (view.doc.activeElement !== s.hex) s.hex.value = hex;
@@ -1501,7 +1536,7 @@ var RCSet = {
     }
     const reduced = view.doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches;
     RCView.txt(s.motionRow._d, reduced ? "系统已开启减少动态效果，当前动效已关闭。" :
-      { rich: "保留小球、数字和卡片的全部动效。", subtle: "只保留光晕呼吸和淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
+      { rich: "小球可以换色、眨眼、看向鼠标。", subtle: "眼睛不动，只保留光晕呼吸和淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
   },
 
   /* ---------- 第四节：更新 ---------- */

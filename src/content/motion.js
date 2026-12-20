@@ -20,6 +20,7 @@ var RCMotion = (() => {
     Services.prefs.removeObserver(pref, state);
     state.media.removeEventListener("change", state.observe);
     state.observer?.disconnect();
+    state.stopOrb?.();
     cancel(state);
     roots.delete(root);
   }
@@ -34,6 +35,7 @@ var RCMotion = (() => {
         if (state.mode !== mode) cancel(state);
         state.mode = mode;
         root.setAttribute("data-rc-motion", mode);
+        state.refreshOrb?.();
         if (onChange) onChange();
       },
     };
@@ -54,6 +56,179 @@ var RCMotion = (() => {
       }
     });
     s.observer.observe(el);
+  }
+  // 后开的分屏不一定向父窗口发 load。和 PDF 译文一样，观察阅读器外壳，等各视图初始化完再接鼠标。
+  function trackWindows(win, move) {
+    const targets = new Set(), ready = new WeakMap();
+    let shell, watcher;
+    function initialized(owner, promise) {
+      if (!promise) return true;
+      if (!ready.has(owner)) {
+        ready.set(owner, false);
+        promise.then(() => {
+          ready.set(owner, true);
+          if (targets.has(win)) bind();
+        }, () => {});
+      }
+      return ready.get(owner);
+    }
+    function unbind(w) {
+      targets.delete(w);
+      if (w === shell) {
+        watcher?.disconnect();
+        shell = watcher = null;
+      }
+      try {
+        w.removeEventListener("pointermove", move, true);
+        w.removeEventListener("mousemove", move, true);
+        w.removeEventListener("load", bind, true);
+        w.removeEventListener("unload", unload);
+      } catch (e) {} // 阅读器 iframe 已销毁
+    }
+    function unload(e) {
+      unbind(e.currentTarget);
+    }
+    function bind(e) {
+      if (e?.target && !["iframe", "browser"].includes(e.target.localName)) return;
+      const windows = new Set([win]);
+      watcher?.disconnect();
+      try {
+        const reader = win.Zotero_Tabs && Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
+        if (reader && initialized(reader, reader._initPromise)) {
+          const r = reader._internalReader, main = r?._primaryView, split = r?._secondaryView;
+          shell = reader._iframeWindow;
+          if (shell && !shell.closed) {
+            windows.add(shell);
+            if (r && shell.document) {
+              watcher = new win.MutationObserver(() => {
+                if (main !== r._primaryView || split !== r._secondaryView) bind();
+              });
+              watcher.observe(shell.document, { childList: true, subtree: true });
+            }
+          }
+          for (const side of [main, split]) {
+            if (!side || !initialized(side, side.initializedPromise)) continue;
+            const w = side._iframeWindow;
+            if (w && !w.closed) windows.add(w);
+          }
+        }
+      } catch (e) {} // 没有阅读器内部字段时仍跟随主窗口
+      for (const w of targets) if (!windows.has(w)) unbind(w);
+      for (const w of windows) {
+        if (targets.has(w)) continue;
+        targets.add(w);
+        w.addEventListener("pointermove", move, true);
+        w.addEventListener("mousemove", move, true);
+        w.addEventListener("load", bind, true);
+        if (w !== win) w.addEventListener("unload", unload);
+      }
+    }
+    bind();
+    return () => { for (const w of targets) unbind(w); };
+  }
+  // 只在闲着、露在屏幕上、动效为丰富时运行。设置页预览与坞用同一套颜色和眼神。
+  function watchOrb(root, orb, ball = orb, ask) {
+    const state = roots.get(root);
+    const doc = root.ownerDocument, win = doc.defaultView, eyes = orb.querySelector(".rc-eyes");
+    const prefs = ["extensions.zotero.readingcard.orb.", "extensions.zotero.readingcard.accent"];
+    let active, frame, pointer, lastMove = 0, blink, cycle, options, untrack;
+    function look(x = 0, y = 0) {
+      orb.style.setProperty("--look-x", x + "px");
+      orb.style.setProperty("--look-y", y + "px");
+    }
+    function aim() {
+      frame = null;
+      const r = ball.getBoundingClientRect();
+      let x, y;
+      if (ask && doc.activeElement === ask) {
+        const box = ask.getBoundingClientRect();
+        x = box.left + box.width / 2;
+        y = box.top + box.height / 2;
+      } else if (pointer) {
+        // client 坐标各有原点。Gecko 的窗口原点和 DOMRect 都是 CSS px。
+        const [w, cx, cy] = pointer;
+        pointer = null;
+        try {
+          if (w.closed) return;
+          x = cx + (w.mozInnerScreenX - win.mozInnerScreenX || 0);
+          y = cy + (w.mozInnerScreenY - win.mozInnerScreenY || 0);
+        } catch (e) { return look(); } // 这一帧里关掉了阅读器
+      } else return look();
+      const dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2;
+      const scale = .08 * r.width / Math.max(r.width, Math.hypot(dx, dy), 1);
+      look(dx * scale, dy * scale);
+    }
+    function queueAim() {
+      if (frame == null) frame = win.requestAnimationFrame(aim);
+    }
+    function orbMove(e) {
+      lastMove = Date.now();
+      if (!options.follow || (ask && doc.activeElement === ask)) return;
+      pointer = [e.currentTarget, e.clientX, e.clientY];
+      queueAim();
+    }
+    function nextBlink() {
+      blink = win.setTimeout(() => {
+        if (Date.now() - lastMove >= 3000 && (!ask || doc.activeElement !== ask))
+          play(state, eyes, [{ scale: "1 1" }, { scale: "1 .12" }, { scale: "1 1" }], 200, standard);
+        nextBlink();
+      }, 4000 + Math.random() * 4000);
+    }
+    function pause() {
+      active = false;
+      untrack?.();
+      untrack = null;
+      win.clearInterval(cycle);
+      win.clearTimeout(blink);
+      if (frame != null) win.cancelAnimationFrame(frame);
+      pointer = frame = null;
+      ask?.removeEventListener("focus", queueAim);
+      ask?.removeEventListener("blur", queueAim);
+      look();
+    }
+    function refresh() {
+      const last = options;
+      options = RCTheme.orbOptions();
+      const changed = !last || last.cycle !== options.cycle || last.colors.join() !== options.colors.join();
+      const run = state.mode === "rich" && !doc.hidden && orb.isConnected && orb.dataset.rcVisible === "1" &&
+        orb.dataset.state === "idle" && !orb.matches(".celebrate,.drawing,.connected");
+      if (run === active && !changed && last.follow === options.follow) return;
+      if (changed && (!options.cycle || !run)) RCTheme.paintOrb(orb, options.colors);
+      pause();
+      if (!run) return;
+      active = true;
+      untrack = trackWindows(win, orbMove);
+      if (options.follow && ask) {
+        ask.addEventListener("focus", queueAim);
+        ask.addEventListener("blur", queueAim);
+        if (doc.activeElement === ask) queueAim();
+      }
+      nextBlink();
+      if (options.cycle) {
+        const rotate = () => RCTheme.paintOrb(orb, RCTheme.cycleOrb(options.colors, Date.now() % 27000));
+        rotate();
+        cycle = win.setInterval(rotate, 120);
+      }
+    }
+    const onUnload = () => {
+      RCTheme.detach(root);
+      detach(root);
+    };
+    const changes = new win.MutationObserver(refresh);
+    changes.observe(orb, { attributes: true, attributeFilter: ["class", "data-state", "data-rc-visible"] });
+    state.refreshOrb = refresh;
+    state.stopOrb = () => {
+      pause();
+      changes.disconnect();
+      doc.removeEventListener("visibilitychange", refresh);
+      win.removeEventListener("unload", onUnload);
+      for (const key of prefs) Services.prefs.removeObserver(key, state);
+    };
+    doc.addEventListener("visibilitychange", refresh);
+    win.addEventListener("unload", onUnload);
+    for (const key of prefs) Services.prefs.addObserver(key, state);
+    watch(orb);
+    refresh();
   }
   function active(el) {
     const s = roots.get(el.closest("[data-rc-motion]"));
@@ -269,5 +444,21 @@ var RCMotion = (() => {
       play(s, el, [from, to], 200, enter);
     }
   }
-  return { get, set, attach, detach, flip, roll, minute, brighten, header, progress, foldDock, burst, wipe, pulse, watch, questions };
+  // 切换对话后，面板下方的内容从旧高度回到新位置。只裁切新增部分，不拉伸字和图。
+  function chatSwap(view, before) {
+    const s = active(view.chat);
+    if (!s) return;
+    if (s.mode === "subtle") return fade(s, view.chat);
+    const dy = before - view.checkRow.offsetHeight;
+    const from = { opacity: 0 }, to = { opacity: 1 };
+    if (dy < 0) {
+      from.clipPath = "inset(0 0 " + -dy + "px 0 round 1.14em)";
+      to.clipPath = "inset(0 round 1.14em)";
+    }
+    play(s, view.chat, [from, to], 200, enter);
+    if (!dy) return;
+    for (let el = view.checkRow.nextElementSibling; el && el !== view.dockWrap; el = el.nextElementSibling)
+      if (el.offsetHeight) play(s, el, [{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], 200, enter);
+  }
+  return { get, set, attach, detach, flip, roll, minute, brighten, header, progress, foldDock, burst, wipe, pulse, watch, watchOrb, questions, chatSwap };
 })();
