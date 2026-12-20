@@ -3,7 +3,7 @@ var RCTheme = (() => {
   const presets = { sun: "#EA6A1F", cobalt: "#2563EB", teal: "#0D9488", berry: "#DB2777", grape: "#7C3AED", graphite: "#3F3F46" };
   const cool = ["#34D399", "#22D3EE", "#3B82F6"];
   const warm = ["#22D3EE", "#FACC15", "#FDBA74"];
-  const orbs = { cool, warm, ocean: ["#67E8F9", "#38BDF8", "#2563EB"], coral: ["#FDE68A", "#FDBA74", "#FB7185"] };
+  const flow = ["#14D8FA", "#844AFF", "#FB50BF"];
   const observers = new WeakMap();
   const pref = "extensions.zotero.readingcard.accent";
 
@@ -110,44 +110,45 @@ var RCTheme = (() => {
     const h = hue(value);
     return hex(value) !== presets.graphite && h >= 80 && h <= 250;
   }
+  // 保留所选颜色的明暗和饱和度，灰阶只做明暗差。
+  function neighbour(c, delta) {
+    const channels = rgb(c), hi = Math.max(...channels), lo = Math.min(...channels);
+    if (hi - lo < 12) return pack(channels.map(x => (x + delta) / 255));
+    return pack([0, 8, 4].map(n => {
+      const k = (n + (hue(c) + delta) / 30 + 12) % 12;
+      return (hi + lo - (hi - lo) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) / 510;
+    }));
+  }
   function orbOptions() {
     const read = (name, fallback) => ReadingCard.pref("orb." + name, fallback);
-    const color = read("color", "auto");
-    const choice = Object.hasOwn(orbs, color) || color === "custom" ? color : "auto";
+    const color = read("color", "flow");
+    // 旧预设在读取时归入流光。显式选过的 auto、custom 和两端颜色保持原意。
+    const choice = color === "auto" || color === "custom" ? color : "flow";
     const pair = ["first", "last"].map((k, i) => {
       const c = read(k, "");
       return /^#[\da-f]{6}$/i.test(c) ? c.toUpperCase() : cool[2 * i];
     });
-    const name = choice === "auto" ? (warmGlow(get()) ? "warm" : "cool") : choice;
-    const a = rgb(pair[0]), b = rgb(pair[1]);
-    const colors = orbs[name] || [pair[0], pack(a.map((v, i) => (v + b[i]) / 510)), pair[1]];
-    return { choice, name, colors, pair, cycle: read("cycle", false) === true, follow: read("follow", true) !== false };
+    let colors = flow;
+    if (choice === "auto") {
+      const c = hex(get());
+      colors = [neighbour(c, -16), c, neighbour(c, 16)];
+    } else if (choice === "custom") {
+      const a = rgb(pair[0]), b = rgb(pair[1]);
+      colors = [pair[0], pack(a.map((v, i) => (v + b[i]) / 510)), pair[1]];
+    }
+    return { choice, colors, pair, follow: read("follow", true) !== false };
   }
-  // 在选色附近往返，红色用负角度表示。限制色带宽度，避免两种相距很远的自选色混出紫色。
-  function cycleOrb(colors, ms) {
-    const delta = 18 * Math.sin(2 * Math.PI * ms / 27000);
-    const stops = colors.map((c, i) => {
-      const channels = rgb(c), hi = Math.max(...channels), lo = Math.min(...channels);
-      if (hi - lo >= 24) return { hi, lo, hue: hue(c) };
-      // 纯灰没有色相。只在换色时借一点冷光，让选黑白两色时也看得见变化。
-      const v = Math.max(0, Math.min(231, (hi + lo) / 2 - 12));
-      return { hi: v + 24, lo: v, hue: hue(cool[i]) };
-    });
-    const angles = stops.map(({ hue: h }) => {
-      return Math.max(-18, Math.min(228, h > 285 ? h - 360 : h));
-    });
-    const mid = (Math.min(...angles) + Math.max(...angles)) / 2;
-    return stops.map(({ hi, lo }, i) => {
-      const h = Math.max(mid - 78, Math.min(mid + 78, angles[i])) + delta;
-      return pack([0, 8, 4].map((n) => {
-        const k = (n + h / 30 + 12) % 12;
-        return (hi + lo - (hi - lo) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) / 510;
-      }));
-    });
-  }
-  function paintOrb(el, colors) {
-    colors.forEach((value, i) => el.style.setProperty("--rc-orb-" + (i + 1), value));
-    el.style.setProperty("--rc-eye", luminance(colors[1]) >= .19 ? "#0B1220" : "#FFFFFF");
+  function paintOrb(el, { colors, choice }) {
+    const put = (name, value) => el.style.setProperty("--rc-" + name, value);
+    colors.forEach((value, i) => put("orb-" + (i + 1), value));
+    put("orb-blue", choice === "flow" ? "#3868FF" : neighbour(colors[0], 9));
+    put("orb-magenta", choice === "flow" ? "#DA39F8" : neighbour(colors[2], -9));
+    // 眼睛紧邻固定的反差描边，任意自选色从它下面经过时都能看清。
+    for (const suffix of ["", "-dark"]) {
+      const darkInk = choice === "flow" ? !suffix : luminance(colors[1]) >= .19;
+      put("eye" + suffix, darkInk ? "#0B1220" : "#FFFFFF");
+      put("eye-edge" + suffix, darkInk ? "#FFFFFF" : "#20243D");
+    }
   }
   function compute(value) {
     const v = hex(value);
@@ -178,5 +179,5 @@ var RCTheme = (() => {
     observers.set(root, observer);
     paint();
   }
-  return { presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbs, orbOptions, cycleOrb, paintOrb };
+  return { presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb };
 })();

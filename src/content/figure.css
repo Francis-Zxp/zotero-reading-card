@@ -64,7 +64,24 @@
 .rc-figv:not(.rc-figv-tbl) .rc-figl.vert { line-height: .9; }
 .rc-tbl { position: relative; }
 .rc-figv.rc-fig-measure { position: absolute; inset-inline: 0; display: block; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
-.rc-figv:not(.rc-figv-tbl) .rc-figl.left { padding-inline: 1px; }
+.rc-figv:not(.rc-figv-tbl) .rc-figl.left { padding: 1.5px 1px; }
+.rc-figv-tbl .rc-figl {
+  width: max-content;
+  line-height: 1.1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  justify-content: center;
+  text-align: center;
+  padding: 0;
+}
+.rc-figv-ov .rc-figd {
+  transform: none;
+  box-sizing: border-box;
+  font-size: 10px;
+  overflow: hidden;
+}
+.rc-figv-ov .rc-figd.hot { box-shadow: inset 0 0 0 1px #18181b; }
 .rc-figv-ov .rc-figl.lift { box-shadow: inset 0 0 0 1px #d1d5db; }
 .rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }
 .rc-figv-ov .dim { outline: 1px dashed #686b73; outline-offset: -1px; color: #45484f; }

@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.6.3",
- "file": "reading-card-1.6.3.xpi",
- "sha256": "de387cce25d18cbb73dd1bf89b48cc14ee97530cb75f53a84f58061ee952f607",
- "size": 397279,
+ "version": "1.6.4",
+ "file": "reading-card-1.6.4.xpi",
+ "sha256": "4c0b46bed7716a0b14345c3af060dfce008d65f6ee4c48817ab70608c7548bd4",
+ "size": 424831,
  "minZotero": "7.0",
- "date": "2026-12-20T17:17:47+0900",
- "notes": "读完图表，PDF 原处也显示译文；之前的对话列在当前对话上方，一键切回；AI 小球可以换颜色，眼睛跟着鼠标看（可关）；计时的分钟和秒一样粗；引文里数字和单位一起换行",
+ "date": "2026-12-21T05:29:21+0900",
+ "notes": "小球换成液态玻璃球，读论文时眼睛也跟着鼠标；AI 坞固定在底部；读图的中文不挡数字；接着问里标表格的数先列出要标的格子，点一下才写进 PDF，并写明实际写了几处；核对和标注对真模型更稳；收获区可直接导出",
  "history": [
+  {
+   "version": "1.6.3",
+   "file": "reading-card-1.6.3.xpi",
+   "sha256": "de387cce25d18cbb73dd1bf89b48cc14ee97530cb75f53a84f58061ee952f607",
+   "size": 397279
+  },
   {
    "version": "1.6.2",
    "file": "reading-card-1.6.2.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.5.1.xpi",
    "sha256": "1c8fd12c1ae7b567d25c0e7d77fb7c0173ada3b0e949a15a219b7f17a3ead35f",
    "size": 282838
-  },
-  {
-   "version": "1.5.0",
-   "file": "reading-card-1.5.0.xpi",
-   "sha256": "5a6e6e9e62a07057f9b67f3083a08e43e5dce93434ae68311b67c2ff66eae69b",
-   "size": 241684
   }
  ]
 }

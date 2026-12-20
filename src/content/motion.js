@@ -52,25 +52,25 @@ var RCMotion = (() => {
     s.observer ||= new IO((entries, observer) => {
       for (const { target, isIntersecting } of entries) {
         target.setAttribute("data-rc-visible", isIntersecting && target.isConnected ? "1" : "0");
-        if (!target.isConnected) observer.unobserve(target);
+        // 换标签页时整张卡可能暂离文档。小球随根节点复用，到 detach 时才取消观察。
+        if (!target.isConnected && target !== s.orb) observer.unobserve(target);
       }
     });
     s.observer.observe(el);
   }
-  // 后开的分屏不一定向父窗口发 load。和 PDF 译文一样，观察阅读器外壳，等各视图初始化完再接鼠标。
+  // 标签切换不一定触发可见性变化。已有的 tab 通知和窗口重新获焦都重查一次。
+  function rebindOrb(root) {
+    roots.get(root)?.mouse?.bind();
+  }
   function trackWindows(win, move) {
-    const targets = new Set(), ready = new WeakMap();
+    const targets = new Set(), waiting = new WeakSet();
+    // 即使阅读器拦住鼠标事件，Gecko 的系统事件组仍能收到。只观察，不取消事件。
+    const capture = { capture: true, mozSystemGroup: true };
     let shell, watcher;
-    function initialized(owner, promise) {
-      if (!promise) return true;
-      if (!ready.has(owner)) {
-        ready.set(owner, false);
-        promise.then(() => {
-          ready.set(owner, true);
-          if (targets.has(win)) bind();
-        }, () => {});
-      }
-      return ready.get(owner);
+    function after(promise) {
+      if (!promise || waiting.has(promise)) return;
+      waiting.add(promise);
+      promise.then(() => { if (targets.has(win)) bind(); }, () => {});
     }
     function unbind(w) {
       targets.delete(w);
@@ -79,59 +79,73 @@ var RCMotion = (() => {
         shell = watcher = null;
       }
       try {
-        w.removeEventListener("pointermove", move, true);
-        w.removeEventListener("mousemove", move, true);
-        w.removeEventListener("load", bind, true);
-        w.removeEventListener("unload", unload);
+        w.removeEventListener("pointermove", move, capture);
+        w.removeEventListener("mousemove", move, capture);
+        w.removeEventListener("load", load, true);
+        if (w === win) w.removeEventListener("focus", bind);
+        else w.removeEventListener("unload", unload);
       } catch (e) {} // 阅读器 iframe 已销毁
     }
     function unload(e) {
       unbind(e.currentTarget);
     }
-    function bind(e) {
-      if (e?.target && !["iframe", "browser"].includes(e.target.localName)) return;
+    function load(e) {
+      if (["iframe", "browser"].includes(e.target.localName)) bind();
+    }
+    function bind() {
       const windows = new Set([win]);
       watcher?.disconnect();
       try {
         const reader = win.Zotero_Tabs && Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
-        if (reader && initialized(reader, reader._initPromise)) {
+        if (reader) {
+          after(reader._initPromise);
           const r = reader._internalReader, main = r?._primaryView, split = r?._secondaryView;
-          shell = reader._iframeWindow;
+          const primary = main?._iframeWindow, secondary = split?._iframeWindow;
+          shell = reader._iframeWindow || reader._iframe?.contentWindow;
           if (shell && !shell.closed) {
             windows.add(shell);
-            if (r && shell.document) {
+            if (shell.document) {
+              // PDF 重载可能只换内部窗口，分屏还会先插入 iframe 再建副视图。
+              for (const frame of shell.document.querySelectorAll?.("iframe") || []) {
+                if (frame.contentWindow) windows.add(frame.contentWindow);
+              }
               watcher = new win.MutationObserver(() => {
-                if (main !== r._primaryView || split !== r._secondaryView) bind();
+                if (!targets.has(win)) return;
+                try {
+                  if (r !== reader._internalReader || main !== r?._primaryView || split !== r?._secondaryView ||
+                      primary !== main?._iframeWindow || secondary !== split?._iframeWindow) bind();
+                } catch (e) { bind(); } // 旧视图已销毁
               });
               watcher.observe(shell.document, { childList: true, subtree: true });
             }
           }
-          for (const side of [main, split]) {
-            if (!side || !initialized(side, side.initializedPromise)) continue;
-            const w = side._iframeWindow;
-            if (w && !w.closed) windows.add(w);
-          }
+          after(main?.initializedPromise);
+          after(split?.initializedPromise);
+          for (const w of [primary, secondary]) if (w && !w.closed) windows.add(w);
         }
       } catch (e) {} // 没有阅读器内部字段时仍跟随主窗口
       for (const w of targets) if (!windows.has(w)) unbind(w);
       for (const w of windows) {
-        if (targets.has(w)) continue;
-        targets.add(w);
-        w.addEventListener("pointermove", move, true);
-        w.addEventListener("mousemove", move, true);
-        w.addEventListener("load", bind, true);
-        if (w !== win) w.addEventListener("unload", unload);
+        // 同一个 WindowProxy 换文档后也要重新挂。相同回调和捕获标记不会重复登记。
+        try {
+          targets.add(w);
+          w.addEventListener("pointermove", move, capture);
+          w.addEventListener("mousemove", move, capture);
+          w.addEventListener("load", load, true);
+          if (w === win) w.addEventListener("focus", bind);
+          else w.addEventListener("unload", unload);
+        } catch (e) { unbind(w); } // 这一帧里关掉了分屏
       }
     }
     bind();
-    return () => { for (const w of targets) unbind(w); };
+    return { bind, stop() { for (const w of targets) unbind(w); } };
   }
-  // 只在闲着、露在屏幕上、动效为丰富时运行。设置页预览与坞用同一套颜色和眼神。
+  // 丰富档可见时流光，空闲时再跟随和眨眼。设置预览与坞共用。
   function watchOrb(root, orb, ball = orb, ask) {
     const state = roots.get(root);
     const doc = root.ownerDocument, win = doc.defaultView, eyes = orb.querySelector(".rc-eyes");
     const prefs = ["extensions.zotero.readingcard.orb.", "extensions.zotero.readingcard.accent"];
-    let active, frame, pointer, lastMove = 0, blink, cycle, options, untrack;
+    let active, frame, pointer, lastMove = 0, blink, options;
     function look(x = 0, y = 0) {
       orb.style.setProperty("--look-x", x + "px");
       orb.style.setProperty("--look-y", y + "px");
@@ -145,14 +159,12 @@ var RCMotion = (() => {
         x = box.left + box.width / 2;
         y = box.top + box.height / 2;
       } else if (pointer) {
-        // client 坐标各有原点。Gecko 的窗口原点和 DOMRect 都是 CSS px。
-        const [w, cx, cy] = pointer;
+        ({ x, y } = pointer);
+        if (pointer.screen) {
+          x -= win.mozInnerScreenX;
+          y -= win.mozInnerScreenY;
+        }
         pointer = null;
-        try {
-          if (w.closed) return;
-          x = cx + (w.mozInnerScreenX - win.mozInnerScreenX || 0);
-          y = cy + (w.mozInnerScreenY - win.mozInnerScreenY || 0);
-        } catch (e) { return look(); } // 这一帧里关掉了阅读器
       } else return look();
       const dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2;
       const scale = .08 * r.width / Math.max(r.width, Math.hypot(dx, dy), 1);
@@ -164,7 +176,18 @@ var RCMotion = (() => {
     function orbMove(e) {
       lastMove = Date.now();
       if (!options.follow || (ask && doc.activeElement === ask)) return;
-      pointer = [e.currentTarget, e.clientX, e.clientY];
+      // 阅读器重开时，首个事件的 screen 坐标可能少算整个 PDF 窗口的偏移。
+      // 用产生事件的文档而非接收监听的窗口定位，跨帧只保留数字。
+      const source = e.view || e.target?.ownerDocument?.defaultView;
+      const w = source || e.currentTarget;
+      if (w === win) pointer = { x: e.clientX, y: e.clientY };
+      else if (source && Number.isFinite(w.mozInnerScreenX) && Number.isFinite(w.mozInnerScreenY))
+        pointer = { x: w.mozInnerScreenX + e.clientX, y: w.mozInnerScreenY + e.clientY, screen: true };
+      else if (Number.isFinite(e.screenX) && Number.isFinite(e.screenY)) pointer = { x: e.screenX, y: e.screenY, screen: true };
+      else pointer = {
+        x: e.clientX + (w.mozInnerScreenX - win.mozInnerScreenX || 0),
+        y: e.clientY + (w.mozInnerScreenY - win.mozInnerScreenY || 0),
+      };
       queueAim();
     }
     function nextBlink() {
@@ -176,9 +199,8 @@ var RCMotion = (() => {
     }
     function pause() {
       active = false;
-      untrack?.();
-      untrack = null;
-      win.clearInterval(cycle);
+      state.mouse?.stop();
+      state.mouse = null;
       win.clearTimeout(blink);
       if (frame != null) win.cancelAnimationFrame(frame);
       pointer = frame = null;
@@ -189,26 +211,22 @@ var RCMotion = (() => {
     function refresh() {
       const last = options;
       options = RCTheme.orbOptions();
-      const changed = !last || last.cycle !== options.cycle || last.colors.join() !== options.colors.join();
-      const run = state.mode === "rich" && !doc.hidden && orb.isConnected && orb.dataset.rcVisible === "1" &&
-        orb.dataset.state === "idle" && !orb.matches(".celebrate,.drawing,.connected");
-      if (run === active && !changed && last.follow === options.follow) return;
-      if (changed && (!options.cycle || !run)) RCTheme.paintOrb(orb, options.colors);
+      const changed = !last || last.choice !== options.choice || last.colors.join() !== options.colors.join();
+      if (changed) RCTheme.paintOrb(orb, options);
+      const visible = state.mode === "rich" && !doc.hidden && orb.isConnected && orb.dataset.rcVisible === "1";
+      orb.dataset.rcFlow = visible && !["offline", "error"].includes(orb.dataset.state) ? "running" : "paused";
+      const run = visible && orb.dataset.state === "idle" && !orb.matches(".celebrate,.drawing,.connected");
+      if (run === active && last?.follow === options.follow) return;
       pause();
       if (!run) return;
       active = true;
-      untrack = trackWindows(win, orbMove);
+      state.mouse = trackWindows(win, orbMove);
       if (options.follow && ask) {
         ask.addEventListener("focus", queueAim);
         ask.addEventListener("blur", queueAim);
         if (doc.activeElement === ask) queueAim();
       }
       nextBlink();
-      if (options.cycle) {
-        const rotate = () => RCTheme.paintOrb(orb, RCTheme.cycleOrb(options.colors, Date.now() % 27000));
-        rotate();
-        cycle = win.setInterval(rotate, 120);
-      }
     }
     const onUnload = () => {
       RCTheme.detach(root);
@@ -216,8 +234,10 @@ var RCMotion = (() => {
     };
     const changes = new win.MutationObserver(refresh);
     changes.observe(orb, { attributes: true, attributeFilter: ["class", "data-state", "data-rc-visible"] });
+    state.orb = orb;
     state.refreshOrb = refresh;
     state.stopOrb = () => {
+      orb.dataset.rcFlow = "paused";
       pause();
       changes.disconnect();
       doc.removeEventListener("visibilitychange", refresh);
@@ -460,5 +480,5 @@ var RCMotion = (() => {
     for (let el = view.checkRow.nextElementSibling; el && el !== view.dockWrap; el = el.nextElementSibling)
       if (el.offsetHeight) play(s, el, [{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], 200, enter);
   }
-  return { get, set, attach, detach, flip, roll, minute, brighten, header, progress, foldDock, burst, wipe, pulse, watch, watchOrb, questions, chatSwap };
+  return { get, set, attach, detach, flip, roll, minute, brighten, header, progress, foldDock, burst, wipe, pulse, watch, watchOrb, rebindOrb, questions, chatSwap };
 })();

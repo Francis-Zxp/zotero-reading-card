@@ -1,35 +1,109 @@
 /* 三档动效共用 motion.js 的根属性。可见性由卡片自己的观察器维护。 */
+/* 两团在透明球腔内各自转动。玻璃与眼睛固定在球面，只有液体改变位置和浓淡。 */
 .rc-orb-btn { overflow: visible; }
-.rc-orb { isolation: isolate; }
-.rc-orb::before, .rc-liquid, .rc-liquid::before, .rc-liquid::after, .rc-smile, .rc-eyes { position: absolute; inset: 0; pointer-events: none; }
-.rc-orb::before { content: ""; z-index: 1; border-radius: 50%; box-shadow: inset 0 1px 1px #ffffffa0; }
-.rc-liquid { overflow: hidden; border-radius: 50%; }
-.rc-liquid::before, .rc-liquid::after { content: ""; }
-.rc-liquid::before { inset: -15%; background: radial-gradient(circle at 27% 33%,var(--rc-glow-1),transparent 49%), radial-gradient(circle at 75% 65%,var(--rc-glow-3),transparent 50%); }
-.rc-liquid::after { background: radial-gradient(ellipse at 38% 18%,#ffffffa8,transparent 37%); }
-.rc-eyes, .rc-smile { display: none; color: rgba(11,18,32,.85); }
-.rc-eyes { align-items: center; justify-content: center; gap: 18%; }
-.rc-eyes::before, .rc-eyes::after { content: ""; width: 12%; height: 22%; border-radius: 999px; background: currentColor; }
-.rc-smile { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.85; }
-.rc-orb-btn[data-state="offline"] .rc-orb > *, .rc-orb-btn[data-state="offline"] .rc-orb::before { display: none; }
-.rc-orb-btn[data-state="error"] .rc-orb::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--rc-err); border-radius: 50%; }
-.rc .rc-orb-btn[data-state="error"] .rc-orb { background: var(--rc-ink-3); }
-.rc-orb-btn[data-state="error"] .rc-liquid { display: none; }
-.rc[data-rc-motion="rich"] .rc-orb-btn:is([data-state="read"],[data-state="think"],[data-state="write"],.celebrate) .rc-orb { transform: scale(1.2); }
-.rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing,.connected) .rc-orb, .rc-s-preview-ball {
+.rc-orb, .rc-s-preview-ball {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
   --rc-glow-1: var(--rc-orb-1);
   --rc-glow-2: var(--rc-orb-2);
   --rc-glow-3: var(--rc-orb-3);
+  --rc-pupil: var(--rc-eye);
+  --rc-edge: var(--rc-eye-edge);
+  --rc-glass: #f6faff;
+  --rc-mix: multiply;
 }
+@media (prefers-color-scheme: dark) {
+  .rc-orb, .rc-s-preview-ball {
+    --rc-pupil: var(--rc-eye-dark);
+    --rc-edge: var(--rc-eye-edge-dark);
+    --rc-glass: #141932;
+    --rc-mix: screen;
+    box-shadow: -2px -1px 5px color-mix(in srgb,var(--rc-orb-1) 25%,transparent),
+      2px 1px 5px color-mix(in srgb,var(--rc-orb-3) 25%,transparent);
+  }
+}
+.rc-orb::before, .rc-s-preview-ball::before, .rc-liquid, .rc-liquid::before, .rc-liquid::after, .rc-smile, .rc-eyes {
+  position: absolute; inset: 0; pointer-events: none;
+}
+.rc-liquid {
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 48% 58%, color-mix(in srgb,var(--rc-orb-2) 54%,var(--rc-glass)), var(--rc-glass) 76%);
+}
+.rc-liquid::before, .rc-liquid::after {
+  content: "";
+  inset: -28%;
+  mix-blend-mode: var(--rc-mix);
+  filter: blur(.75px) saturate(1.12);
+  opacity: .94;
+}
+.rc-liquid::before {
+  background: radial-gradient(circle at 32% 34%,var(--rc-orb-1) 4%,transparent 50%),
+    radial-gradient(circle at 71% 30%,var(--rc-orb-blue),transparent 45%);
+  transform-origin: 43% 47%;
+}
+.rc-liquid::after {
+  background: radial-gradient(circle at 66% 66%,var(--rc-orb-3) 4%,transparent 50%),
+    radial-gradient(circle at 34% 72%,var(--rc-orb-magenta),transparent 42%);
+  transform-origin: 56% 52%;
+}
+.rc-orb::before, .rc-s-preview-ball::before {
+  content: "";
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse 26% 12% at 33% 19%,#fffffff2,#ffffff76 48%,transparent 84%),
+    radial-gradient(ellipse 53% 21% at 58% 86%,#ffffff80,transparent 76%);
+  box-shadow: inset .85px .9px 1.2px color-mix(in srgb,var(--rc-orb-1) 82%,transparent),
+    inset -.9px .7px 1.1px color-mix(in srgb,var(--rc-orb-3) 78%,transparent),
+    inset 0 -1px 1.4px color-mix(in srgb,var(--rc-orb-2) 70%,transparent),
+    inset 0 -2px 3px #0f172a3d, inset 0 0 0 .6px #ffffff9c;
+}
+/* 反向交替 12 s，往返 24 s。冷色与粉色只在选好的色带内叠加。 */
+[data-rc-motion="rich"] .rc-liquid::before {
+  animation: rc-drift-a 8.5s ease-in-out infinite, rc-tide 12s ease-in-out -6s infinite alternate;
+}
+[data-rc-motion="rich"] .rc-liquid::after {
+  animation: rc-drift-b 11.5s ease-in-out infinite, rc-tide 12s ease-in-out -6s infinite alternate-reverse;
+}
+[data-rc-flow="paused"] .rc-liquid::before, [data-rc-flow="paused"] .rc-liquid::after { animation-play-state: paused; }
+@keyframes rc-tide { from { opacity: 1; } 50% { opacity: .94; } to { opacity: .25; } }
+@keyframes rc-drift-a {
+  from { transform: translate(-5%,-4%) rotate(0deg); }
+  33% { transform: translate(9%,6%) rotate(125deg) scale(1.14,.88); }
+  66% { transform: translate(-4%,11%) rotate(245deg) scale(.9,1.12); }
+  to { transform: translate(-5%,-4%) rotate(360deg); }
+}
+@keyframes rc-drift-b {
+  from { transform: translate(6%,5%) rotate(0deg); }
+  35% { transform: translate(-9%,-4%) rotate(-130deg) scale(.88,1.14); }
+  70% { transform: translate(7%,-9%) rotate(-255deg) scale(1.12,.9); }
+  to { transform: translate(6%,5%) rotate(-360deg); }
+}
+.rc-eyes, .rc-smile { display: none; z-index: 2; color: var(--rc-pupil); }
+.rc-eyes { align-items: center; justify-content: center; gap: 17%; }
+.rc-eyes::before, .rc-eyes::after {
+  content: ""; width: 12%; height: 22%; border-radius: 999px; background: currentColor;
+  box-shadow: 0 0 0 .8px var(--rc-edge);
+}
+.rc-smile { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.85; }
+.rc-orb-btn[data-state="offline"] .rc-orb > *, .rc-orb-btn[data-state="offline"] .rc-orb::before { display: none; }
+.rc-orb-btn[data-state="error"] .rc-orb::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--rc-err); border-radius: 50%; }
+.rc .rc-orb-btn[data-state="error"] .rc-orb { background: var(--rc-ink-3); box-shadow: none; }
+.rc-orb-btn[data-state="error"] .rc-liquid, .rc-orb-btn[data-state="error"] .rc-orb::before { display: none; }
+.rc-orb-btn:is([data-state="read"],[data-state="think"],[data-state="write"]) .rc-orb { width: 24px; height: 24px; }
+.rc[data-rc-motion="rich"] .rc-orb-btn.celebrate .rc-orb { transform: scale(1.2); }
 .rc[data-rc-motion="rich"] .rc-orb-btn[data-state="read"] .rc-eyes { display: flex; }
-.rc-orb-btn[data-state="idle"]:not(.celebrate,.drawing,.connected) .rc-eyes, .rc-s-preview-ball .rc-eyes {
+.rc-orb-btn[data-state="idle"] .rc-eyes, .rc-s-preview-ball .rc-eyes {
   display: flex;
-  color: var(--rc-eye);
   transform: translate(var(--look-x,0),var(--look-y,0));
 }
-/* 两端一黑一白时，也让眼睛周围一圈有足够的对比。 */
-:is(.rc-orb-btn[data-state="idle"], .rc-s-preview-ball) .rc-eyes::before,
-:is(.rc-orb-btn[data-state="idle"], .rc-s-preview-ball) .rc-eyes::after { box-shadow: 0 0 0 1px var(--rc-orb-2); }
+.rc[data-rc-motion="rich"] .rc-orb-btn.celebrate .rc-eyes { display: none; }
 [data-rc-motion="rich"] [data-state="idle"] .rc-eyes { transition: transform 120ms var(--rc-ease); }
 .rc[data-rc-motion="rich"] .rc-orb-btn.celebrate .rc-smile { display: block; }
 .rc[data-rc-motion="rich"] .rc-orb-btn:is(.celebrate,.connected,[data-state="read"]) .rc-orb::after {
@@ -39,14 +113,8 @@
 .rc[data-rc-motion="rich"] .rc-orb-btn[data-state="think"] .rc-orb::after {
   content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--rc-glow-1);
 }
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="think"] .rc-orb::after,
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"]:is([data-state="read"],[data-state="think"]) .rc-liquid::before { animation: rc-orbit 800ms linear infinite; }
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="read"] .rc-eyes { animation: rc-read 2400ms linear infinite; }
-.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-visible="1"][data-state="read"] .rc-liquid { animation: rc-liquid 800ms ease-in-out infinite alternate; }
-.rc:not([data-rc-motion="off"]) .rc-orb-btn[data-rc-visible="1"]:is([data-state="read"],[data-state="think"],[data-state="write"]) .rc-orb::before {
-  box-shadow: inset 0 1px 1px #ffffffa0, 0 0 .8em color-mix(in srgb,var(--rc-glow-2) 58%,transparent);
-  animation: rc-breathe 800ms ease-in-out infinite alternate;
-}
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-flow="running"][data-state="think"] .rc-orb::after { animation: rc-orbit 800ms linear infinite; }
+.rc[data-rc-motion="rich"] .rc-orb-btn[data-rc-flow="running"][data-state="read"] .rc-eyes { animation: rc-read 2400ms linear infinite; }
 .rc[data-rc-motion="rich"] .rc-orb-btn.drawing .rc-orb { transform: rotate(-20deg) scaleX(1.08); }
 .rc[data-rc-motion="rich"] .rc-orb-btn.drawing .rc-liquid::after { background: linear-gradient(90deg,transparent,#fff9,transparent); animation: rc-flow 320ms ease-out reverse; }
 .rc[data-rc-motion="rich"] .rc-orb-btn.connected .rc-orb { animation: rc-flood 320ms var(--rc-ease) both; }
@@ -88,8 +156,7 @@
 @keyframes rc-fly { 0% { opacity: 0; } 10%,75% { opacity: 1; } to { opacity: 0; transform: translate(-38px,-8px); } }
 @keyframes rc-strike { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes rc-shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
-@keyframes rc-liquid { from { transform: scale(1,.95); } to { transform: rotate(45deg) scale(.94,1); } }
-@keyframes rc-flood { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
+@keyframes rc-flood { from { opacity: 0; transform: translateY(3px) scale(.65); } to { opacity: 1; transform: none; } }
 @keyframes rc-read {
   0%,100% { transform: translate(-11%,-9%); }
   26% { transform: translate(11%,-9%); }

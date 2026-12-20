@@ -1245,6 +1245,13 @@ Object.assign(RCFig, {
       x.angle = 0;
       n++;
     }
+    // 数字格经常没有模型框。保留文字层里的数字位置，排版时也保护未被识别的数字。
+    R.digitBoxes = [];
+    for (let i = 0; i < pt.chars.length; i++) {
+      if (used.has(i) || !/\p{N}/u.test(pt.chars[i].c)) continue;
+      const f = boxOf([i]);
+      if (f) R.digitBoxes.push(f.box);
+    }
     // 原样保留的字最后量，只记墨迹高度（图高的千分比），不挪原框，也不占用译文的匹配。
     for (const x of R.labels) {
       if (this.wants(x) || Math.abs(x.angle) === 90) continue;
@@ -1768,7 +1775,7 @@ Object.assign(RCFig, {
       pointerEvents: "none", userSelect: "none", overflow: "hidden", transformOrigin: "0 0",
       transform: "matrix(" + this.pdfMatrix(transform, rect, w, h).join(",") + ")",
     });
-    const words = new Set([...ov.querySelectorAll(".rc-figl")].map(n => n._x));
+    const words = new Set([...ov.querySelectorAll(".rc-figl, .rc-figd")].map(n => n._x));
     const paper = String(theme?.background || "");
     const themed = /^#[\da-f]{6}$|^rgb\([\d, ]+\)$/i.test(paper);
     for (const node of ov.children) {
@@ -1779,19 +1786,25 @@ Object.assign(RCFig, {
       copy.textContent = node.textContent;
       // 不从侧栏带入动画、事件或悬浮按钮。尺寸取变换前的样式，避免把缩放算两遍。
       for (const key of ["display", "left", "top", "width", "height", "fontFamily", "fontWeight", "fontSize",
-        "lineHeight", "writingMode", "whiteSpace", "padding", "borderRadius", "alignItems", "justifyContent", "boxShadow"])
+        "lineHeight", "writingMode", "whiteSpace", "overflowWrap", "overflow", "textAlign", "padding", "borderRadius", "alignItems", "justifyContent", "boxShadow"])
         copy.style[key] = css[key];
       const bg = themed ? paper : x.bg || x._bg || "#ffffff";
       Object.assign(copy.style, {
         position: "absolute", pointerEvents: "none", boxSizing: "border-box", backgroundColor: bg,
         color: this.inkOn({ bg, ink: themed ? theme.foreground : x.ink }, null, true),
       });
+      if (node.classList.contains("rc-figd")) copy.style.border = "1px solid currentColor";
       if (node.classList.contains("dim")) {
         copy.style.outline = "1px dashed currentColor";
         copy.style.outlineOffset = "-1px";
         const q = doc.createElement("span");
         q.textContent = "?";
-        Object.assign(q.style, { marginLeft: "3px", width: "13px", textAlign: "center", writingMode: "horizontal-tb" });
+        // 阅读器没有侧栏的 .dim::after，圈线跟着 PDF 的字色走。
+        Object.assign(q.style, {
+          flex: "none", marginLeft: "3px", width: "13px", height: "13px", boxSizing: "border-box",
+          border: "1px solid currentColor", borderRadius: "50%", fontSize: "10px", lineHeight: "11px",
+          textAlign: "center", writingMode: "horizontal-tb", pointerEvents: "none",
+        });
         copy.append(q);
       }
       layer.append(copy);
@@ -1821,7 +1834,7 @@ Object.assign(RCFig, {
     if (view.dead || !view.host || this._cropEvents?.signal.aborted || !ReadingCard.pref("fig.showOnPDF", true)) return;
     const th = RCChat.thread(view.itemID), ann = th?.fig?.src?.ann;
     if (!ann || ann.deleted || view._chatClosed === th.id || view.chatBody?._th !== th.id) return;
-    const overlays = [...view.chatBody.querySelectorAll(".rc-figv-ov")].filter(o => o._paper && o.querySelector(".rc-figl"));
+    const overlays = [...view.chatBody.querySelectorAll(".rc-figv-ov")].filter(o => o._paper && o.querySelector(".rc-figl, .rc-figd"));
     if (!overlays.length) return;
     try {
       const tab = view.host.tabID || view.host.dataset?.tabId || view.doc.defaultView.Zotero_Tabs.selectedID;
@@ -2110,11 +2123,11 @@ Object.assign(RCFig, {
       else original?.remove(); // 图里有框时原文已经在对照列表中。
       kids.push(cap);
     }
-    if (R.table) kids.push(this.tableView(view, th, false));
+    if (R.table) kids.push(this.tableView(view, th, false, expand));
     if (R.quality && R.quality !== "clear") kids.push(E("div", { class: "rc-fig-q", text: "看图模型说这张图" + (R.quality === "blurry" ? "有点糊" : "分辨率低") + "，读出来的字要对照原图。" }));
     const ms = th.turns.find((t) => t.fig === "res").ms || 0;
     const n = this.marks(R).filter((x) => this.wants(x)).length;
-    const label = `读了 ${Math.round(ms / 1000)} 秒 · 原文对照 ${n} 处`;
+    const label = R.table ? "读图详情与设置" : `读了 ${Math.round(ms / 1000)} 秒 · 原文对照 ${n} 处`;
     const toggle = RCView.btn(view.doc, { kind: "ghost", cls: "rc-figv-lb", icon: "chevron", text: label });
     if (F.details === undefined) F.details = !!n && !this.marks(R).some((x) => x.box && this.wants(x)) && !R.table;
     const paint = () => {
@@ -2145,23 +2158,97 @@ Object.assign(RCFig, {
     const { w, h, d, sx = 1, sy = 1 } = px;
     const l = Math.max(0, Math.floor(rect.l * sx)), r = Math.min(w, Math.ceil(rect.r * sx));
     const t = Math.max(0, Math.floor(rect.t * sy)), b = Math.min(h, Math.ceil(rect.b * sy));
+    const left = original && Math.round(original.l * sx), right = original && Math.round(original.r * sx);
+    const top = original && Math.round(original.t * sy), bottom = original && Math.round(original.b * sy);
+    const [red, green, blue] = color;
     for (let y = t; y < b; y++) {
-      const skip = original && y >= Math.round(original.t * sy) && y < Math.round(original.b * sy);
+      const skip = original && y >= top && y < bottom;
       for (let x = l; x < r; x++) {
-        if (skip && x >= Math.round(original.l * sx) && x < Math.round(original.r * sx)) continue;
+        if (skip && x >= left && x < right) { x = right - 1; continue; }
         const i = 4 * (y * w + x);
-        if (d[i + 3] && (Math.abs(d[i] - color[0]) > 24 || Math.abs(d[i + 1] - color[1]) > 24 || Math.abs(d[i + 2] - color[2]) > 24)) return true;
+        if (d[i + 3] && (d[i] < red - 24 || d[i] > red + 24 || d[i + 1] < green - 24 ||
+            d[i + 1] > green + 24 || d[i + 2] < blue - 24 || d[i + 2] > blue + 24)) return true;
       }
     }
     return false;
   },
+  // 以校准后的原词为起点，向四边找本格的空白，遇到表格线、邻格文字或数字就停。
+  tableLayout(px, W, H, entries, guards, measure) {
+    if (!px) return;
+    const neighbors = guards.concat(entries.map(e => e.src)), reserved = neighbors.slice();
+    const pad = (a, n) => ({ l: a.l - n, t: a.t - n, r: a.r + n, b: a.b + n });
+    for (const e of entries) {
+      const { src: a, x, bg } = e;
+      if (!x.fix) continue;
+      const bounds = { l: 0, t: 0, r: W, b: H };
+      // 无边框表以相邻两格文字之间的中点分界。合并单元格按整个原词的跨度算。
+      for (const z of neighbors) {
+        if (z === a) continue;
+        if (z.t < a.b && z.b > a.t) {
+          if (z.r <= a.l) bounds.l = Math.max(bounds.l, (a.l + z.r) / 2);
+          if (z.l >= a.r) bounds.r = Math.min(bounds.r, (a.r + z.l) / 2);
+        }
+        if (z.l < a.r && z.r > a.l) {
+          if (z.b <= a.t) bounds.t = Math.max(bounds.t, (a.t + z.b) / 2);
+          if (z.t >= a.b) bounds.b = Math.min(bounds.b, (a.b + z.t) / 2);
+        }
+      }
+      const clear = (rect, word) => {
+        if (rect.l < bounds.l || rect.r > bounds.r || rect.t < bounds.t || rect.b > bounds.b) return false;
+        const p = pad(rect, .8);
+        return !reserved.some(z => z !== a && z.l < p.r && z.r > p.l && z.t < p.b && z.b > p.t) &&
+          !this.overlapsInk(px, word, p, bg);
+      };
+      // PDF 字框与墨迹略有出入。原词四周必须有干净的空隙，跨线或位置不可靠时不擦原图。
+      const extra = x.fix === "pdf" ? Math.min(2, (x.fs || 0) * H / 5000) : 0;
+      const word = [extra, extra / 2, 0].map(n => ({
+        l: Math.max(0, a.l - n), t: Math.max(0, a.t - n), r: Math.min(W, a.r + n), b: Math.min(H, a.b + n),
+      })).find(m => clear(m, m));
+      if (!word) continue;
+      const room = { ...word };
+      for (const side of ["l", "r", "t", "b"]) {
+        const dir = side === "l" || side === "t" ? -1 : 1;
+        const scale = side === "l" || side === "r" ? px.sx : px.sy;
+        let lo = 0, hi = Math.floor(Math.abs(bounds[side] - word[side]) * scale);
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          if (clear({ ...room, [side]: word[side] + dir * mid / scale }, word)) lo = mid;
+          else hi = mid - 1;
+        }
+        room[side] += dir * lo / scale;
+      }
+      // 缺外框线时沿原词中心收回敞开的一边，避免向表外的页边空白扩张。
+      if (x.role === "cell") {
+        if (room.l < 1 && room.r < W - 1) room.l = Math.max(room.l, a.l + a.r - room.r);
+        if (room.r > W - 1 && room.l > 1) room.r = Math.min(room.r, a.l + a.r - room.l);
+      }
+      const width = Math.floor(room.r - room.l), height = Math.floor(room.b - room.t);
+      let fit;
+      for (let fs = Math.round(e.fs); fs >= 10; fs--) {
+        const m = measure(x, fs, width);
+        if (m.w <= width && m.h <= height) { fit = m; break; }
+      }
+      if (!fit) {
+        if (width < 12 || height < 12) continue;
+        e.dot = true;
+        fit = { w: Math.min(16, width), h: Math.min(16, height) };
+      }
+      const { w, h } = fit;
+      const l = Math.max(room.l, Math.min(room.r - w, (a.l + a.r - w) / 2));
+      const t = Math.max(room.t, Math.min(room.b - h, (a.t + a.b - h) / 2));
+      e.n = fit.n;
+      e.rect = { l, t, r: l + w, b: t + h };
+      e.mask = { l: Math.min(word.l, l), t: Math.min(word.t, t), r: Math.max(word.r, l + w), b: Math.max(word.b, t + h) };
+      reserved.push(e.mask);
+    }
+  },
   // 只移除经 PDF 或墨迹校准且四周留白足够的原词。图例保留线段及原文。
-  chartLayout(px, W, H, entries) {
+  chartLayout(px, W, H, entries, guards = []) {
     const placed = [];
     const pad = (a, p) => ({ l: a.l - p, t: a.t - p, r: a.r + p, b: a.b + p });
     const near = (a, b, gap) => a.l < b.r + gap && b.l < a.r + gap && a.t < b.b + gap && b.t < a.b + gap;
     const free = (r, bg, gap = 4.5) => px && r.l >= 0 && r.t >= 0 && r.r <= W && r.b <= H &&
-      !placed.some(a => near(a, r, 4)) && !this.overlapsInk(px, null, pad(r, gap), bg);
+      !guards.some(a => near(a, r, 0)) && !placed.some(a => near(a, r, 4)) && !this.overlapsInk(px, null, pad(r, gap), bg);
     for (const e of entries) {
       if (!px || !e.x.fix || e.x.role === "legend") continue;
       const { sx, sy, d, w } = px;
@@ -2172,6 +2259,7 @@ Object.assign(RCFig, {
         r: Math.min(px.w, Math.ceil(a.r * sx) + extra) / sx, b: Math.min(px.h, Math.ceil(a.b * sy) + extra) / sy,
       };
       const gap = e.vert ? 6 : 4.5;
+      if (guards.some(g => near(g, mask, 0))) continue;
       if (!this.overlapsInk(px, mask, pad(mask, gap), e.bg)) {
         e.mask = mask;
         continue;
@@ -2261,7 +2349,9 @@ Object.assign(RCFig, {
     };
   },
   // 图例、移到图外的译文也会留下原字。只排除这次排版实际盖住的原词。
-  smallOriginals(all, covered, W, H) {
+  smallOriginals(all, covered, W, H, digits = []) {
+    // 原表数字不在待翻译的标签中。沿用数字刻度的估算，墨迹高约为字框的七成。
+    if (digits.some(([t, , b]) => b > t && (b - t) * .7 * H / 1000 < 7)) return true;
     return all.some(x => {
       if (!x.text || covered.has(x)) return false;
       let height = x.inkHeight || (x.fs || 0) * .7;
@@ -2271,6 +2361,15 @@ Object.assign(RCFig, {
       }
       return height > 0 && height * H / 1000 < 7;
     });
+  },
+  // 一次框选可能同时有图和表，切走原表时保留图里的小字提示。
+  updateZoom(button, table, small) {
+    if (table) button._smallTable = small;
+    else button._smallFig = small;
+    const lit = !!(button._smallTable || button._smallFig);
+    button.classList.toggle("small-print", lit);
+    button.title = lit ? "放大看原图" : "放大图表";
+    button.setAttribute("aria-label", button.title);
   },
   /* 图：译文避开原图里的刻度和数据线，放不下的列在图下。按住图看原图。
      opt.labels：要叠的几段（表格的“原表”用格子）；opt.table：表格用（不出“译文 / 原图”切换） */
@@ -2442,11 +2541,9 @@ Object.assign(RCFig, {
       ov.replaceChildren();
       const kids = [];
       const masks = [];
-      const entries = [], placed = [];
-      const dots = [];
+      const entries = [];
       const maxFs = big ? 22 : 15;
       const minFs = 12;
-      const hit = (a) => placed.some((b) => a.l < b.r + 2 && b.l < a.r + 2 && a.t < b.b + 2 && b.t < a.b + 2);
       const geo = (x) => {
         const [y0, x0, y1, x1] = x.box;
         const g = { bx: (x0 / 1000) * W, by: (y0 / 1000) * H, bw: ((x1 - x0) / 1000) * W, bh: ((y1 - y0) / 1000) * H, vert: x.angle === 90 || x.angle === -90 };
@@ -2464,110 +2561,36 @@ Object.assign(RCFig, {
           .sort((m, n) => m - n);
         if (a.length) fsOf.set(role, a[a.length >> 1]);
       }
-      const mk = (x, fs, vert) => {
+      const mk = (x, fs, width) => {
+        const vert = Math.abs(x.angle) === 90;
         const n = E("div", { class: "rc-figl" + (vert ? " vert" : "") + (x.legible ? "" : " dim") + (x.angle === 180 ? " flip" : "") + ((x.role === "legend" || x.role === "cell") && !vert ? " left" : ""), text: zhOf(x) });
+        if (tbl) n.style.maxWidth = width + "px";
         n.style.fontSize = fs.toFixed(1) + "px";
         n.style.visibility = "hidden";
         ov.append(n);
         const size = n.getBoundingClientRect();
-        const w = Math.ceil(size.width);
+        const w = tbl ? Math.max(Math.ceil(size.width), n.scrollWidth) : Math.ceil(size.width);
         const h = Math.ceil(size.height);
         n.remove();
         return { n, w, h };
       };
       for (const x of [...L].sort((a, b) => (PRI[a.role] ?? 4) - (PRI[b.role] ?? 4))) {
         const { bx, by, bw, bh, vert, len } = geo(x);
-        let fs = fsOf.get(x.role) || minFs;
-        let m = mk(x, fs, vert);
-        const along = vert ? m.h : m.w;
-        // 比原文长出四成以内照原样（底块跟着盖宽一点）；再长才缩小
-        if (along > len * 1.4 + 4 && fs > minFs) {
-          fs = Math.max(minFs, fs * ((len * 1.35 + 4) / along));
-          m = mk(x, fs, vert);
-        }
-        let node = null;
-        const { n, w, h } = m;
-        if (!tbl) {
-          const src = { l: bx, t: by, r: bx + bw, b: by + bh };
-          const caption = R.caption && (big || !R.table) && (x === R.caption ||
-            titleKey(x.text) === titleKey(R.caption.text) || titleKey(x.zh) === titleKey(R.caption.zh));
-          entries.push({ x, src, n, w, h, vert, caption, bg: bgOf(x) });
+        const src = { l: bx, t: by, r: bx + bw, b: by + bh };
+        const fs = fsOf.get(x.role) || minFs;
+        const bg = bgOf(x);
+        if (tbl) {
+          entries.push({ x, src, fs, bg });
           continue;
         }
-        // 原表的单元格仍按各自的格子排版。
-        if ((vert ? h : w) <= len * 2.4 + 28) {
-          let l = (x.role === "legend" || x.role === "cell") && !vert ? bx : bx + bw / 2 - w / 2;
-          let t = by + bh / 2 - h / 2;
-          l = Math.max(0, Math.min(W - w, l));
-          t = Math.max(0, Math.min(H - h, t));
-          const t0 = t;
-          let r = { l, t, r: l + w, b: t + h };
-          if (hit(r)) {
-            const near = (vert ? w : h) * 0.6;
-            const tries = [];
-            for (const b of placed) if (r.l < b.r + 2 && b.l < r.r + 2 && r.t < b.b + 2 && b.t < r.b + 2) tries.push(b.b + 3, b.t - h - 3);
-            r = null;
-            for (const t2 of tries) {
-              if (t2 < 0 || t2 + h > H || Math.abs(t2 - t) > near) continue;
-              const r2 = { l, t: t2, r: l + w, b: t2 + h };
-              if (!hit(r2)) {
-                r = r2;
-                t = t2;
-                break;
-              }
-            }
-          }
-          if (r) {
-            placed.push(r);
-            const moved = Math.abs(t - t0) > 0.5;
-            const wide = w > bw * 1.6 + 8 || h > bh * 1.8 + 8;
-            if (moved || wide) n.classList.add("lift");
-            else {
-              n.classList.add("cover");
-              this.inkOn(x, n);
-            }
-            n.style.visibility = "";
-            n.style.left = l.toFixed(1) + "px";
-            n.style.top = t.toFixed(1) + "px";
-            node = n;
-            // 在原处的才盖住原文（盖住原文的框，连同比原文宽出来的那一截）；挪开了的不盖，原文留着对照
-            if (!moved) {
-              const mk2 = E("div", { class: "rc-figm" });
-              mk2._x = x;
-              const ml = Math.min(bx, l) - 2;
-              const mt = Math.min(by, t) - 2;
-              mk2.style.left = ml.toFixed(1) + "px";
-              mk2.style.top = mt.toFixed(1) + "px";
-              mk2.style.width = (Math.max(bx + bw, l + w) + 2 - ml).toFixed(1) + "px";
-              mk2.style.height = (Math.max(by + bh, t + h) + 2 - mt).toFixed(1) + "px";
-              const bg = bgOf(x);
-              if (bg) mk2.style.backgroundColor = bg;
-              mk2.style.setProperty("--rc-fig-delay", Math.min(kids.length, 18) * 40 + "ms");
-              masks.push(mk2);
-            }
-          }
-        }
-        if (!node) {
-          // 圆点放在原文旁边（右、左、上、下，找第一个不撞的），不盖住原文；鼠标停上去看原文和译文
-          node = E("div", { class: "rc-figd", title: `${x.text} → ${zhOf(x)}` });
-          const cy = by + bh / 2;
-          const cx = bx + bw / 2;
-          const spots = [[bx + bw + 11, cy], [bx - 11, cy], [cx, by - 11], [cx, by + bh + 11]].map(([u, v]) => [Math.max(10, Math.min(W - 10, u)), Math.max(10, Math.min(H - 10, v))]);
-          const [u, v] = spots.find(([u2, v2]) => {
-            const rect = { l: u2 - 9, t: v2 - 9, r: u2 + 9, b: v2 + 9 };
-            return !hit(rect);
-          }) || spots[0];
-          placed.push({ l: u - 9, t: v - 9, r: u + 9, b: v + 9 });
-          node.style.left = u.toFixed(1) + "px";
-          node.style.top = v.toFixed(1) + "px";
-          node.addEventListener("mouseenter", () => hot(x, true));
-          node.addEventListener("mouseleave", () => hot(x, false));
-          dots.push([x, node]);
-        }
-        node._x = x;
-        node.style.setProperty("--rc-fig-delay", Math.min(kids.length, 18) * 40 + "ms");
-        kids.push(node);
+        let m = mk(x, fs);
+        const along = vert ? m.h : m.w;
+        if (along > len * 1.4 + 4 && fs > minFs) m = mk(x, Math.max(minFs, fs * ((len * 1.35 + 4) / along)));
+        const caption = R.caption && (big || !R.table) && (x === R.caption ||
+          titleKey(x.text) === titleKey(R.caption.text) || titleKey(x.zh) === titleKey(R.caption.zh));
+        entries.push({ x, src, ...m, vert, caption, bg });
       }
+      const numbers = (R.digitBoxes || []).concat(this.marks(R).filter(x => x.box && this.isNum(x.text)).map(x => x.box));
       if (entries.length) {
         let paper;
         if (img.naturalWidth && img.naturalHeight) {
@@ -2577,10 +2600,13 @@ Object.assign(RCFig, {
           ctx.drawImage(img, 0, 0, w, h);
           paper = { w, h, sx: w / W, sy: h / H, d: ctx.getImageData(0, 0, w, h).data };
         }
-        const locate = this.chartLayout(paper, W, H, entries);
-        popup = entries.some(e => e.rect && !e.x.legible) ? locate : null;
-        for (const { x, n, mask, rect, bg, caption } of entries) {
+        const guards = numbers.map(([t, l, b, r]) => ({ l: l * W / 1000, t: t * H / 1000, r: r * W / 1000, b: b * H / 1000 }));
+        if (tbl) this.tableLayout(paper, W, H, entries, guards, mk);
+        else popup = this.chartLayout(paper, W, H, entries, guards);
+        let index = 0;
+        for (const { x, n, mask, rect, bg, caption, dot } of entries) {
           const delay = Math.min(kids.length, 18) * 40 + "ms";
+          if (dot && opt.measure) continue; // 对照行不可见时，PDF 也保留原文
           if (mask) {
             const m = E("div", { class: "rc-figm" });
             m._x = x;
@@ -2589,8 +2615,22 @@ Object.assign(RCFig, {
             masks.push(m);
           }
           if (caption) continue;
-          if (!rect) {
-            const row = E("div", { class: "rc-fig-pair", text: x.text + " → " + zhOf(x) + (x.legible ? "" : " · 看不清") });
+          if (!rect || dot) {
+            const label = x.text + " → " + zhOf(x) + (x.legible ? "" : " · 看不清");
+            const addr = tbl && !rect && x.role === "cell" ? `第 ${x.r + 1} 行第 ${x.c + 1} 列 · ` : "";
+            const row = E("div", { class: "rc-fig-pair", text: addr + label });
+            if (tbl) {
+              x._dot = ++index;
+              row.prepend(E("span", { class: "rc-figd s", text: index + "" }));
+            }
+            if (dot) {
+              const marker = E("div", { class: "rc-figd", text: index + "", title: label });
+              marker._x = x;
+              Object.assign(marker.style, { left: rect.l + "px", top: rect.t + "px", width: rect.r - rect.l + "px", height: rect.b - rect.t + "px" });
+              marker.addEventListener("mouseenter", () => hot(x, true));
+              marker.addEventListener("mouseleave", () => hot(x, false));
+              kids.push(marker);
+            }
             row._x = x;
             outside.append(row);
             continue;
@@ -2599,19 +2639,15 @@ Object.assign(RCFig, {
           n.classList.add(mask ? "cover" : "lift");
           if (mask) this.inkOn(x, n);
           Object.assign(n.style, { visibility: "", left: rect.l + "px", top: rect.t + "px" });
+          if (tbl) Object.assign(n.style, { width: rect.r - rect.l + "px", height: rect.b - rect.t + "px" });
           n.style.setProperty("--rc-fig-delay", delay);
           kids.push(n);
         }
       }
       if (opt.expand) {
-        const small = this.smallOriginals(all, new Set(masks.map(m => m._x)), W, H);
-        opt.expand.classList.toggle("small-print", small);
-        opt.expand.title = small ? "放大看原图" : "放大图表";
-        opt.expand.setAttribute("aria-label", opt.expand.title);
+        const small = this.smallOriginals(all, new Set(masks.map(m => m._x)), W, H, tbl ? numbers : []);
+        this.updateZoom(opt.expand, tbl, small);
       }
-      // 圆点按阅读顺序编号（从上到下、从左到右）
-      dots.sort((a, b) => a[0].box[0] - b[0].box[0] || a[0].box[1] - b[0].box[1]);
-      dots.forEach(([x, node], i) => ((x._dot = i + 1), (node.textContent = String(i + 1))));
       ov.replaceChildren(...masks, ...kids);
       if (!big) {
         ov._paper = { w: W, h: H };
@@ -2619,7 +2655,7 @@ Object.assign(RCFig, {
         if (opt.measure) return;
       }
       targets.replaceChildren();
-      kids.filter((node) => !node._x.legible).forEach(uncertain);
+      kids.filter((node) => !node._x.legible && !node.classList.contains("rc-figd")).forEach(uncertain);
       // 对照列表：按类别排，原文（中性）→ 译文；用了编号的，编号放在原文前面
       const groups = [];
       const sh = shown();
@@ -2700,7 +2736,7 @@ Object.assign(RCFig, {
   /* 表：默认“译文”（每个有字的格子写译文，悬停看原文），可切“双语”“原文”；格子位置找得到时还有“原表”（原表上叠译文）。
      数字照原样。表格上面一行：“用 MinerU 核对数字”（点了才跑）；核对过的：对不上的数有记号，点开看两边怎么读、复核的结果，可以自己选。
      big：放大窗口里（只看，不核对、不选） */
-  tableView(view, th, big) {
+  tableView(view, th, big, expand) {
     const doc = view.doc;
     const E = (...a) => RCView.el(doc, ...a);
     const F = th.fig;
@@ -2725,7 +2761,7 @@ Object.assign(RCFig, {
     const redo = (k) => {
       F.tmode = k;
       const had = box.contains(doc.activeElement);
-      const nb = this.tableView(view, th, big);
+      const nb = this.tableView(view, th, big, expand);
       box.replaceWith(nb);
       const b = nb.querySelector(`.rc-tbl-seg [data-mode="${k}"]`);
       if (b && had) b.focus(); // 用键盘切的：焦点还在切换上
@@ -2864,7 +2900,8 @@ Object.assign(RCFig, {
       notes.append(E("div", { class: "rc-tbl-note" }, E("span", { class: "rc-tbl-note-m", text: main }), tl && mode === "bi" ? E("span", { class: "rc-tbl-note-s", text: noteText(n.text, n.mark) }) : null));
     }
     RCView.hide(notes, !T.notes.length);
-    const body = mode === "img" ? this.figView(view, th, big, { table: true, labels: marks }) : scroll;
+    if (expand && mode !== "img") this.updateZoom(expand, true, false);
+    const body = mode === "img" ? this.figView(view, th, big, { table: true, labels: marks, expand }) : scroll;
     box.append(...[head, bar, chkRow, body, mode === "img" ? null : card, notes].filter(Boolean));
     // 默认是排好的表格。仍按“原表”同宽、同字号量出可盖到 PDF 的格子。
     if (!big && mode !== "img" && marks.length) {

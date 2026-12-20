@@ -1,6 +1,6 @@
-@import url("dock.css");
-@import url("motion.css");
-@import url("figure.css");
+@import url("dock.css?v=1.6.4");
+@import url("motion.css?v=1.6.4");
+@import url("figure.css?v=1.6.4");
 /* 读论文提问卡 1.6
    地色上只浮起当前题。强调色由 theme.js 写入，完成、指正使用固定语义色。
    兼容 Zotero 7（Gecko 115）：新写的规则不用 :has()，要按条件生效的，由 readingcard.js 在宿主元素上记属性（rc-focus-host 等）。 */
@@ -105,6 +105,7 @@
 }
 .rc {
   position: relative;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: .71em;
@@ -112,7 +113,7 @@
   font-variant-numeric: tabular-nums;
   width: 100%;
   min-width: 0;
-  padding: 2px 0 12px;
+  padding: 2px 0 0;
   color: var(--rc-ink);
   line-height: 1.5;
 }
@@ -186,10 +187,12 @@
 }
 .rc-stick { position: absolute; top: 2px; left: 0; width: 1px; height: 1px; visibility: hidden; }
 .rc-bar.stuck { box-shadow: 0 .29em .57em rgba(0,0,0,.04); }
-/* 专注时的论文标题：“作者 年份 · 题目”，一行放不下就省略；点一下展开成两行。
+/* 专注时的论文标题：“作者 年份 · 题目”，一行放不下就省略；点一下展开全文。
    1.4.1：没有线、没有底色（它就是吸顶头这张卡片的第一行），小一号、淡一档，下面空 6 px 接计时一行 */
 .rc-ptitle {
-  display: block;
+  display: flex;
+  gap: .36em;
+  align-items: flex-start;
   width: 100%;
   min-height: 32px;
   margin: 0 0 6px;
@@ -204,8 +207,10 @@
   text-align: start;
 }
 .rc-ptitle:hover { color: var(--rc-ink); }
-.rc-ptitle-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-ptitle[aria-expanded="true"] .rc-ptitle-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.4; }
+.rc-ptitle-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ptitle-arrow, .rc-ptitle-arrow .rc-ico { flex: none; width: 16px; height: 16px; }
+.rc-ptitle[aria-expanded="true"] .rc-ptitle-t { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.rc-ptitle[aria-expanded="true"] .rc-ptitle-arrow { transform: rotate(180deg); }
 .rc-bar-head { display: flex; align-items: center; gap: .57em; }
 .rc-bar-btns { display: flex; align-items: center; margin-left: auto; }
 .rc-bar .rc-btn.rc-play {
@@ -465,6 +470,7 @@
 .rc-title { flex: 1; margin: -.36em 0; padding: .36em 0; min-height: 32px; font-size: 1em; font-weight: 600; line-height: 1.5; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; }
 .rc-q.active .rc-title { font-size: 1.07em; font-weight: 650; line-height: 1.46; }
 .rc-q.completed .rc-title, .rc-q.folded .rc-title { font-weight: 500; color: var(--rc-ink-2); }
+.rc-qh .rc-btn.rc-fold-page { min-width: 32px; max-width: 30%; margin: -.36em 0; padding: 0 .29em; font-size: .929em; background: var(--rc-well); }
 @container rc-pane (max-width: 24em) {
   .rc-q.active .rc-title { font-size: 1em; line-height: 1.5; }
 }
@@ -964,6 +970,7 @@
 .rc-hv-lib { margin-top: -6px; color: var(--rc-ink-2); font-size: 0.923em; font-variant-numeric: tabular-nums; }
 .rc-hv-20 { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink); font-size: 0.923em; }
 .rc-hv-act > .rc-btn.rc-primary { flex: 1 1 auto; }
+.rc-hv-scope { margin-top: -6px; color: var(--rc-ink-2); font-size: .923em; line-height: 1.5; }
 .rc-harvest.fresh { animation: rc-rise 200ms var(--rc-ease) both; }
 @keyframes rc-rise {
   from { opacity: 0; transform: translateY(6px); }
@@ -1017,6 +1024,12 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 /* 我们分区自己的标题：只在展开时藏，收起时还要能点开 */
 :root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane*="reading-card"] > collapsible-section[open] > .head {
   display: none !important;
+}
+/* 专注时只剩提问卡。上下留白由卡片自己管，避免短卡多出滚动条、滚到底时坞又向上挪。 */
+:root[rc-focus] item-details[rc-focus-host] :is(.zotero-view-item, item-pane-custom-section[data-pane*="reading-card"]),
+:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane*="reading-card"] :is(collapsible-section[open], .body, [data-type="body"]) {
+  padding-block: 0;
+  margin-block: 0;
 }
 /* 侧边竖排的按钮：1.4.1 起专注时也全都留着（用户还要用那些栏）。点别的栏的按钮，readingcard.js 先关专注，Zotero 再滚过去 */
 
@@ -1285,12 +1298,21 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   display: inline-flex; align-items: center; gap: .29em; color: var(--rc-ink-2); background: var(--rc-well);
   font: inherit; font-size: max(12px,.8572em); font-weight: 600; white-space: nowrap;
 }
-.rc-fix-done:hover, .rc-fix-h .rc-btn.rc-draw:hover { background: var(--rc-well-2); }
+.rc-fix-h .rc-btn.rc-draw:hover { background: var(--rc-well-2); }
+.rc-fix-done { background: transparent; padding: 0; }
+.rc-fix-h .rc-undraw { font-size: max(12px,.8572em); padding: 0 .43em; margin-inline-start: .29em; }
 .rc-fix-done .rc-ok-tick { color: var(--rc-ok); }
 .rc-mark-result { color: var(--rc-ink-2); font-size: max(12px, .923em); line-height: 1.5; overflow-wrap: anywhere; }
-.rc-mark-row { display: flex; flex-wrap: wrap; gap: 0 3px; align-items: center; }
-.rc-mark-row .rc-ok-tick { color: var(--rc-ok); }
-.rc-mark-result .rc-btn { min-width: 32px; padding: 0 3px; font-size: inherit; color: var(--rc-ink); text-decoration: underline; text-underline-offset: 2px; }
+.rc-mark-count { color: var(--rc-ink); background: var(--rc-warn-bg); font-weight: 700; padding: 3px 6px; border-radius: 5px; }
+.rc-mark-confirm { margin-top: 6px; padding: 8px 10px; border-radius: 9px; background: var(--rc-accent-soft); color: var(--rc-ink); }
+.rc-mark-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 5px; }
+.rc-mark-actions .rc-btn { min-height: 34px; padding-inline: 9px; font-size: inherit; }
+.rc-mark-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.rc-mark-result .rc-mark-undo { margin-top: 4px; }
+.rc-mark-row .rc-btn-t { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.rc-mark-preview .rc-btn-t { font-weight: 400; }
+.rc-mark-preview strong { font-weight: 700; }
+.rc-mark-row .rc-btn, .rc-mark-miss .rc-btn, .rc-mark-result .rc-mark-undo { min-width: 32px; padding: 0 3px; font-size: inherit; color: var(--rc-ink); text-decoration: underline; text-underline-offset: 2px; }
 .rc-mark-miss { display: flex; align-items: baseline; gap: 5px; }
 .rc-mark-cross { flex: none; align-self: flex-start; width: 16px; height: 16px; margin-top: 8px; color: var(--rc-ink-3); }
 .rc-mark-miss .rc-mark-page { display: inline-flex; align-items: center; min-height: 32px; flex: none; }
@@ -1414,17 +1436,26 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-pend[hidden] { display: none; }
 .rc-pend-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-btn.rc-pend-x { color: var(--rc-ai); }
-/* 标题切换，箭头只读预览；时间和箭头不随标题一起缩。 */
+/* 整行预览，切回按钮单独操作。 */
 .rc-history, .rc-btn.rc-chat-back { font-size: max(12px, .8572em); }
-.rc-history-row { display: flex; align-items: center; gap: 8px; }
+.rc-history-row { display: flex; align-items: center; gap: 8px; border-radius: 8px; cursor: pointer; }
+.rc-history-row:hover { background: var(--rc-well); }
+/* 展开时不留选中底色，悬停时只给整行着色。 */
+.rc .rc-history-row > .rc-btn.rc-ghost { background: transparent; cursor: pointer; }
+.rc-history-row .rc-btn.rc-history-switch { flex: none; padding: 0 .36em; color: var(--rc-accent-ink); }
 .rc-history .rc-btn { font-size: inherit; }
 .rc-history .rc-history-title { flex: 1; justify-content: flex-start; }
 .rc-history-row time { flex: none; white-space: nowrap; color: var(--rc-ink-3); font-variant-numeric: tabular-nums; }
 .rc-history-row .rc-ico { width: 14px; height: 14px; }
 .rc-history-toggle[aria-expanded="true"] .rc-ico { transform: rotate(180deg); }
-.rc .rc-history-toggle.by-mouse:focus { outline: none; }
+/* Zotero 给按钮另加焦点阴影。只保留键盘操作时的一圈。 */
+.rc .rc-history-row > .rc-btn:focus { box-shadow: none !important; }
+.rc .rc-history-row > .rc-btn:focus-visible,
+.rc .rc-history-toggle:focus { outline: 2px solid var(--rc-ring) !important; outline-offset: 1px; }
+.rc .rc-history-toggle.by-mouse:focus { outline: none !important; }
 .rc-history-preview { margin: 0 .71em .57em; padding-inline-start: .86em; border-inline-start: 2px solid var(--rc-hair); color: var(--rc-ink-2); overflow-wrap: anywhere; }
 .rc-history-preview > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.rc-history-preview > .rc-history-receipt { display: block; -webkit-line-clamp: unset; }
 .rc-history-preview > b { -webkit-line-clamp: 2; color: var(--rc-ink); font-weight: 600; }
 .rc-history-close { margin-inline-end: -.4em; }
 .rc-btn.rc-chat-back { align-self: flex-start; margin: .29em .29em 0; max-width: calc(100% - .58em); }
@@ -1880,13 +1911,10 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-orb-row { flex-wrap: wrap; gap: .57em; }
 .rc-prefs .rc-s-orb-row .rc-s-rl { flex: auto; white-space: nowrap; }
 .rc-prefs .rc-s-orb {
-  appearance: none; display: inline-flex; gap: .4em; align-items: center;
+  appearance: none; display: inline-flex; justify-content: center; align-items: center;
   margin: 0; padding: 0 .57em; min-height: max(32px, 2.46em);
   border: 1px solid var(--rc-line); border-radius: .57em; background: transparent;
   color: var(--rc-ink-2); font: inherit; font-size: max(12px, .923em);
-}
-.rc-prefs .rc-s-orb:not([data-orb="auto"],[data-orb="custom"])::before {
-  content: ""; width: 1.14em; height: 1.14em; background: var(--rc-s-chip); border-radius: 50%;
 }
 .rc-prefs .rc-s-orb:hover { background: var(--rc-well); }
 .rc-prefs .rc-s-orb[aria-checked="true"] { color: var(--rc-ink); background: var(--rc-accent-soft); border-color: var(--rc-accent); }
@@ -1989,20 +2017,13 @@ table.rc-tbl-t { min-width: 100%; border-collapse: separate; border-spacing: 0; 
 .rc-prefs .rc-s-preview-time strong { color: var(--rc-ink); font-weight: inherit; }
 .rc-prefs .rc-s-preview-time > span { color: var(--rc-ink-3); font-weight: 600; }
 .rc-prefs .rc-s-preview-over { color: var(--rc-accent-ink); font-size: max(12px, .923em); font-weight: 600; }
-.rc-prefs .rc-s-preview-ball {
-  position: relative;
-  width: 1.43em;
-  height: 1.43em;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 36% 18%, rgba(255, 255, 255, .9), transparent 32%),
-    linear-gradient(135deg, var(--rc-glow-1), var(--rc-glow-2) 52%, var(--rc-glow-3));
-  box-shadow: inset 0 0 0 1px var(--rc-well), 0 .15em .57em color-mix(in srgb, var(--rc-glow-3) 24%, transparent);
-}
 .rc-prefs .rc-s-preview-card { position: relative; padding: .57em .71em; border-radius: .57em; background: var(--rc-surface); font-size: max(12px, .923em); }
 .rc-prefs .rc-s-preview-card::before { content: ""; position: absolute; inset: .57em auto .57em 0; width: 3px; border-radius: 2px; background: var(--rc-accent); }
 .rc-prefs .rc-s-preview-card strong { color: var(--rc-accent-ink); margin-inline-end: .57em; }
 @container rcprefs (max-width: 39em) {
   .rc-prefs .rc-s-color-row { grid-template-columns: minmax(0, 1fr); }
+  .rc-prefs .rc-s-orb-row :is(.rc-s-color-inputs, .rc-s-chips) { width: 100%; }
+  .rc-prefs .rc-s-orb { flex: 1 0 auto; padding-inline: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .rc-prefs[data-rc-motion="rich"] .rc-s-custom-ed { animation: rc-ai-rise 200ms var(--rc-ease); }

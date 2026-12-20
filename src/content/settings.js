@@ -1463,36 +1463,31 @@ var RCSet = {
       s.customEd, s.colorNote);
     s.glowName = E("span", { class: "rc-s-rd" });
     s.orbPreview = E("span", { class: "rc-s-preview-ball", "data-state": "idle", "aria-hidden": "true" },
-      E("i", { class: "rc-eyes" }));
+      E("i", { class: "rc-liquid" }), E("i", { class: "rc-eyes" }));
     const preview = E("div", { class: "rc-s-preview" },
       E("div", { class: "rc-s-preview-head" },
         E("span", { class: "rc-s-preview-time" }, E("strong", { text: "16" }), E("span", { text: ":" }), "13"),
         E("span", { class: "rc-s-preview-over", text: "超 1 分" })),
       E("div", { class: "rc-s-preview-card" }, E("strong", { text: "3" }), "在哪里、谁、多少人、什么时候？"),
       E("div", { class: "rc-s-preview-head" }, s.orbPreview, s.glowName));
-    const orbNames = { auto: "跟着强调色", cool: "冷光", warm: "暖光", ocean: "海蓝", coral: "珊瑚", custom: "自己选两种颜色" };
-    s.orbs = Object.entries(orbNames).map(([id, name]) => {
-      const b = E("button", { class: "rc-s-orb", type: "button", role: "radio", "data-orb": id, text: name,
-        onclick: () => ReadingCard.setPref("orb.color", id) });
-      if (RCTheme.orbs[id]) b.style.setProperty("--rc-s-chip", "linear-gradient(135deg," + RCTheme.orbs[id].join() + ")");
-      return b;
-    });
+    const orbNames = { flow: "流光（默认）", auto: "跟着强调色", custom: "自己选颜色" };
+    s.orbs = Object.entries(orbNames).map(([id, name]) =>
+      E("button", { class: "rc-s-orb", type: "button", role: "radio", "data-orb": id, text: name,
+        onclick: () => ReadingCard.setPref("orb.color", id) }));
     s.orbPair = ["first", "last"].map((k, i) => {
       const pick = (e) => ReadingCard.setPref("orb." + k, e.target.value.toUpperCase());
       return E("input", { type: "color", "aria-label": i ? "小球的第二种颜色" : "小球的第一种颜色", oninput: pick, onchange: pick });
     });
     const [first, last] = s.orbPair.map(input => E("label", { class: "rc-s-swatch" }, input, E("span", { "aria-hidden": "true" })));
     s.orbCustom = E("div", { class: "rc-s-orb-pair" }, first, E("span", { class: "rc-s-orb-blend", "aria-hidden": "true" }), last);
-    s.orbCycle = this.toggle(view, "慢慢换色", false, (on) => ReadingCard.setPref("orb.cycle", on));
     s.orbFollow = this.toggle(view, "眼睛跟着鼠标", true, (on) => ReadingCard.setPref("orb.follow", on));
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,慢慢换色,眼睛跟着鼠标",
+    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
       E("div", { class: "rc-s-group" }, E("div", { class: "rc-s-color-row" }, picker, preview),
         this.row(view, { cls: "rc-s-orb-row", title: "AI 小球",
           right: E("div", { class: "rc-s-color-inputs" }, group("rc-s-chips", "AI 小球", s.orbs), s.orbCustom) }),
-        this.row(view, { cls: "rc-s-orb-cycle", title: "慢慢换色", right: s.orbCycle }),
         this.row(view, { cls: "rc-s-orb-follow", title: "眼睛跟着鼠标", right: s.orbFollow }),
         s.motionRow),
       E("div", { class: "rc-s-rd", text: "改完立刻生效，不用按保存。" }));
@@ -1519,10 +1514,8 @@ var RCSet = {
       if (input.value.toUpperCase() !== orb.pair[i]) input.value = orb.pair[i];
       s.orbCustom.style.setProperty(i ? "--rc-s-last" : "--rc-s-first", orb.pair[i]);
     });
-    s.orbCycle._set(orb.cycle);
     s.orbFollow._set(orb.follow);
-    RCView.txt(s.glowName, orb.choice === "auto" ? (orb.name === "warm" ? "配暖光 AI" : "配冷光 AI") :
-      orb.choice === "custom" ? "自选颜色" : s.orbs.find((b) => b.dataset.orb === orb.choice).textContent);
+    RCView.txt(s.glowName, orb.choice === "flow" ? "流光" : s.orbs.find(b => b.dataset.orb === orb.choice).textContent);
     RCView.attr(s.custom, "aria-pressed", String(custom));
     RCView.attr(s.custom, "aria-expanded", String(!s.customEd.hidden));
     if (view.doc.activeElement !== s.hex) s.hex.value = hex;
@@ -1536,7 +1529,7 @@ var RCSet = {
     }
     const reduced = view.doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches;
     RCView.txt(s.motionRow._d, reduced ? "系统已开启减少动态效果，当前动效已关闭。" :
-      { rich: "小球可以换色、眨眼、看向鼠标。", subtle: "眼睛不动，只保留光晕呼吸和淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
+      { rich: "小球的颜色缓缓流动，眼睛偶尔眨一眨。", subtle: "眼睛不动，保留轻微的淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
   },
 
   /* ---------- 第四节：更新 ---------- */

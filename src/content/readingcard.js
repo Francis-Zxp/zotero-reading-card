@@ -1000,26 +1000,33 @@ var RCAir = {
   /* ---- 读 AI 的回复：整段贴进来，认出最后那段 ```json；收件箱里的文件整个就是 JSON ---- */
   extract(raw) {
     const s = String(raw || "").replace(/\r\n?/g, "\n").replace(/^﻿/, "");
-    // ```json … ```（``` 要单独占一行的开头）；回复被截断、最后一段没有收尾的 ``` 也认
-    const fenced = [];
-    for (const m of s.matchAll(/(?:^|\n)[ \t]*```[ \t]*[A-Za-z]*[ \t]*\n([\s\S]*?)(?:\n[ \t]*```|$)/g)) if (/^\s*[{[]/.test(m[1])) fenced.push(m[1]);
-    // 没有 ``` 围起来（有的网页把它吃掉了）：从 {"schema": 起，到配对的 } 为止；整段就是 JSON 的（收件箱里的文件）
-    const loose = [];
-    for (const m of s.matchAll(/\{\s*"schema"\s*:/g)) loose.push(RCAir.balanced(s, m.index));
-    if (/^\s*\{/.test(s)) loose.push(s);
-    const cand = [...loose, ...fenced]; // 下面倒着试：先试最后一段 ```json
+    // 围栏和说明文字都在括号外。只取最外层，不能把坏对象或其他版本里的 items 单独捞出来。
+    const cand = [], start = /\[\s*(?=[{\]])|\{\s*(?=["}])/g;
+    for (let m; (m = start.exec(s));) {
+      const block = RCAir.balanced(s, m.index);
+      cand.push(block);
+      start.lastIndex = m.index + block.length;
+    }
     if (!cand.length) return { ok: false, err: "nojson" };
     let last = null;
     for (const c of cand.reverse()) {
       const r = RCAir.json(c);
-      if (r.ok && r.v && typeof r.v === "object" && !Array.isArray(r.v) && (r.v.schema === RCAir.SCHEMA || (!r.v.schema && Array.isArray(r.v.items)))) return { ok: true, v: r.v };
-      if (r.ok && r.v && typeof r.v === "object" && r.v.schema && r.v.schema !== RCAir.SCHEMA) return { ok: false, err: "schema", schema: String(r.v.schema) };
+      if (r.ok) {
+        const v = r.v;
+        if (v.schema != null && v.schema !== RCAir.SCHEMA) return { ok: false, err: "schema", schema: String(v.schema) };
+        if (Array.isArray(v)) return { ok: true, v: { items: v } };
+        const items = v.items ?? v.reviews ?? v.corrections ?? v.指正;
+        if (items != null) return { ok: true, v: { ...v, items } };
+        if (RCAir.itemType(v)) return { ok: true, v: { ...v, items: [v] } };
+        if (v.schema) return { ok: true, v };
+      }
       if (!last) last = r;
     }
     return { ok: false, err: last && !last.ok ? "bad" : "nojson", line: last && last.line };
   },
-  /* 从 s[i] 的 { 起，到和它配对的 } 为止（字符串里的括号不算）；没配上（回复被截断）就到末尾 */
+  /* 取完整对象或数组，字符串里的括号不算。没配上（回复被截断）就到末尾。 */
   balanced(s, i) {
+    const open = s[i], close = open === "[" ? "]" : "}";
     let depth = 0;
     let str = false;
     let esc = false;
@@ -1030,8 +1037,8 @@ var RCAir = {
         else if (c === "\\") esc = true;
         else if (c === '"') str = false;
       } else if (c === '"') str = true;
-      else if (c === "{") depth++;
-      else if (c === "}" && !--depth) return s.slice(i, k + 1);
+      else if (c === open) depth++;
+      else if (c === close && !--depth) return s.slice(i, k + 1);
     }
     return s.slice(i);
   },
@@ -1039,7 +1046,7 @@ var RCAir = {
   json(t) {
     const src = String(t).trim();
     let line = 0;
-    for (const s of [src, src.replace(/,(\s*[}\]])/g, "$1")]) {
+    for (const s of [src, src.replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[,}\]])/g, m => m === "," ? "" : m)]) {
       try {
         return { ok: true, v: JSON.parse(s) };
       } catch (e) {
@@ -1094,31 +1101,34 @@ var RCAir = {
   fixLabel(type) {
     return { 读错: "改正", 漏看: "补充", 读对: "依据" }[type] || "说明";
   },
+  itemType(x) {
+    return RCAir.TYPE_ALIAS[RCAir.str(x.type ?? x.kind ?? x.category ?? x.verdict ?? x.status ?? x.类型)] || "";
+  },
   normItem(x, i) {
     const S = RCAir.str;
     x = x && typeof x === "object" ? x : {};
-    const id = S(x.id) || `未编号${i + 1}`;
+    const id = S(x.id ?? x.编号) || `未编号${i + 1}`;
     const from = RCAir.fromId(id);
-    const type = RCAir.TYPE_ALIAS[S(x.type)] || "";
+    const type = RCAir.itemType(x);
     const pass = [1, 2, 3].includes(Number(x.pass)) ? Number(x.pass) : from.pass;
-    const page = S(x.page);
+    const page = S(x.page ?? x.pageLabel ?? x.pageNumber ?? x.页码);
     const pageIndex = Number.isInteger(x.pageIndex) && x.pageIndex >= 0 ? x.pageIndex : null;
     const word = (v) => typeof v === "string" && v.trim() && [...v.trim()].length <= 12 ? v.trim() : "";
     const swap = type === "读错" && x.swap && !Array.isArray(x.swap) && { from: word(x.swap.from), to: word(x.swap.to) };
     return {
       id,
       pass,
-      q: RCAir.qKey(x.q) || from.q,
+      q: RCAir.qKey(x.q ?? x.question ?? x.questionId ?? x.题号) || from.q,
       type: type || "待核实",
       badType: !type,
-      issue: S(x.issue),
+      issue: S(x.issue ?? x.problem ?? x.reason ?? x.note ?? x.问题),
       ...(swap?.from && swap.to ? { swap } : {}),
-      quote: S(x.quote),
+      quote: S(x.quote ?? x.exact ?? x.text ?? x.original ?? x.原文 ?? x.原句),
       page,
       pageIndex,
-      zh: S(x.zh),
+      zh: S(x.zh ?? x.translation ?? x.译文),
       keywords: S(x.keywords),
-      fix: RCAir.bareFix(S(x.fix)),
+      fix: RCAir.bareFix(S(x.fix ?? x.correction ?? x.suggestion ?? x.改正 ?? x.补充)),
       draw: x.draw !== false, // 1.6：读对也画（用户要能在 PDF 上找到）；AI 明说 draw: false 的不画
       figs: RCAir.figs(x.figure, page, pageIndex),
     };
@@ -1130,6 +1140,7 @@ var RCAir = {
     const v = got.v;
     if (!Array.isArray(v.items) || !v.items.length) return { ok: false, err: "noitems" };
     const items = v.items.map((x, i) => RCAir.normItem(x, i));
+    if (items.every(x => x.badType && !x.q && !x.issue && !x.fix)) return { ok: false, err: "noitems" };
     // 复查：把提示词（里面有 JSON 模板）当成回复贴进来了：每一条都还是模板的占位字
     if (items.every((x) => x.quote === RCAir.TPL.quote || x.page === RCAir.TPL.page)) return { ok: false, err: "template" };
     const habits = (Array.isArray(v.habits) ? v.habits : typeof v.habits === "string" ? [v.habits] : []).map(RCAir.str).filter(Boolean).slice(0, 5);
@@ -1150,40 +1161,479 @@ var RCAir = {
     return h.toString(16).padStart(8, "0");
   },
 
-  // 追问只收末尾完整的一段。只认本次对话实际读到的页标签，不用模型给的页序、坐标、批号。
-  markStart(raw) {
+  // 核对和明确要求标注的追问也认裸对象、数组。普通追问仍可显示 JSON。
+  markStart(raw, loose = false) {
+    if (loose) return raw.search(/```\s*json\b|(?:```\s*)?(?:\[\s*(?=[{\]])|\{\s*(?=["}]))/i);
     return raw.search(/```\s*json\b|(?:```\s*)?\{\s*"schema"\s*:\s*"rc-ai-mark\//i);
   },
-  parseMarks(raw, pages) {
-    const at = RCAir.markStart(raw);
-    const text = (at < 0 ? raw : raw.slice(0, at)).trimEnd();
-    const block = at < 0 ? null : raw.slice(at).match(/^```\s*json\s*([\s\S]*?)\s*```\s*$/i);
-    let v;
-    try { if (block) v = JSON.parse(block[1]); } catch (e) {}
-    if (v?.schema !== "rc-ai-mark/1" || !Array.isArray(v.items) || !v.items.length)
-      return { text, err: "没收到完整的标注清单，未标进 PDF。" };
-    const items = v.items.map((m, i) => {
+  markPayload(raw) {
+    // 回答可以先举普通 JSON 例子。优先取另起一行的标注协议，不截掉例子及其后的正文。
+    const named = raw.search(/^[ \t]*(?:```\s*(?:json)?\s*)?\{\s*"schema"\s*:\s*"rc-ai-mark\//im);
+    const at = named < 0 ? RCAir.markStart(raw, true) : named;
+    const block = at < 0 ? "" : raw.slice(at);
+    const start = block.search(/\[\s*(?=[{\]])|\{\s*(?=["}])/);
+    const v = start < 0 ? null : RCAir.json(RCAir.balanced(block, start)).v;
+    const list = Array.isArray(v) ? v : v?.items ?? (v?.page != null ? [v] : null);
+    const ordinary = v && list == null && v.schema !== "rc-ai-mark/1" && Object.keys(v).some(k => k !== "write");
+    const text = at < 0 || ordinary ? raw : raw.slice(0, at).trimEnd();
+    return { text, schema: v?.schema, write: v?.write, list: Array.isArray(list) ? list : [] };
+  },
+  parseMarks(raw, pages = []) {
+    const { text, schema, write, list } = RCAir.markPayload(raw);
+    const err = "没标上：模型没给出原文位置";
+    if ((schema != null && schema !== "rc-ai-mark/1") || !list.length) return { text, write, err };
+    const items = list.map((m, i) => {
       const label = RCAir.str(m?.page);
       const page = pages.some(p => p.label === label) ? label : label.replace(/^(?:p\.\s*|第\s*(?=.+页$))/i, "").replace(/\s*页$/, "");
       const hits = pages.filter(p => p.label === page);
-      const field = k => typeof m?.[k] === "string" ? m[k].trim() : "";
-      const quote = field("exact"), issue = field("note").replace(/\s+/g, " ");
-      const invalid = !page || !quote || !issue || [...issue].length > 20 || typeof m.prefix !== "string" || typeof m.suffix !== "string"
+      const { exact = m?.text ?? m?.quote, prefix = m?.before ?? "", suffix = m?.after ?? "", note = "追问标注" } = m || {};
+      const quote = typeof exact === "string" ? exact.trim() : "", issue = RCAir.str(note).replace(/\s+/g, " ");
+      const invalid = !page || !quote || !issue || [...issue].length > 20 || typeof prefix !== "string" || typeof suffix !== "string"
         ? "页码、原文、前后文或说明没写对" : hits.length !== 1 ? "读过的页里找不到唯一对应的页码" : "";
-      return { id: "标" + (i + 1), type: "你让 AI 标的", page, pageIndex: invalid ? null : hits[0].i, bounds: hits[0]?.bounds,
-        quote, issue, prefix: field("prefix"), suffix: field("suffix"), invalid, figs: [], draw: true };
+      // 按 PDF 页序划范围，不加减印刷页码。只查本次读过的页，框选读图不扩大范围。
+      const nearby = invalid || hits[0].bounds ? [] : pages.filter(p => p !== hits[0] && !p.bounds && Math.abs(p.i - hits[0].i) <= 2);
+      return { id: "标" + (i + 1), type: "你让 AI 标的", page, pageIndex: invalid ? null : hits[0].i, bounds: hits[0]?.bounds, nearby,
+        quote, issue, prefix: RCAir.str(prefix), suffix: RCAir.str(suffix), row: RCAir.str(m?.row), col: RCAir.str(m?.col),
+        table: RCAir.markTable(m?.table), group: RCAir.str(m?.group), invalid, figs: [], draw: true };
     });
-    return { text, items };
+    return { text, write, items, err: items.some(x => !x.invalid) ? "" : err };
   },
   // 这里要逐字比，尤其不能丢掉小数点、负号或百分号。
   markNorm(s) {
     return s.normalize("NFKC").replace(/[−–]/g, "-").replace(/\s+/g, "");
   },
+  markGroup(label) {
+    const s = RCAir.markNorm(RCAir.str(label)).toLowerCase();
+    const m = s.match(/^(\d+|[一二三四五六七八九十]|one|two|three|four|five|six|seven|eight|nine|ten)[-‐‑]?(?:变[量数]|変数|變量|variables?)(?:模型|モデル|[-‐‑]?model)?$/);
+    if (!m) return s;
+    const k = "一二三四五六七八九十".indexOf(m[1]) + 1;
+    const n = k || Number(m[1]) || ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"].indexOf(m[1]) + 1;
+    return n + "变量模型";
+  },
+  markTable(label, caption = false) {
+    const s = RCAir.str(label).normalize("NFKC");
+    const m = s.match(/^(?:(表|table|tab\.?)\s*)?([a-z]?\d+(?:[.-]\d+)*[a-z]?|[IVX]+|[一二三四五六七八九十百零〇]+)(.*)$/i);
+    if (!m || (m[3] && (!m[1] || !/^[\s.:、。—(\p{sc=Han}]/u.test(m[3])))) return "";
+    // 从文字层补表号时只看行首的表题，避开正文里的 “Table 2 shows …” 等引用。
+    if (caption && (!m[1] || /^(?:所示|显示|给出|中的|[的为をにでは]|(?:shows?|lists?|reports?|presents?|is)\b)/i.test(m[3].trim()))) return "";
+    return "表 " + m[2];
+  },
+  tableTitles(P) {
+    if (P.tableTitles) return P.tableTitles;
+    const lines = new Map();
+    for (const c of P.chars) {
+      if (c.odd) continue;
+      if (!lines.has(c.line)) lines.set(c.line, { left: c.x0, text: "" });
+      lines.get(c.line).text += c.c;
+    }
+    const titles = [];
+    for (const [i, { left, text }] of lines) {
+      const table = RCAir.markTable(text, true);
+      if (table) titles.push({ table, left, line: P.lines[i] });
+    }
+    P.tableTitles = titles;
+    return titles;
+  },
+  // 优先取上方最近的表题，避免表末数据串到紧跟着的下一张表。没有上置标题时再看下方。
+  nearestTable(P, rect, label = false) {
+    const titles = [];
+    const mid = (rect[0] + rect[2]) / 2;
+    for (const { table, left, line } of RCAir.tableTitles(P)) {
+      const dy = Math.max(line.y0 - rect[3], rect[1] - line.y1);
+      if (dy < 0) continue;
+      const dist = Math.hypot(Math.max(0, left - mid, mid - line.x1), dy);
+      titles.push({ table, dist, above: line.y0 >= rect[3] });
+    }
+    titles.sort((a, b) => b.above - a.above || a.dist - b.dist);
+    const first = titles[0];
+    // 认行列时，上下表题等距就取上方表题，再检查表头在行号上方。实际落点仍拒绝等距歧义。
+    if (!first || titles.some(t => t.dist === first.dist && t.table !== first.table && (!label || t.above === first.above))) return "";
+    return first.table;
+  },
+  markNumber(text) {
+    const s = RCAir.markNorm(text).replace(/(\d)e(?=[+-]?\d)/gi, "$1");
+    return /\p{Nd}/u.test(s) && !/\p{L}/u.test(s);
+  },
+  markComment(items, text) {
+    // Zotero 会给非空评论画角标，可能盖住上一行数字。说明仍由 detail 写入索引。
+    return RCAir.markNumber(text) ? "" : [...new Set(items.map(x => x.issue))].join("\n");
+  },
+  // 只在找候选时略去合法三位分组的逗号和小数尾零。保留原下标，算框和回读仍用整段原文。
+  markValues(s, close) {
+    const map = [];
+    let text = "";
+    for (let i = 0; i < s.length;) {
+      if (!/[.\d]/.test(s[i])) {
+        map.push(i);
+        text += s[i++];
+        continue;
+      }
+      let end = i + 1;
+      while (end < s.length && /[\d.,]/.test(s[end]) && (!close || close(end))) {
+        if (s[end] === "," && s.slice(i, end).includes(".")) break; // [2.00,3.25] 中的逗号分隔两个数
+        if (/[.,]/.test(s[end]) && !/\d/.test(s[end + 1])) break;
+        end++;
+      }
+      const m = s.slice(i, end).match(/^(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d+))?$/);
+      let keep = end;
+      if (m?.[2]) {
+        while (keep > i && s[keep - 1] === "0") keep--;
+        if (s[keep - 1] === ".") keep += m[1] ? -1 : 1;
+      }
+      for (let k = i; k < keep; k++) {
+        if (m && s[k] === ",") continue;
+        map.push(k);
+        text += s[k];
+      }
+      i = end;
+    }
+    map.push(s.length);
+    return { text, map };
+  },
+  columnMismatch(names, col) {
+    return "你要的是 " + names.join("、") + (col ? "，模型给的是 " + col + " 的数" : "，模型没给列名");
+  },
+  // 先按同表左侧的分组标签圈定数据行，再比较行名。分组不能靠待标的数值反推。
+  groupRows(x, body, found, axis, data) {
+    const cy = r => (r[1] + r[3]) / 2;
+    const left = axis?.[0] ?? Math.min(...found.map(r => r[0]));
+    const top = Math.max(...data.map(cy));
+    const lines = [];
+    for (const w of body) {
+      if (w.odd || w[0] > left) continue;
+      const last = lines.at(-1);
+      if (last && last.line === w.line && w[2] <= left) last.text += w.text;
+      else lines.push({ line: w.line, text: w.text, x: w[0], y: cy(w), h: w[3] - w[1] });
+    }
+    const title = /^(?:group|model|模型|モデル|分组|组别|组名)$/i;
+    const head = lines.find(l => l.y > top && l.x < left && title.test(l.text));
+    // Hayashi 的“5 変数”和“モデル”分两行排。第一行与该组第一条数据齐平。
+    const groups = lines.filter(l => !title.test(l.text) && (head
+      ? l.y < head.y && Math.abs(l.x - head.x) < 2 * head.h
+      : /^(?:\d+变量模型|(?:甲|乙|丙|丁|实验|对照|控制|[a-z])组|group[a-z0-9]+)$/.test(RCAir.markGroup(l.text)))).sort((a, b) => b.y - a.y);
+    const fail = why => ({ ok: false, groupConflict: true, why });
+    if (!head && !groups.length && !x.group) return { rows: found };
+    if (!x.group) return fail("模型没给分组名，无法核实是哪一组");
+    const hits = groups.filter(l => RCAir.markGroup(l.text) === RCAir.markGroup(x.group));
+    if (hits.length !== 1) return fail("找不到唯一的分组“" + x.group + "”");
+    const i = groups.indexOf(hits[0]);
+    let starts = groups.map(g => g.y + g.h / 2);
+    // 合并单元格中的分组名也可能垂直居中。这时要能从重复的首行标签核实每组的起点。
+    const lane = data.filter(w => Math.abs(w[0] - left) < w[3] - w[1] && RCAir.markNumber(w.text)).sort((a, b) => cy(b) - cy(a));
+    if (lane.length) {
+      const firsts = lane.filter(w => w.text === lane[0].text);
+      if (firsts.length === groups.length && groups.every((g, j) => g.y <= firsts[j][3] && g.y > (firsts[j + 1]?.[3] ?? -Infinity)))
+        starts = firsts.map(r => r[3]);
+      else if (cy(lane[0]) > starts[0]) return fail("分组的行范围不明确");
+    }
+    const rows = found.filter(r => cy(r) <= starts[i] && cy(r) > (starts[i + 1] ?? -Infinity));
+    return rows.length === 1 ? { rows } : fail("分组“" + x.group + "”中无法唯一确定指定行");
+  },
+  markWords(P) {
+    const words = [];
+    let w;
+    for (const c of P.chars) {
+      if (!c.c.trim()) { w = null; continue; }
+      if (!w || w.line !== c.line || c.x0 - w[2] > .15 * (c.y1 - c.y0)) {
+        w = [c.x0, c.y0, c.x1, c.y1];
+        w.line = c.line;
+        w.odd = c.odd;
+        w.text = "";
+        words.push(w);
+      }
+      w.text += c.c.normalize("NFKC");
+      w[2] = c.x1;
+    }
+    return words;
+  },
+  // 先认行标列和第一条数据行。数据里的同名文字和数字既不能充当行号，也不能充当列头。
+  markLabels(P, x, rows, cols, labels, tableOf) {
+    const words = RCAir.markWords(P);
+    const integer = w => !w.odd && /^\d+$/.test(w.text);
+    const numbered = x.row && /^\d+$/.test(RCAir.markNorm(x.row).replace(/,/g, ""));
+    const cy = r => (r[1] + r[3]) / 2;
+    const aligned = (r, h) => Math.abs(r[0] + r[2] - h[0] - h[2]) <= h[2] - h[0] + h[3] - h[1];
+    const id = words.filter(w => !w.odd && (/^(?:id|no\.?|.*编号|序号|行号)$/i.test(w.text) ||
+      /^workspace$/i.test(w.text) && words.some(a => !a.odd && /^numbers?$/i.test(a.text) &&
+        cy(a) < w[1] && cy(w) - cy(a) <= 2 * (w[3] - w[1]) && aligned(a, w))));
+    id.push(...labels("Workspace numbers"));
+    const titles = RCAir.tableTitles(P);
+    const result = [], columns = [];
+    let why = "无法在行标列中确认指定行号";
+    // 模型漏了行列也要检查用户点名的表头，不能凭另一列的前后文落笔。
+    const hints = x.headerWords ? words.filter(w => !w.odd && x.headerWords.includes(w.text.toLowerCase())) : [];
+    const anchors = rows.length ? rows : cols.length ? cols : hints;
+    for (const table of new Set(anchors.map(tableOf))) {
+      const caption = titles.length === 1 ? titles[0] : titles.find(t => t.table === table);
+      const here = r => (!caption || cy(r) < caption.line.y0) && tableOf(r) === table;
+      const headers = cols.filter(here);
+      if (cols.length && !headers.length) {
+        why = "表头区找不到指定列名";
+        continue;
+      }
+      const body = words.filter(here);
+      const ids = id.filter(here);
+      const under = (r, h) => cy(r) < h[1] && aligned(r, h);
+      const first = (r, list) => !list.some(a => a[2] <= r[0] && r[1] < cy(a) && cy(a) < r[3]);
+      let found = rows.filter(here), data = [], axis;
+      if (ids.length) {
+        if (ids.length > 1) return { ok: false, why: "认不出唯一的行标列" };
+        axis = ids[0];
+        // 即使首个 ID 留空，这一行的数值仍然是数据。跨行表头的 numbers 不算行名。
+        data = body.filter(r => cy(r) < axis[1] && (RCAir.markNumber(r.text) || aligned(r, axis) && !/^numbers?$/i.test(r.text)));
+        found = found.filter(r => under(r, axis));
+      } else if (numbered) {
+        // 高度 × 半径这样的两条数轴用量值作标签，不能把普通数据列里的量值当作行号。
+        // 斜体 H［mm］等表头仅用于判断单位，实际行名和落笔处仍须是可靠的正体字框。
+        if (x.col && RCAir.markNumber(x.col)) {
+          // “5 変数”里的 5 是分组名的一部分。其他数值不能跳过，否则会把右侧的数据列当成高度。
+          const numbers = body.filter((w, i) => RCAir.markNumber(w.text) &&
+            !(w.line === body[i + 1]?.line && /^(?:変数|变量|variables?)/i.test(body[i + 1].text)));
+          axis = body.find(h => /(?:\[\p{L}+\]|\(\p{L}+\))/u.test(h.text) && found.some(r => under(r, h) && first(r, numbers)));
+        }
+        if (axis) {
+          data = body.filter(r => under(r, axis) && RCAir.markNumber(r.text));
+          found = found.filter(r => under(r, axis));
+        } else {
+          // 左列缺行号时，右侧数据也可能成为这行第一个字，须先按横坐标找最左列。
+          if (!body.length) continue;
+          const anchor = body.reduce((a, b) => a[0] < b[0] ? a : b);
+          const left = body.filter(a => a[0] - anchor[0] < anchor[3] - anchor[1] && first(a, body)).sort((a, b) => cy(b) - cy(a));
+          const steps = left.filter((a, i) => i && integer(a) && integer(left[i - 1]) && Number(a.text) === Number(left[i - 1].text) + 1);
+          if (left.length < 2 || steps.length * 2 <= left.length - 1) continue;
+          data = left.filter(integer);
+          found = found.filter(r => data.some(a => Math.abs(a[0] - r[0]) < .5 && Math.abs(cy(a) - cy(r)) < .5));
+        }
+      } else {
+        // 文字行名有时在两行数据中间。以左端对齐且右侧有数值的行确定数据起点。
+        found = found.filter(r => first(r, body));
+        const candidates = headers.length ? headers : hints.filter(here);
+        const numbers = body.filter(r => RCAir.markNumber(r.text) && (rows.length || candidates.some(h => aligned(r, h))));
+        data = body.filter(r => (!rows.length || found.some(a => Math.abs(a[0] - r[0]) < (a[3] - a[1]) / 2)) &&
+          numbers.some(n => n[0] > r[2] && Math.abs(cy(r) - cy(n)) < r[3] - r[1]) && first(r, body));
+      }
+      if (rows.length && !found.length) continue;
+      if (found.length) {
+        const grouped = RCAir.groupRows(x, body, found, axis, data);
+        if (!grouped.rows) return grouped;
+        found = grouped.rows;
+      }
+      if (found.length > 1) return { ok: false, why: "行标列中的行号不唯一，分不清要标哪一行" };
+      if (cols.length || x.headerWords) {
+        const top = Math.max(...data.map(cy));
+        // 表头在表题与首行数据之间。多层列头可与行号表头错开，不能捡到更远的正文。
+        const inHeader = c => data.length && cy(c) > top + (c[3] - c[1]) / 2 &&
+          Math.abs(cy(c) - (axis ? cy(axis) : top)) <= 4 * (c[3] - c[1]);
+        const head = headers.filter(inHeader);
+        if (head.length > 1) return { ok: false, why: "表头区的列名不唯一，分不清要标哪一列" };
+        if (cols.length && !head.length) return { ok: false, why: "表头区找不到指定列名" };
+        if (hints.length) {
+          const named = hints.filter(w => here(w) && inHeader(w) &&
+            !(axis && aligned(w, axis)) && (!head.length || head[0][1] < cy(w) && cy(w) < head[0][3]));
+          // 标注框经过小数舍入，用字框中心判断归属。
+          if (named.length && !named.some(w => head.length && head[0][0] < (w[0] + w[2]) / 2 && (w[0] + w[2]) / 2 < head[0][2]))
+            return { ok: false, columnConflict: true, why: RCAir.columnMismatch(named.map(w => w.text), x.col) };
+        }
+        if (head.length) columns.push(head[0]);
+      }
+      result.push(...found);
+    }
+    return result.length || columns.length ? { rows: result, cols: columns } : { ok: false, why };
+  },
+  // 同一行的格子在文字层里可能相隔很远、甚至分属不同的 line。用行名的高度和列头的宽度求交。
+  markCell(P, x, ix, values, spans, matches) {
+    const rect = ({ at, end }) => {
+      const cis = RCAir.hit(ix, at, end - at).by[P.pageIndex];
+      const rs = RCAir.rectsFor(P, cis);
+      return rs.length === 1 && !cis.some(i => P.chars[i].odd) ? rs[0] : null;
+    };
+    const fold = s => s.replace(/[A-Z]/g, c => c.toLowerCase());
+    const hay = fold(values.text);
+    const labels = s => {
+      const raw = fold(RCAir.markNorm(RCAir.str(s)));
+      // 1,150 可写成 1150，行号 6 不可拿数值 6.00 代替。
+      return spans(RCAir.markValues(raw).text, hay)
+        .filter(m => fold(ix.s.slice(m.at, m.end)).replace(/,/g, "") === raw.replace(/,/g, ""))
+        .map(rect).filter(Boolean);
+    };
+    const colLabels = x.col ? labels(x.col) : [], rowLabels = x.row ? labels(x.row) : [];
+    if ((x.row && !rowLabels.length) || (x.col && !colLabels.length))
+      return { ok: false, missing: true, why: "找不到指定的行或列" };
+    // 在扩展行列框之前记下各自表题，左右两表的行号和列头不能交叉配对。
+    const many = RCAir.tableTitles(P).length > 1;
+    const tableOf = many ? r => RCAir.nearestTable(P, r, true) : () => "";
+    const selected = RCAir.markLabels(P, x, rowLabels, colLabels, labels, tableOf);
+    if (!x.row && !x.col && !selected.columnConflict) return { cells: matches };
+    if (!selected.rows) return selected;
+    const { rows, cols } = selected;
+    const tables = many ? new Map([...rows, ...cols].map(r => [r, tableOf(r)])) : null;
+    const chars = P.chars.filter(c => !c.odd && c.c.trim());
+    // 行名有时跨两行数据居中（中位数、区间），上下各放宽 1/4 字高，止于相邻行的中线。
+    for (const row of rows) {
+      row.label = row.slice();
+      const [l, b, r, t] = row, h = t - b, y = (b + t) / 2;
+      row[1] -= h / 4;
+      row[3] += h / 4;
+      for (const c of chars) {
+        if (c.x1 <= l || c.x0 >= r) continue;
+        const cy = (c.y0 + c.y1) / 2;
+        if (cy < b) row[1] = Math.max(row[1], (cy + y) / 2);
+        if (cy > t) row[3] = Math.min(row[3], (cy + y) / 2);
+      }
+    }
+    // 列名可比数字窄。左右界取与相邻标题之间的中点，数字列遇到下方的新文字标题就截断。
+    const numeric = !/\p{L}/u.test(x.quote);
+    const missing = ["N/A", "NA", "缺值", "缺失"];
+    const placeholders = numeric && cols.length ? missing.flatMap(labels) : [];
+    for (const col of cols) {
+      col.label = col.slice();
+      const [l, b, r, t] = col;
+      let left = -Infinity, right = Infinity, bottom = -Infinity;
+      for (const c of chars) {
+        const cy = (c.y0 + c.y1) / 2;
+        if (numeric && cy < b && c.x1 > l && c.x0 < r && /\p{L}/u.test(c.c) &&
+            !placeholders.some(p => p[0] < c.x1 && c.x0 < p[2] && p[1] < cy && cy < p[3])) bottom = Math.max(bottom, cy);
+        if (cy < b || cy > t) continue;
+        if (c.x1 <= l) left = Math.max(left, (c.x1 + l) / 2);
+        if (c.x0 >= r) right = Math.min(right, (c.x0 + r) / 2);
+      }
+      col[0] = Number.isFinite(left) ? left : l - (t - b);
+      col[2] = Number.isFinite(right) ? right : r + (t - b);
+      col[1] = bottom;
+      col[3] = b;
+    }
+    const inside = (r, inspect = false, match) => {
+      if (!r) return false;
+      const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+      const sameTable = label => !tables?.get(label) || tables.get(label) === RCAir.nearestTable(P, r);
+      const row = rows.find(a => a[2] < r[0] && a[1] < cy && cy < a[3] && sameTable(a));
+      const col = cols.find(a => a[0] < cx && cx < a[2] && (inspect || a[1] < cy) && cy < a[3] && sameTable(a));
+      if (match) {
+        match.row = row?.label;
+        match.col = col?.label;
+        match.cellBounds = [col?.[0], row?.[1], col?.[2], row?.[3]];
+      }
+      return (!x.row || row) && (!x.col || col);
+    };
+    const cells = matches.filter(m => inside(rect(m), false, m));
+    const empty = s => /^[-—]*$/.test(RCAir.markNorm(s)) || missing.includes(RCAir.markNorm(s).toUpperCase());
+    if (cells.length && !empty(x.quote)) return { cells };
+    if (!x.row || !x.col) return { ok: false, why: "指定行列与原文对不上" };
+    // 交叉格已指定，空白或不同的值都是拒标依据，不能用另一行的前后文或邻页同值代替。
+    // 数字列遇到文字会截断匹配。解释拒标原因时仍要读这个位置，不能把文字说成空白。
+    const content = chars.filter(c => inside([c.x0, c.y0, c.x1, c.y1], true)).map(c => c.c).join("");
+    const label = /^\d+$/.test(x.row) ? x.row + " 号" : x.row;
+    return { ok: false, cellConflict: true, why: (x.group ? "分组“" + x.group + "”中，" : "") +
+      label + "那一格" + (empty(content) ? "是空的" : "与原文对不上") };
+  },
+  // 最近的表题只提供候选。用未扩展的表头、行标和连续数据行验证表格范围，不能按表题的字宽裁剪。
+  markGrid(P, table, rect, hit) {
+    const titles = RCAir.tableTitles(P);
+    const caption = titles.find(t => t.table === table);
+    if (!caption || rect[3] > caption.line.y0) return null;
+    const cy = r => (r[1] + r[3]) / 2;
+    const y = cy(rect), h = rect[3] - rect[1];
+    // 合回同一格内的词。不能拆正文的一行，把某个单词当成右栏数字上方的列头。
+    const words = [];
+    for (const w of RCAir.markWords(P)) {
+      if (cy(w) >= caption.line.y0 || titles.length > 1 && RCAir.nearestTable(P, w, true) !== table) continue;
+      const prev = words.at(-1);
+      if (prev && prev.line === w.line && w[0] - prev[2] < .65 * h) {
+        prev[2] = w[2];
+        prev.text += " " + w.text;
+      } else words.push(w);
+    }
+    const sameLine = (a, b) => Math.abs(cy(a) - cy(b)) < .55 * h;
+    const aligned = (a, b) => a[0] < b[2] + h && a[2] > b[0] - h;
+    // 没给行列时仍可预览。必须看见分开的行标和数据列，且列上方有对应的表头。
+    const shortLabel = w => /\p{L}/u.test(w.text) && w.text.split(" ").length <= 4 && w[2] - w[0] < 15 * h;
+    const header = hit.col || words.find(c => c[1] > y && aligned(c, rect) && shortLabel(c) &&
+      words.some(a => a[2] + h < c[0] && sameLine(a, c) && shortLabel(a)));
+    if (!header || !aligned(header, rect) || header[1] <= y) return null;
+    const heads = words.filter(w => sameLine(w, header));
+    const row = hit.row || words.find(w => w[2] + .5 * h < rect[0] && sameLine(w, rect) &&
+      heads.some(a => a[2] < header[0] && aligned(a, w)));
+    if (!row || words.some(w => sameLine(w, rect) && w[0] < rect[2] && rect[0] < w[2] &&
+        /\p{L}/u.test(w.text) && (w[0] < rect[0] - h || w[2] > rect[2] + h))) return null;
+    const band = words.filter(w => cy(w) < header[1] && cy(w) >= Math.min(y, cy(row)) - .55 * h &&
+      w[2] > row[0] - h && w[0] < Math.max(header[2], rect[2]) + h);
+    if (band.some(w => /^(?:[【(\[]?注(?:释|記)?[】):.\]]?|表注|notes?\b|sources?\b|资料来源|出所)/i.test(w.text))) return null;
+    // 表注可能没有标题。行标与数据列间断，或数字夹在连续正文里，都不能延伸表的下界。
+    const lane = band.filter(w => aligned(w, row) && w[2] < rect[0]).sort((a, b) => cy(b) - cy(a));
+    let last = cy(header);
+    for (const w of lane) {
+      if (last - cy(w) > 3.5 * h) return null;
+      last = cy(w);
+    }
+    if (last - y > 3.5 * h || band.some(w => sameLine(w, rect) && /\p{L}/u.test(w.text) &&
+        w[0] > row[2] && w[2] <= rect[0] && rect[0] - w[2] < .5 * h)) return null;
+    const axis = heads.find(w => aligned(w, row));
+    if (axis && /^(?:id|no\.?|.*编号|序号|行号)$/i.test(axis.text) &&
+        lane.some(w => /^\d+$/.test(w.text)) && !lane.some(w => sameLine(w, row) && RCAir.markNumber(w.text))) return null;
+    // 边列没有下一列的表头可取中线，预览还应容纳完整的文字块和尾随的括号、星号。
+    const block = words.find(w => sameLine(w, rect) && w[0] < rect[2] && rect[0] < w[2]);
+    return { row, col: header, block, heads };
+  },
+  // 确认时读出交叉格的上下文。按命中的原始字框切分，同格同值也不会加粗到另一处。
+  cellPreview(P, { row, col, block, heads }, bounds, cis, text) {
+    if (!row || !col) return;
+    const h = row[3] - row[1];
+    const start = P.chars[cis[0]], end = P.chars[cis.at(-1)];
+    const [l = col[0] - h, b = row[1] - h / 4, r = col[2] + h, t = row[3] + h / 4] = bounds || [];
+    const left = Math.min(l, start.x0, block && !heads.some(w => w[2] <= col[0]) ? block[0] : Infinity);
+    const right = Math.max(r, end.x1, block && !heads.some(w => w[0] >= col[2]) ? block[2] : -Infinity);
+    const cy = c => (c.y0 + c.y1) / 2;
+    const chars = P.chars.filter(c => {
+      const x = (c.x0 + c.x1) / 2;
+      return !c.odd && x > row[2] && x > left && x < right && cy(c) > b && cy(c) < t;
+    }).sort((a, b) => Math.abs(cy(a) - cy(b)) < .5 * h ? a.x0 - b.x0 : cy(b) - cy(a));
+    const first = chars.indexOf(start), last = chars.indexOf(end);
+    if (first < 0 || last < first) return;
+    let before = "", after = "";
+    for (const [i, c] of chars.entries()) {
+      const prev = chars[i - 1];
+      const gap = prev && (c.x0 - prev.x1 > .15 * h || Math.abs(cy(c) - cy(prev)) >= .5 * h) ? " " : "";
+      if (i <= first) before += gap + (i === first ? "" : c.c);
+      if (i > last) after += gap + c.c;
+    }
+    return { row: RCAir.readBack(P, [row]), col: RCAir.readBack(P, [col]), text,
+      before: before.replace(/\s+/g, " ").trimStart(), after: after.replace(/\s+/g, " ").trimEnd() };
+  },
+  locatePaperMark(doc, x) {
+    const here = doc.page(x.pageIndex);
+    if (x.bounds) return RCAir.locateMark(here, x);
+    const pages = [here, ...(x.nearby || []).map(p => doc.page(p.i))].filter(Boolean);
+    // 原页已定位到格子而表题冲突时不能改投邻页同值。原页没有命中时仍按表题纠正页码。
+    const table = RCAir.markTable(x.requiredTable || x.table).toLowerCase();
+    const named = table ? pages.filter(p => RCAir.tableTitles(p).some(t => t.table.toLowerCase() === table)) : [];
+    let hit, miss, conflict;
+    for (const p of pages) {
+      const outside = named.length && !named.includes(p);
+      if (outside && p !== here) continue;
+      const loc = RCAir.locateMark(p, x);
+      if (loc.cellConflict && p === here) return loc;
+      if (loc.tableConflict && !(outside && loc.missing)) {
+        if (p === here) return loc;
+        conflict ||= loc;
+        continue;
+      }
+      if (outside) continue;
+      if (loc.missing) {
+        miss ||= loc;
+        continue;
+      }
+      if (!loc.ok || (!named.length && p === here)) return loc;
+      if (hit) return { ok: false, why: "多页都有相同的原文，分不清要标哪一处" };
+      hit = loc;
+    }
+    return hit || conflict || miss || { ok: false, why: "没读到这一页的文字" };
+  },
   locateMark(P, x) {
     if (!P) return { ok: false, why: "没读到这一页的文字" };
-    const norm = RCAir.markNorm, needle = norm(x.quote);
+    const norm = RCAir.markNorm, needle = RCAir.markValues(norm(x.quote)).text;
     const ix = RCAir.index([P], false, norm);
-    const left = norm(x.prefix).slice(-24), right = norm(x.suffix).slice(0, 24);
+    const context = (s = "") => s.split(/\s+/).map(t => RCAir.markValues(norm(t)).text).join("");
+    const left = context(x.prefix).slice(-24), right = context(x.suffix).slice(0, 24);
     const close = i => {
       if (i <= 0 || i >= ix.s.length) return false;
       const a = P.chars[ix.map[i - 1][1]], b = P.chars[ix.map[i][1]];
@@ -1196,32 +1646,70 @@ var RCAir = {
       while (j >= 0 && /\d/.test(norm(P.chars[j].c))) j--;
       return j >= 0 && norm(P.chars[j].c) === ".";
     };
-    const matches = [];
-    for (const at of RCAir.findAll(ix.s, needle)) {
-      const end = at + needle.length;
-      const a = ix.map[at][1], b = ix.map[end - 1][1];
-      if (!RCAir.edge(P, a, -1) || !RCAir.edge(P, b, 1)) continue;
-      // .412 不能命中 −.412、0.412 或 .412%。负号和数之间有空格也算。
-      const before = ix.s[at - 1] || "", after = ix.s[end] || "";
-      if (/^[.\d]/.test(needle) && /[+±-]/.test(before)) continue;
-      if (/^[.\d]/.test(needle) && /[.,\d]/.test(before) && close(at) && !twoDecimals(at)) continue;
-      if (/\d$/.test(needle) && (/[‰%]/.test(after) || (close(end) && /^[.,]?\d/.test(ix.s.slice(end, end + 2)) && !twoDecimals(end)))) continue;
-      let l = 0, r = 0;
-      while (l < left.length && left[left.length - 1 - l] === ix.s[at - 1 - l]) l++;
-      while (r < right.length && right[r] === ix.s[end + r]) r++;
-      matches.push({ at, score: l + r });
+    const values = RCAir.markValues(ix.s, i => close(i) && !twoDecimals(i));
+    const spans = (term, hay = values.text) => {
+      const out = [];
+      for (const pos of RCAir.findAll(hay, term)) {
+        const at = values.map[pos], end = values.map[pos + term.length];
+        const a = ix.map[at][1], b = ix.map[end - 1][1];
+        if (!RCAir.edge(P, a, -1) || !RCAir.edge(P, b, 1)) continue;
+        // .412 不能命中 −.412、0.412 或 .412%。负号和数之间有空格也算。
+        const before = ix.s[at - 1] || "", after = ix.s[end] || "";
+        if (/^[+±.\d-]/.test(term) && /[+±<>≤≥≈≠-]/.test(before)) continue;
+        if (/^[.\d]/.test(term) && /[.,\d]/.test(before) && close(at) && !twoDecimals(at)) continue;
+        if (/\d$/.test(term) && (/[‰%]/.test(after) || (close(end) && /^[.,]?\d/.test(ix.s.slice(end, end + 2)) && !twoDecimals(end)))) continue;
+        out.push({ at, end, pos });
+      }
+      return out;
+    };
+    const expected = RCAir.markTable(x.requiredTable || x.table);
+    if (x.group && !(x.row && x.col))
+      return { ok: false, groupConflict: true, why: "缺少行列，无法核实分组" };
+    let matches = spans(needle);
+    if (!matches.length && !(x.row && x.col)) return { ok: false, missing: true, why: "这一页没找到相同的原文" };
+    const byCell = x.row || x.col;
+    if (byCell || x.headerWords?.length) {
+      const cell = RCAir.markCell(P, x, ix, values, spans, matches);
+      if (!cell.cells) return cell;
+      matches = cell.cells;
     }
-    if (!matches.length) return { ok: false, why: "这一页没找到相同的原文" };
+    for (const m of matches) {
+      const pos = m.pos;
+      let l = 0, r = 0;
+      while (l < left.length && left[left.length - 1 - l] === values.text[pos - 1 - l]) l++;
+      while (r < right.length && right[r] === values.text[pos + needle.length + r]) r++;
+      m.score = l + r;
+    }
     matches.sort((a, b) => b.score - a.score);
-    const [best, next] = matches, total = left.length + right.length;
+    const total = left.length + right.length;
+    // 指定行列后，只有表题可以消歧。完整前后文能揭示表号冲突，但不能替用户选格。
+    const conflict = actual => ({ ok: false, tableConflict: true, why: `表号对不上（模型说${expected}，这一格在${actual} 下面）` });
+    const exactContext = left && right && matches[0].score === total && matches[1]?.score < total;
+    if (expected && matches.length > 1) {
+      const tableOf = ({ at, end }) => {
+        const cis = RCAir.hit(ix, at, end - at).by[P.pageIndex];
+        const rect = RCAir.rectsFor(P, cis)[0];
+        return rect && RCAir.nearestTable(P, rect);
+      };
+      const actual = exactContext && tableOf(matches[0]);
+      if (actual && actual.toLowerCase() !== expected.toLowerCase()) return conflict(actual);
+      if (!exactContext || byCell) {
+        const named = matches.filter(m => tableOf(m)?.toLowerCase() === expected.toLowerCase());
+        if (named.length) matches = named;
+      }
+    }
+    if (x.row && x.col && matches.length > 1) return { ok: false, why: "指定行列对应多处，分不清要标哪一格" };
+    const uniqueCell = byCell && matches.length === 1;
+    const [best, next] = matches;
     if (next && (best.score < Math.max(3, total * .65) || best.score - next.score < Math.max(2, total * .2)))
       return { ok: false, why: "这一页有多处相同的原文，前后文分不清" };
-    if (best.score < total * .5) return { ok: false, why: "这几个字的前后文对不上" };
+    if (!uniqueCell && best.score < total * .5) return { ok: false, missing: true, why: "这几个字的前后文对不上" };
     // 表里相邻两格拼不成一个数。留出正常空格，拒绝跨行和大间隔。
-    if (/^[+±.\d,%‰-]+$/.test(needle)) {
-      for (let i = 1; i < needle.length; i++) if (!close(best.at + i)) return { ok: false, why: "数字跨行或相隔太远" };
+    const original = ix.s.slice(best.at, best.end);
+    for (let i = best.at + 1; i < best.end; i++) {
+      if (/[+±.\d,%‰-]{2}/.test(ix.s.slice(i - 1, i + 1)) && !close(i)) return { ok: false, why: "数字跨行或相隔太远" };
     }
-    const h = RCAir.hit(ix, best.at, needle.length);
+    const h = RCAir.hit(ix, best.at, original.length);
     const cis = h.by[h.start];
     const rects = RCAir.rectsFor(P, cis);
     if (!rects.length || cis.some(i => P.chars[i].odd))
@@ -1229,8 +1717,25 @@ var RCAir = {
     if (x.bounds && rects.some(r => r[0] < x.bounds[0] || r[1] < x.bounds[1] || r[2] > x.bounds[2] || r[3] > x.bounds[3]))
       return { ok: false, why: "原文不在这次框选的图表里" };
     const text = RCAir.readBack(P, rects);
-    if (norm(text) !== needle) return { ok: false, why: "框里的字和原文对不上" };
-    return { ok: true, page: h.start, key: h.key, rects, text, needle };
+    if (norm(text) !== original) return { ok: false, why: "框里的字和原文对不上" };
+    const actual = expected || x.inTable || x.row || x.col || RCAir.markNumber(text) ? RCAir.nearestTable(P, rects[0]) : "";
+    if (expected && actual && expected.toLowerCase() !== actual.toLowerCase()) return conflict(actual);
+    if (x.requiredTable && !actual)
+      return { ok: false, missing: true, tableConflict: true, why: "没有可核实的表题，无法确认是" + expected };
+    if (expected && !actual && RCAir.tableTitles(P).length)
+      return { ok: false, why: "分不清这一格属于哪张表" };
+    if (!x.row && RCAir.markNumber(text) && /変数|变量|模型|モデル|组|group|model|variable/i.test(ix.s)) {
+      // 模型连行名也漏了时，不能绕过分组条件，单凭相邻数字选中另一组。
+      const title = RCAir.tableTitles(P).find(t => t.table === actual);
+      const body = RCAir.markWords(P).filter(w => !title || w[3] < title.line.y0 && RCAir.nearestTable(P, w, true) === actual);
+      const grouped = RCAir.groupRows(x, body, rects, null, rects);
+      if (grouped.groupConflict) return grouped;
+    }
+    const grid = actual && rects.length === 1 && RCAir.markGrid(P, actual, rects[0], best);
+    if (!grid && (expected || x.inTable || actual && byCell))
+      return { ok: false, tableConflict: true, why: "不在" + (expected || actual || "表格") + "的数据区内" };
+    const cellPreview = RCAir.cellPreview(P, grid || best, best.cellBounds, cis, text);
+    return { ok: true, page: h.start, key: h.key, rects, text, table: grid ? actual : "", needle: original, cellPreview };
   },
 
   /* ---- 字：每个字单独规范化（NFKC、小写、只留字母和数字），原句和 PDF 两边一样做，位置能一一对回去 ---- */
@@ -2054,9 +2559,14 @@ var RCView = {
 
     /* ---- 吸顶头：（专注时）论文标题一行；计时、状态、AI / 专注 / ⋯；紧贴在计时一行下面的进度条；三遍的 tab ---- */
     view.ptitleT = E("span", { class: "rc-ptitle-t" });
+    view.titleArrow = E("span", { class: "rc-ptitle-arrow", hidden: true }, RCView.icon(doc, "chevron"));
     // 不用 <button>：Zotero 给按钮的最小高度会把这一行撑到 28 px
-    view.ptitle = E("div", { class: "rc-ptitle", role: "button", tabindex: "0", hidden: true, "aria-expanded": "false" }, view.ptitleT);
-    const flip = () => RCView.attr(view.ptitle, "aria-expanded", String(view.ptitle.getAttribute("aria-expanded") !== "true"));
+    view.ptitle = E("div", { class: "rc-ptitle", role: "button", tabindex: "0", hidden: true, "aria-expanded": "false" }, view.ptitleT, view.titleArrow);
+    const flip = () => {
+      if (view.titleArrow.hidden) return;
+      RCView.attr(view.ptitle, "aria-expanded", String(view.ptitle.getAttribute("aria-expanded") !== "true"));
+      RCView.measureTitle(view);
+    };
     view.ptitle.addEventListener("click", flip);
     view.ptitle.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -2136,20 +2646,20 @@ var RCView = {
     view.total = E("div", { class: "rc-total rc-mi-text", role: "none" });
     view.resetBtn = MI({ cls: "rc-reset", icon: "reset", text: "清零这一遍…", title: "把这一遍的用时归零（先问一句）", onclick: act(() => RCView.askReset(view)) });
     view.headBtn = MI({ cls: "rc-copyhead", icon: "copy", text: "复制表头", title: "第一次用：先把表头粘进表格第一行", onclick: act(() => { ctx.copyHead(); RCView.status(view, "已复制表头，粘进表格第一行"); }) });
-    const exportBtn = MI({
-      cls: "rc-export",
-      icon: "export",
-      text: "导出全部",
-      title: "所有提问卡导出成 Markdown，外加一张 CSV 文献台账",
-      onclick: act(async () => {
-        exportBtn.disabled = true;
+    const exportAll = async () => {
+      if (view.exportBtn.disabled) return;
+      view.exportBtn.disabled = view.hvExport.disabled = true;
+      try {
         const n = await ctx.exportAll();
-        exportBtn.disabled = false;
         const msg = ctx.exportMsg && ctx.exportMsg(); // 1.4：数据那一路写好的那句话（几张没写成、CSV 另存成了哪个名字）
         RCView.status(view, n === null ? "没导出成功" : msg || `已导出 ${n} 张，文件夹已经打开`, n === null);
-      }),
-    });
-    view.exportBtn = exportBtn;
+      } finally {
+        view.exportBtn.disabled = view.hvExport.disabled = false;
+      }
+    };
+    view.exportBtn = MI({ cls: "rc-export", icon: "export", text: "导出全部", title: "自己的全部提问卡导出成 Markdown，外加一张 CSV 文献台账", onclick: act(exportAll) });
+    view.hvExport = B({ cls: "rc-hv-export", icon: "export", text: "导出…", onclick: exportAll });
+    view.hvHead = B({ cls: "rc-hv-head", icon: "copy", text: "复制表头", onclick: () => { ctx.copyHead(); RCView.flash(view, view.hvHead, "已复制表头，粘进表格第一行"); } });
     view.noteBtn = MI({ cls: "rc-opennote", icon: "note", text: "打开笔记", title: "在单独的窗口里打开这张卡的子笔记（只看，改要在这里改）", onclick: act(() => ctx.openNote()) });
     // 我的研究题目…、文章类型…；自动更新那几项和版本号（RCView.paintUpdate 画在 view.menuUpd 里）
     view.topicBtn = MI({ cls: "rc-mi-topic", icon: "flag", text: "我的研究题目…", title: "只存在这台电脑上，不写进笔记。“连到我的题目”会用到", onclick: act(() => RCView.editTopic(view)) });
@@ -2472,6 +2982,7 @@ var RCView = {
     if (RO) {
       view.ro = new RO(() => {
         if (view.dead) return;
+        RCView.measureTitle(view);
         const w = view.root.clientWidth;
         if (w === width) return;
         width = w;
@@ -2484,6 +2995,7 @@ var RCView = {
         RCView.alignClock(view);
       });
       view.ro.observe(view.root);
+      view.ro.observe(view.ptitle);
     }
     // 计时条停在顶上时（stuck），四角变直角、底下加一道影：滚动时比吸顶头和哨兵的位置（RCView.paintStuck）。
     // 以前看 IntersectionObserver 的比例，2 倍缩放下吸住了也常常是 1，不可靠。计时条看不见时（侧栏收起、滚走了），流动的光停下
@@ -2547,53 +3059,67 @@ var RCView = {
   },
 
   paintClockLabel(view) {
-    const text = view.clockLabel || "";
-    RCView.txt(view.goal1, text === "到时间" && view.bar.classList.contains("compact") ? "到时" : text);
+    const compact = view.bar.classList.contains("compact"), run = view.bar.classList.contains("run");
+    // 紧凑头部只剩第一行。走表时优先留给时间，暂停后再显示收获进度。
+    const harvest = compact && run ? "" : view.harvestLabel;
+    const text = harvest || view.clockLabel || "";
+    RCView.txt(view.goal1, text === "到时间" && compact ? "到时" : text);
+    RCView.txt(view.goal2, harvest && run ? view.clockLabel : view.clockGoal || "");
+    return harvest && run ? view.goal2 : view.goal1;
   },
 
   alignClock(view) {
     if (!view.clock.offsetWidth || view.bar.classList.contains("compact") || view.clock.getAnimations?.().length) return;
     const win = view.doc.defaultView;
     const ctx = view.measure || (view.measure = view.doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"));
-    const measure = (el) => {
+    const measure = (el, size) => {
       const cs = win.getComputedStyle(el);
-      ctx.font = [cs.fontWeight, cs.fontSize, cs.fontFamily].join(" ");
+      ctx.font = [cs.fontWeight, size || cs.fontSize, cs.fontFamily].join(" ");
       const m = ctx.measureText(el.textContent);
       return [m.actualBoundingBoxAscent, m.actualBoundingBoxDescent];
     };
-    const digits = () => {
-      const [a, d] = measure(view.minute), [sa, sd] = measure(view.second);
+    const digits = (size) => {
+      const [a, d] = measure(view.minute, size), [sa, sd] = measure(view.second, size);
       const ascent = Math.max(a, sa);
       return [ascent, ascent + Math.max(d, sd)];
     };
     const notes = view.goalText;
-    view.clock.style.setProperty("--rc-digit-size", "");
-    notes.style.fontSize = "";
-    let [ascent, height] = digits();
-    let [top, desc] = measure(view.goal1), [asc, bottom] = measure(view.goal2);
+    // 从 CSS 原字号量字，不在每次走表时清空再恢复行内字号。栏宽和字号都会影响默认值。
+    const width = view.root.clientWidth, font = win.getComputedStyle(view.root).fontSize;
+    let base = view.clockBase;
+    if (!base || base.width !== width || base.font !== font) {
+      if (base?.large) view.clock.style.setProperty("--rc-digit-size", "");
+      if (base?.small) notes.style.fontSize = "";
+      base = view.clockBase = { width, font, large: "", small: "",
+        digit: win.getComputedStyle(view.clock).fontSize, note: win.getComputedStyle(notes).fontSize };
+    }
+    let [ascent, height] = digits(base.digit);
+    let [top, desc] = measure(view.goal1, base.note), [asc, bottom] = measure(view.goal2, base.note);
     let ink = top + desc + asc + bottom;
-    if (ink + 2 > height) {
-      const size = parseFloat(win.getComputedStyle(notes).fontSize);
-      notes.style.fontSize = Math.max(12, size * (height - 2) / ink) + "px";
+    const small = ink + 2 > height ? Math.max(12, parseFloat(base.note) * (height - 2) / ink) + "px" : "";
+    if (small !== base.small) notes.style.fontSize = small;
+    if (small) {
       [top, desc] = measure(view.goal1);
       [asc, bottom] = measure(view.goal2);
       ink = top + desc + asc + bottom;
-      if (ink + 2 > height && height > 0) {
-        const size = parseFloat(win.getComputedStyle(view.clock).fontSize);
-        view.clock.style.setProperty("--rc-digit-size", Math.ceil(size * (ink + 3) / height) + "px");
-        [ascent, height] = digits();
-      }
     }
-    notes.style.height = height + "px";
+    const large = ink + 2 > height && height > 0 ? Math.ceil(parseFloat(base.digit) * (ink + 3) / height) + "px" : "";
+    if (large !== base.large) view.clock.style.setProperty("--rc-digit-size", large);
+    if (large) [ascent, height] = digits();
+    if (base.height !== height) notes.style.height = height + "px";
+    base.small = small;
+    base.large = large;
+    base.height = height;
     const y = view.baseline.getBoundingClientRect().top - ascent;
     // Windows 第二行通常要向下补 1 px。未开始时数字较细，说明字到 14 px 后再补会越过下沿。
     const compensation = view.clockLabel === "未开始" && parseFloat(win.getComputedStyle(notes).fontSize) >= 14 ? 0 : 1;
     const lower = height - Math.max(0, bottom - compensation);
     for (const [line, offset] of [[notes.firstChild, top], [notes.lastChild, lower]]) {
-      line.style.top = "0px";
-      const delta = y + offset - line.lastChild.getBoundingClientRect().top;
+      // 基线坐标已经包含相对定位的 top，扣回偏移即可，不必先写 0 再还原。
+      const baseline = line.lastChild.getBoundingClientRect().top - (parseFloat(win.getComputedStyle(line).top) || 0);
       const inset = line === notes.lastChild && view.clockLabel === "未开始" && height > ink + 3 ? .5 : 0;
-      line.style.top = Math.round(delta) - inset + "px";
+      const next = Math.round(y + offset - baseline) - inset + "px";
+      if (line.style.top !== next) line.style.top = next;
     }
   },
 
@@ -3085,12 +3611,17 @@ var RCView = {
     RCView.paintKind(view);
   },
 
-  /* ---- 1.4：读完一篇的收获卡：第三遍的“讲”和“归类”都写了（停手以后）才出现，放在第三遍最上面。
-     只摆已经写了的，没填的不显示，不编造总结；第一次满足时记下 meta.doneAt。
+  /* ---- 第三遍写完“讲”和“归类”可提前看收获。三遍都勾完才记下 meta.doneAt。
+     只摆已经写了的，没填的不显示，不编造总结。
      发布前修正 V2：右上角“累计 N 篇”，底行“本周 M 篇 · 已归类 N/20”（满 20 以后写“已归类 N 篇”）；第一次记下 doneAt 时马上重算跨篇统计；
      标了不适用的“比”、第 7 问、第 8 问不摆（数据照样留着）；标题左边放 rc-mark；
      出现的动效只在这一次读完时放一次：重新打开、翻到别的遍再翻回来都不重播 ---- */
   finished(d) {
+    // 没有适用题的那遍不单独打勾，也不挡住整篇完成。
+    const { q, ok } = RCData.totals(d);
+    return q > 0 && ok === q;
+  },
+  earlyHarvest(d) {
     return RCData.state(d, "talk") === "mine" && RCData.state(d, "type") === "mine";
   },
   paintHarvest(view) {
@@ -3098,13 +3629,17 @@ var RCView = {
     const { doc, ctx } = view;
     const d = ctx.data;
     const sd = RCView.settledData(view);
-    const fin = RCView.finished(sd);
-    const done = d.pass === 3 && fin;
+    const fin = RCView.finished(d);
+    const ready = fin || RCView.earlyHarvest(sd);
+    const skip = d.pass < 3 && !RCData.progress(d, d.pass).all;
+    const visible = skip || (d.pass === 3 && ready);
     const was = view.hvWas;
-    view.hvWas = fin; // 按“读没读完”记，不按看的是哪一遍：翻到第一遍再翻回第三遍不算刚读完
-    // 1.4.0：只在这一次从“没读完”变成“读完”时记 doneAt（was === false）。1.3 时就读完的旧卡打开时已经读完，不记：
+    view.hvWas = ready;
+    const first = fin && view.wasFinished === false;
+    view.wasFinished = fin;
+    // 只在这一次从“没读完”变成“读完”时记 doneAt。打开时已经读完的旧卡不记：
     // 记了会把它算进“本周”，还会重写子笔记；跨篇统计对没有 doneAt 的旧卡照旧按 updated 算
-    if (done && ctx.editable && !RCData.meta(d).doneAt && was === false) {
+    if (first && ctx.editable && !RCData.meta(d).doneAt) {
       RCData.setMeta(d, { doneAt: Date.now() }, Date.now());
       ctx.save({ structural: true });
       // 第一次读完：跨篇统计不用 60 秒的缓存，马上重算；别处已经显示着的收获卡也跟着换数（ReadingCard.refreshStats）
@@ -3120,10 +3655,19 @@ var RCView = {
       }
     }
     // 收获卡在上面出现、收起、换内容时，下面正在写的地方不跟着跳（RCView.holdView）
-    let hold = view.harvest.hidden === done ? RCView.holdView(view) : null;
-    RCView.hide(view.harvest, !done);
-    RCView.hide(view.ledger, d.pass !== 3 || !RCData.hasContent(d) || done);
-    if (!done) {
+    let hold = view.harvest.hidden === visible ? RCView.holdView(view) : null;
+    RCView.hide(view.harvest, !visible);
+    RCView.hide(view.ledger, d.pass !== 3 || !RCData.hasContent(d) || visible);
+    if (!visible || skip) {
+      if (skip && view.harvest._sig !== "skip") {
+        view.harvest._sig = "skip";
+        view.harvest.replaceChildren(RCView.btn(doc, { cls: "rc-hv-next", text: "本遍无适用题 · 去下一遍 ›",
+          onclick: () => RCView.footGo(view, "next") }));
+      }
+      if (view.harvestLabel) {
+        view.harvestLabel = "";
+        RCView.paintClockLabel(view);
+      }
       view.harvest.classList.remove("fresh"); // 藏起来以后再露面，动画会从头放：先摘掉
       if (hold) hold();
       return;
@@ -3140,6 +3684,9 @@ var RCView = {
     }
     const now = Date.now();
     const t = RCData.totals(d);
+    view.harvestLabel = fin ? "读完了" : `已勾 ${t.ok}/${t.q}`;
+    RCView.paintClockLabel(view);
+    const title = fin ? view.harvestLabel : "本篇收获 · " + view.harvestLabel;
     const real = RCData.realDoubts(d).length;
     const open = RCData.openDoubts(d).length;
     const total = RCData.total(d, now);
@@ -3156,8 +3703,8 @@ var RCView = {
     const q8 = na[2] ? "" : d.f.q8.mine.trim();
     const nums = [total >= 60000 ? `三遍 ${RCView.say(total)}` : "", t.q ? `${t.q} 问里 ${t.qMine} 问是自己的话` : "", real ? (!open ? `没懂的 ${real} 条都解决了` : open === real ? `没懂的 ${real} 条还没解决` : `没懂的 ${real} 条还剩 ${open} 条`) : ""].filter(Boolean).join(" · ");
     // 读完全篇时底部那两行（V2-6）也跟着用时走：表在走时 tick 每秒来一次
-    RCView.paintFin(view, sd);
-    const sig = JSON.stringify([g, ck, q8, take, na, nums, s ? [s.done, s.week, s.classified] : null, !!view.hit20, ctx.editable]);
+    RCView.paintFin(view);
+    const sig = JSON.stringify([title, g, ck, q8, take, na, nums, s ? [s.done, s.week, s.classified] : null, !!view.hit20, ctx.editable]);
     if (view.harvest._sig === sig) {
       if (hold) hold();
       return;
@@ -3167,7 +3714,7 @@ var RCView = {
     const E = (...a) => RCView.el(doc, ...a);
     const kv = (k, v, cls) => E("div", { class: "rc-hv-kv" + (cls ? " " + cls : "") }, E("span", { class: "rc-hv-k", text: k }), E("span", { class: "rc-hv-v", text: v }));
     const mark = E("img", { class: "rc-hv-mark", src: "chrome://readingcard/content/icons/rc-mark.svg", alt: "", width: "20", height: "20", draggable: "false" });
-    const kids = [E("div", { class: "rc-hv-h" }, mark, E("span", { class: "rc-hv-t", text: "读完了" }), E("span", { class: "rc-hv-n", text: s ? `累计 ${s.done} 篇` : "" }))];
+    const kids = [E("div", { class: "rc-hv-h" }, mark, E("span", { class: "rc-hv-t", text: title }), E("span", { class: "rc-hv-n", text: s ? `累计 ${s.done} 篇` : "" }))];
     if (g && ck) kids.push(E("div", { class: "rc-hv-gc" }, kv("读前我猜", g), kv("其实", ck)));
     const st = RCView.stitchParts(q8);
     if (st) {
@@ -3180,6 +3727,8 @@ var RCView = {
     const copy = RCView.btn(doc, { kind: "primary", cls: "rc-hv-copy", icon: "copy", text: "复制台账这一行", onclick: () => { ctx.copyRow(); RCView.flash(view, copy, "已复制台账这一行，粘进 Excel 的下一空行"); } });
     const quiz = RCView.btn(doc, { cls: "rc-hv-quiz", text: "考考我", title: "复制给 AI：三道题，一次一道", onclick: () => RCView.aiTask(view, "quiz") });
     kids.push(E("div", { class: "rc-row rc-hv-act" }, copy, quiz));
+    kids.push(E("div", { class: "rc-row" }, view.hvHead, view.hvExport),
+      E("div", { class: "rc-hv-scope", text: "导出自己的全部提问卡，每篇一份 Markdown，另有一张 CSV 文献台账。" }));
     view.harvest.replaceChildren(...kids);
     // 只在这一次读完时（不是打开时就已经读完）有出现的动效
     if (was === false) {
@@ -3221,9 +3770,8 @@ var RCView = {
     const open = RCData.openDoubts(d).length;
     return [RCView.progressLabel(3, RCData.progress(d, 3)), [total >= 60000 ? `共 ${RCView.say(total)}` : "", open ? `${open} 条疑问待解决` : ""].filter(Boolean).join(" · ")];
   },
-  paintFin(view, sd) {
+  paintFin(view) {
     const d = view.ctx.data;
-    if (d.pass !== 3 || !RCView.finished(sd || RCView.settledData(view))) return;
     const [a, b] = RCView.finText(d, Date.now());
     RCView.txt(view.sum1, a);
     RCView.txt(view.sum2, b);
@@ -3304,6 +3852,15 @@ var RCView = {
     const text = p ? [p.cite, title].filter(Boolean).join(" · ") : "";
     RCView.txt(view.ptitleT, text);
     RCView.attr(view.ptitle, "title", title || null);
+    RCView.measureTitle(view);
+  },
+  measureTitle(view) {
+    const width = view.ptitle.clientWidth;
+    if (!width) return;
+    const expanded = view.ptitle.getAttribute("aria-expanded") === "true";
+    RCView.hide(view.titleArrow, !expanded && view.ptitleT.scrollWidth <= width);
+    RCView.attr(view.ptitle, "tabindex", view.titleArrow.hidden ? null : "0");
+    RCView.attr(view.ptitle, "role", view.titleArrow.hidden ? null : "button");
   },
 
   /* 换到另一遍。点上面的 tab 只是翻过去看，表不动；点底部“去第二遍 →”（carry）是接着往下读，在走的表跟过去 */
@@ -3436,7 +3993,9 @@ var RCView = {
         more.addEventListener("click", (e) => RCView.qMenu(view, k, more, e.detail > 0));
       }
       const title = E("h4", { class: "rc-title", text: f.title, tabindex: "0", role: "button" });
-      block.append(E("div", { class: "rc-qh" }, no, title, more, ok));
+      const foldPage = f.src === false ? null : RCView.btn(doc, { kind: "ghost", cls: "rc-fold-page", hidden: true,
+        title: "在 PDF 里看这一页", onclick: () => RCView.sourcePage(view, foldPage.dataset.page) });
+      block.append(E("div", { class: "rc-qh" }, no, title, foldPage, more, ok));
       const inner = E("div", { class: "rc-qb" });
       block.append(inner);
       if (guessLine) inner.append(guessLine);
@@ -3633,7 +4192,7 @@ var RCView = {
           }
         });
       }
-      view.blocks[k] = { block, areas, ok, more, no, paste, teach, excerpt, answer, words, hintMore, guess, guessLine, topicLine, topicT, topicA, ai, stitch, fold, naLine, chips: chipBtns, tools: f.color && f.src !== false ? tools : null };
+      view.blocks[k] = { block, areas, ok, more, no, paste, teach, excerpt, foldPage, answer, words, hintMore, guess, guessLine, topicLine, topicT, topicA, ai, stitch, fold, naLine, chips: chipBtns, tools: f.color && f.src !== false ? tools : null };
       view.list.append(block);
     }
     RCView.paintKind(view);
@@ -3658,8 +4217,11 @@ var RCView = {
       return { list, fresh: list.filter((h) => !ctx.data.used[h.key]) };
     };
     const { list, fresh } = pick();
+    const line = h => h.text + (h.page ? `（第 ${h.page} 页）` : "");
+    // 高亮按 PDF 位置排列，刚填入的那条可能在列表开头。
+    const last = list.find(h => ctx.data.used[h.key] === k && ctx.data.f[k].src.endsWith(line(h)));
     // 1.4：高亮没变就不重建按钮（另一处每打一个字都会同步过来，K24）。签名里有每一条的 key、文字、页码：改了高亮的字或页码也重建
-    const sig = JSON.stringify([list.map((h) => [h.key, h.text, h.page]), fresh.map((h) => h.key), !!ctx.editable]);
+    const sig = JSON.stringify([list.map((h) => [h.key, h.text, h.page]), fresh.map((h) => h.key), last?.key, !!ctx.editable]);
     if (holder._sig === sig) return;
     holder._sig = sig;
     holder.replaceChildren();
@@ -3669,11 +4231,12 @@ var RCView = {
     const srcTa = (b && b.areas.src) || (holder.closest && holder.closest(".rc-srcbox")?.querySelector("textarea.rc-src"));
     if (srcTa) srcTa.placeholder = list.length ? "粘贴原文或译文" : "粘贴原文或译文（划词点题号更快）";
     if (!list.length) return;
+    const filled = last ? "已填入第 " + f.no + " 问" + (last.page ? " · p." + last.page : "") : "高亮已填入";
     const btn = RCView.btn(view.doc, {
       kind: "ghost",
       cls: "rc-link",
       icon: "import",
-      text: fresh.length ? `填入 ${fresh.length} 条${RC_COLOR_NAMES[f.color]}高亮` : "高亮已填入",
+      text: fresh.length ? `填入 ${fresh.length} 条${RC_COLOR_NAMES[f.color]}高亮` : filled,
       title: `把${RC_COLOR_NAMES[f.color]}高亮的文字连同页码放进原文`,
       disabled: !fresh.length || !ctx.editable,
     });
@@ -3686,9 +4249,10 @@ var RCView = {
       if (!now.length) return RCView.renderHighlightLink(view, k, holder);
       const lines = now.map((h) => {
         ctx.data.used[h.key] = k;
-        return h.text + (h.page ? `（第 ${h.page} 页）` : "");
+        return line(h);
       });
       RCData.append(ctx.data, k, lines.join("\n"));
+      RCView.setActive(view, k); // 默认展开的题补齐出处后，不自动改选下一道缺出处的题。
       RCView.refreshField(view, k);
       RCView.changed(view, k);
       RCView.renderHighlightLink(view, k, holder);
@@ -3772,8 +4336,11 @@ var RCView = {
       if (b.paste) {
         const source = d.f[k].src;
         const page = !active && source.match(/（第 ([^（）\n]+) 页）\s*$/);
+        RCView.hide(b.foldPage, !folded || !page || RCData.isNA(d, k));
         RCView.hide(b.excerpt, !page);
         if (page && b.excerpt._source !== source) {
+          RCView.attr(b.foldPage, "data-page", page[1]);
+          RCView.txt(b.foldPage._label, "p." + page[1]);
           RCView.txt(b.excerpt.firstChild.firstChild, RCView.joinUnits(source.slice(0, page.index)));
           RCView.attr(b.excerpt.lastChild, "data-page", page[1]);
           RCView.txt(b.excerpt.lastChild, "p." + page[1]);
@@ -3904,11 +4471,11 @@ var RCView = {
     RCView.paintTabTimes(view, Date.now());
     const p = progress[d.pass - 1], label = RCView.progressLabel(d.pass, p);
     const answered = d.pass < 3 && (sd === d ? p : RCData.progress(sd, d.pass)).answered;
-    const all = RCView.finished(sd); // 读完全篇：第三遍的“讲”和“归类”都写了（V2-6）
-    const fin = d.pass === 3 && all;
+    const all = RCView.finished(d);
+    const fin = d.pass === 3 && (all || RCView.earlyHarvest(sd));
     RCView.hide(view.sum, !answered && !fin);
     RCView.hide(view.prog, answered || fin);
-    if (fin) RCView.paintFin(view, sd);
+    if (fin) RCView.paintFin(view);
     else if (answered) {
       const ms = RCData.elapsed(d, d.pass, Date.now());
       const P3 = RC_PASSES[2];
@@ -3925,7 +4492,9 @@ var RCView = {
     if (d.pass < 3) {
       const run = !!RCData.runningPass(d);
       const N = RC_PASSES[d.pass];
-      if (d.pass === 1 && answered && all) {
+      if (!p.all) {
+        main = { act: "next", icon: true, text: `去${N.name}` };
+      } else if (d.pass === 1 && answered && all) {
         // 1.4.0：全篇读完以后翻回第一遍：第二遍早写完了，按钮只是翻过去，不把表带过去
         main = { act: "next", icon: true, text: `去${N.name}`, title: `收获在${RC_PASSES[2].name}最上面` };
         if (p.all) second = { act: "check1", text: "交给 AI 核对第一遍" };
@@ -4658,19 +5227,19 @@ var RCView = {
     if (!same) {
       for (const el of [view.clock, view.goalText])
         for (const a of el.getAnimations?.({ subtree: true }) || []) a.cancel();
-      view.minute.textContent = minute;
+      if (view.minute.childElementCount || view.minute.textContent !== minute) view.minute.textContent = minute;
     } else if (carry && view.motion) view.motion.minute(view.minute, minute);
     else RCView.txt(view.minute, minute);
     RCView.txt(view.second, seconds);
     RCView.txt(view.passText, run && run !== d.pass ? P.name : "");
     RCView.hide(view.passName, !view.passText.textContent);
     const left = P.min * 60 - sec;
+    view.clockGoal = "建议 " + P.min + " 分";
     view.clockLabel = !run ? ms ? "已暂停" : "未开始"
       : left >= 60 ? "还剩 " + Math.ceil(left / 60) + " 分" : left > 0 ? "还剩 " + left + " 秒"
       : left > -60 ? "到时间" : "超 " + Math.floor(-left / 60) + " 分";
-    RCView.paintClockLabel(view);
-    if (carry && crossed) view.motion?.brighten(view.goal1);
-    RCView.txt(view.goal2, "建议 " + P.min + " 分");
+    const clockLabel = RCView.paintClockLabel(view);
+    if (carry && crossed) view.motion?.brighten(clockLabel);
     RCView.alignClock(view);
     RCView.attr(view.meta, "title", `${P.name} · ${run ? "计时中" : ms ? "已暂停" : "未开始"} · 已读 ${RCView.say(ms)} · 建议 ${P.min} 分钟`);
     // 进度条：满刻度是“建议时间”和“已用时间”里大的那个。超过建议时间，在建议处有一道刻度，超出的那段颜色深一档
@@ -4679,11 +5248,17 @@ var RCView = {
     const ow = (over ? ((ms - goal) / full) * 100 : 0).toFixed(2) + "%";
     const tl = ((goal / full) * 100).toFixed(2) + "%";
     const progress = () => {
-      if (view.line.style.width !== fw) view.line.style.width = fw;
-      if (view.overSeg.style.width !== ow) view.overSeg.style.width = ow;
+      // CSSOM 读回会改写百分比和 clamp 的格式，按各段上次写入的原值比较。
+      const put = (el, prop, value) => {
+        if (el._rcProgress === value) return;
+        el.style[prop] = value;
+        el._rcProgress = value;
+      };
+      put(view.line, "width", fw);
+      put(view.overSeg, "width", ow);
       // 两端都给刻度和圆点留出半个自身宽度，紧凑头的轨道一直铺到侧栏边缘。
-      view.tickMark.style.left = "clamp(1px, " + tl + ", 100% - 1px)";
-      view.dot.style.left = "clamp(.215em, " + (over ? "100%" : fw) + ", 100% - .215em)";
+      put(view.tickMark, "left", "clamp(1px, " + tl + ", 100% - 1px)");
+      put(view.dot, "left", "clamp(.215em, " + (over ? "100%" : fw) + ", 100% - .215em)");
       RCView.hide(view.dot, !run);
       RCView.hide(view.overSeg, !over);
     };
@@ -6984,7 +7559,7 @@ var ReadingCard = {
   },
 
   /* ---------- 1.4：跨篇的一行（发布前修正 V2-1 起：右上角“累计 N 篇”，底行“本周 M 篇 · 已归类 N/20”）。扫带“提问卡”标签的笔记，缓存 60 秒 ----------
-     读完的标准：有 meta.doneAt，或者第三遍的“讲”和“归类”都写了。侧栏里正在改的卡比笔记新，用它的 */
+     已有的读完时刻保留。没有时刻的卡按三遍的勾选进度算。侧栏里正在改的卡比笔记新，用它的 */
   /* 1.4.0：群组文库里别人建的提问卡（组里共用的子笔记）。跨篇统计、导出全部只算自己的；看不出是谁建的当作自己的 */
   othersNote(note) {
     try {
@@ -7057,7 +7632,7 @@ var ReadingCard = {
       for (const d of cards.values()) {
         const m = RCData.meta(d);
         if (d.f.type.mine.trim()) classified++;
-        if (!(m.doneAt || (d.f.talk.mine.trim() && d.f.type.mine.trim()))) continue;
+        if (!m.doneAt && !RCView.finished(d)) continue;
         done++;
         if ((m.doneAt || Number(d.updated) || 0) >= week.getTime()) thisWeek++;
       }
@@ -7538,6 +8113,7 @@ var ReadingCard = {
       await load([...Array(Math.min(12, n)).keys()]);
       const want = new Set();
       const add = (pp) => {
+        for (const x of items) for (const p of x.nearby || []) want.add(p.i);
         for (const x of items) for (const [pg, pi] of [[x.page, x.pageIndex], ...x.figs.map((f) => [f.page, f.pageIndex])]) for (const p of RCAir.candidates(pp, pg, pi)) [p - 1, p, p + 1].forEach((k) => want.add(k));
         // 页码对不上、退回去当“第几页”时也要那一页（pages 只在名字都对不上时才给第几页，前 12 页读完以前名字还不全）
         for (const x of items) for (const pg of [x.page, ...x.figs.map((f) => f.page)]) for (const num of RCAir.pageNums(pg)) [num - 2, num - 1, num].forEach((k) => want.add(k));
@@ -7575,7 +8151,9 @@ var ReadingCard = {
      不建任何东西。opt.att：收件箱已经按 attachmentKey 找好了那份 PDF */
   async airPlan(item, body, raw, opt = {}) {
     const marks = !!opt.marks;
-    const got = marks ? { ok: true, v: { batch: "追问-" + RCData.newID(), items: opt.marks, habits: [] } } : RCAir.parse(raw);
+    // 同一份核对清单可能重新定位。下面会把旧指正追加到 items，不能改到原清单。
+    const got = marks ? { ok: true, v: { batch: "追问-" + RCData.newID(), items: opt.marks, habits: [] } }
+      : opt.review ? { ok: true, v: { ...opt.review, items: opt.review.items.slice() } } : RCAir.parse(raw);
     if (!got.ok) return { ok: false, err: this.airErr(got) };
     const v = got.v;
     if (Zotero.Libraries.get(item.libraryID)?.editable === false) return { ok: false, err: "这个文库只读，画不了标注。" };
@@ -7621,13 +8199,29 @@ var ReadingCard = {
       const want = x.draw; // 1.6：读对也画（规范第一节改了：用户要能在 PDF 上找到读对的依据）；AI 明说 draw: false 的只记进索引
       const fails = [];
       if (x.quote) {
-        const L = marks ? RCAir.locateMark(doc.page(x.pageIndex), x) : RCAir.locate(doc, x);
-        if (L.ok) {
+        const L = marks ? RCAir.locatePaperMark(doc, x) : RCAir.locate(doc, x);
+        if (L.ok && marks && x.requiredPage &&
+            RCAir.markNorm(RCAir.pageName(doc.pm, L.page)) !== RCAir.markNorm(x.requiredPage)) {
+          fails.push("与指定的页码对不上");
+        } else if (L.ok) {
           x.loc = L;
+          if (marks) {
+            x.table = L.table;
+            if (L.page !== x.pageIndex) {
+              x.pageIndex = L.page;
+              x.page = x.nearby.find(p => p.i === L.page).label;
+            }
+          }
           x.where = String(L.page + 1);
           // 页码对不上印的页码、按“PDF 的第几页”找到的：记下那一页印的是第几页（索引里注明）
           if (L.byIndex) x.printed = RCAir.pageName(doc.pm, L.page);
-        } else fails.push(L.why);
+        } else {
+          if (L.tableConflict) x.table = ""; // 错表号只在原因里引用，不能当成格子的归属。
+          if (L.cellConflict) x.cellConflict = true;
+          if (L.columnConflict) x.columnConflict = true;
+          if (L.groupConflict) x.groupConflict = true;
+          fails.push(L.why);
+        }
       }
       x.figs.forEach((f, k) => {
         if (!f.rect) return fails.push(`${f.label || "图"}的框没写对（rect 要四个 0–1 之间的数）`);
@@ -7719,7 +8313,7 @@ var ReadingCard = {
       const L = g.loc;
       const position = { pageIndex: L.page, rects: L.rects };
       if (L.nextRects) position.nextPageRects = L.nextRects;
-      const comment = marks ? [...new Set(g.items.map(x => x.issue))].join("\n") : RCAir.comment(g.items);
+      const comment = marks ? RCAir.markComment(g.items, L.text) : RCAir.comment(g.items);
       anns.push({ kind: marks ? "highlight" : "underline", ids: g.items.map((x) => x.id), color: g.color, comment, tags: RCAir.tags(), position, text: L.text, page: L.page, pageLabel: doc.pm.zot(L.page), sortIndex: L.sortIndex || sortOf(L.page, L.rects) });
     }
     for (const x of draws)
@@ -7741,6 +8335,12 @@ var ReadingCard = {
         const r = await this.airCover(att, b, ids, false);
         for (const k of ["removed", "kept", "stay", "hit"]) same[k] += r[k];
       }
+    }
+    // 原文和 PDFWorker 两道核验结束后再定性。题卡、汇总和两份笔记共用这里的结果。
+    if (!marks) for (const x of items) {
+      if (x.status !== "pending") continue;
+      x.type = "待核实";
+      delete x.swap;
     }
     const byType = {};
     for (const x of draws) byType[x.type] = (byType[x.type] || 0) + 1;
@@ -8246,8 +8846,9 @@ var ReadingCard = {
   onTabSelect(ids) {
     const tab = ids && ids[0];
     if (!tab) return;
-    if (typeof RCFig !== "undefined") this.eachView((v) => {
-      if (v._pdf || v.chatBody?.querySelector(".rc-figv-ov")) RCFig.syncPDF(v);
+    this.eachView((v) => {
+      v.motion?.rebindOrb(v.root);
+      if (typeof RCFig !== "undefined" && (v._pdf || v.chatBody?.querySelector(".rc-figv-ov"))) RCFig.syncPDF(v);
     });
     RC_TIMER.setTimeout(() => {
       if (!this._alive) return;
