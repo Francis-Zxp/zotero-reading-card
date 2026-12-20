@@ -551,8 +551,11 @@
   display: flex; flex: none; align-items: flex-start; gap: .36em;
   height: auto; max-height: none; margin: 0 0 .29em; white-space: normal;
   appearance: none; text-align: left; font: inherit; font-size: max(12px,.8572em); line-height: 1.5;
-  min-height: 32px; padding: 0 .71em .29em; border: 0; border-left: 2px solid var(--rc-line-strong);
+  min-height: 32px; padding: 0 0 .29em .71em; border: 0; border-left: 2px solid var(--rc-line-strong);
   color: var(--rc-ink-2); background: transparent;
+}
+@container rc-pane (max-width: 21em) {
+  .rc .rc-excerpt:is(:not(.expanded), .measuring) { font-size: 12px; margin-right: -.86em; }
 }
 .rc .rc-excerpt > button {
   appearance: none; height: auto; max-height: none; min-width: max(32px, 2.68em); min-height: max(32px, 2.68em);
@@ -561,14 +564,19 @@
 }
 .rc .rc-excerpt-open { flex: 1; }
 .rc-excerpt-open > span { display: block; overflow: hidden; }
-.rc-excerpt:not(.expanded):not(.measuring) .rc-excerpt-open > span {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+.rc-excerpt:not(.expanded):not(.measuring) .rc-excerpt-tail {
+  display: block; margin-right: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .rc .rc-excerpt .rc-excerpt-toggle {
   display: grid; place-items: center; align-self: flex-end; flex: none;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px;
 }
-.rc-excerpt.measuring .rc-excerpt-toggle { position: absolute; }
+/* 热区从第二行起，向下借一点留白。图标与第二行居中，首行仍可点进编辑。 */
+.rc .rc-excerpt:not(.expanded) .rc-excerpt-toggle {
+  position: relative; align-self: flex-start;
+  margin: 1.5em 0 -.71em calc(-32px - .36em); padding-bottom: max(0px, calc(32px - 1.5em));
+}
+.rc .rc-excerpt.measuring .rc-excerpt-toggle { position: absolute; }
 .rc-excerpt-toggle .rc-ico { width: 12px; height: 12px; }
 .rc-excerpt-toggle[aria-expanded="true"] .rc-ico { transform: rotate(180deg); }
 @keyframes rc-excerpt-reveal {
@@ -579,7 +587,7 @@
   .rc[data-rc-motion="rich"] .rc-excerpt.expanded .rc-excerpt-open > span { animation: rc-excerpt-reveal 160ms ease-out; }
   .rc[data-rc-motion="subtle"] .rc-excerpt.expanded .rc-excerpt-open > span { animation: rc-ai-fade 160ms ease-out; }
 }
-.rc .rc-excerpt .rc-source-page { flex: none; max-width: 40%; text-align: center; background: var(--rc-well); padding: 0 .43em; }
+.rc .rc-excerpt .rc-source-page { flex: none; max-width: 40%; text-align: center; background: var(--rc-well); padding: 0 .25em; }
 .rc .rc-excerpt > button:hover { background: var(--rc-well-2); }
 .rc-excerpt:not([hidden]) ~ :is(textarea.rc-src, .rc-srcside) { display: none; }
 .rc-srcside { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -1237,7 +1245,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 /* 论文的原句：中性色、中性竖线（它是论文的字，不是 AI 写的） */
 .rc-md-q { padding-left: 12px; border-left: 2px solid var(--rc-line-strong); color: var(--rc-ink-2); white-space: pre-wrap; }
 .rc-md-pre { padding: 8px 12px; border-radius: 8px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; white-space: pre-wrap; }
-.rc-md-tagk { display: inline-block; min-width: 1.6em; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--rc-well); color: var(--rc-ink-2); font-size: 0.846em; font-weight: 600; text-align: center; }
+.rc-md-tagk { margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--rc-well); color: var(--rc-ink-2); font-size: max(12px,.8572em); font-weight: 600; }
 .rc-md .rc-md-in { animation: rc-ai-fade 200ms var(--rc-out) both; }
 /* 核对完、清单出来以后：正文先收成四行，下面淡出（清单是主角）；“展开回答全文”再看全部 */
 .rc-md.rc-md-fold {
@@ -1247,8 +1255,9 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
 .rc-btn.rc-md-more { align-self: flex-start; flex-direction: row-reverse; margin: -6px 0 -4px -8px; color: var(--rc-ink-2); font-size: 0.846em; font-weight: 400; }
-/* 页码：行内的链接（不打乱中文标点的换行） */
-.rc-pgl { display: inline-flex; min-height: 32px; align-items: center; white-space: nowrap; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 2px; }
+/* 页码只扩点击区，行高随正文。 */
+.rc-pgl { position: relative; white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 2px; }
+.rc-pgl::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 32px; transform: translateY(-50%); }
 .rc-pgl:hover { text-decoration-color: currentColor; }
 .rc .rc-pgl:focus-visible { outline: 2px solid var(--rc-ring); outline-offset: 1px; border-radius: 2px; }
 .rc-caret {
@@ -1276,6 +1285,11 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 }
 .rc-fix-done:hover, .rc-fix-h .rc-btn.rc-draw:hover { background: var(--rc-well-2); }
 .rc-fix-done .rc-ok-tick { color: var(--rc-ok); }
+.rc-mark-result { color: var(--rc-ink-2); font-size: max(12px, .923em); line-height: 1.5; overflow-wrap: anywhere; }
+.rc-mark-row { display: flex; flex-wrap: wrap; gap: 0 3px; align-items: center; }
+.rc-mark-row .rc-ok-tick { color: var(--rc-ok); }
+.rc-mark-result .rc-btn { min-width: 32px; padding: 0 3px; font-size: inherit; color: var(--rc-ink); text-decoration: underline; text-underline-offset: 2px; }
+.rc-mark-miss .rc-btn { margin-right: 3px; }
 .rc-fix-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: -6px; color: var(--rc-ink-2); font-size: 0.846em; line-height: 1.5; }
 .rc-fix-sub.err { color: var(--rc-err); }
 .rc-btn.rc-fix-open { margin: -6px 0; padding: 0 6px; color: var(--rc-ink); font-size: 1em; font-weight: 400; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }

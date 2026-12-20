@@ -2,14 +2,14 @@
 .rc :is(.rc-chat, .rc-fx, .rc-turn, .rc-q, .rc-drow, .rc-foot, .rc-paste, .rc-rev, .rc-status) {
   scroll-margin-bottom: .43em;
 }
-.rc .rc-dock-wrap, .rc .rc-histmenu {
+.rc .rc-dock-wrap, .rc .rc-histmenu, .rc .rc-model-menu {
   --rc-glass: #fff;
   --rc-solid: var(--rc-ink);
   --rc-chosen: #fff;
   --rc-glass-edge: inset 0 0 0 1px rgba(255,255,255,.82), 0 0 0 1px rgba(15,18,25,.08), 0 10px 28px -12px rgba(15,18,25,.22);
 }
 @media (prefers-color-scheme: dark) {
-  .rc .rc-dock-wrap, .rc .rc-histmenu {
+  .rc .rc-dock-wrap, .rc .rc-histmenu, .rc .rc-model-menu {
     --rc-glass: #22242a;
     --rc-solid: #e2e4e9;
     --rc-chosen: #34363d;
@@ -30,11 +30,15 @@
 }
 .rc-dock-wrap.typing { background: transparent; pointer-events: none; }
 .rc-dock-wrap > * { pointer-events: auto; }
-.rc .rc-histmenu, .rc .rc-dock, .rc .rc-suggestion {
+.rc .rc-histmenu, .rc .rc-model-menu, .rc .rc-dock, .rc .rc-suggestion {
   background: var(--rc-glass);
   backdrop-filter: blur(18px) saturate(1.45);
   box-shadow: var(--rc-glass-edge);
 }
+.rc .rc-model-menu { width: min(18em, 100% - 16px); border-radius: 1em; }
+.rc .rc-model-menu .rc-mi-text { font-size: max(12px, .857em); }
+.rc .rc-model-menu .rc-btn.rc-mi { font-size: max(12px, .929em); }
+.rc .rc-model-menu [aria-checked="true"] .rc-ico { color: var(--rc-accent-ink); }
 .rc-dock {
   --rc-orb-clip: inset(calc(100% - 2.86em) calc(100% - 2.86em) .29em .29em round 1.285em);
   position: relative;
@@ -100,9 +104,9 @@
 .rc .rc-dock textarea.rc-ask { width: 0; min-width: 12em; flex: 1 1 0; font-size: 1em; }
 .rc .rc-dock .rc-quote, .rc .rc-dock .rc-pend { order: -2; flex-basis: 100%; font-size: max(12px, .857em); }
 .rc .rc-dock.two-row textarea.rc-ask { order: -1; flex-basis: 100%; padding-inline: .57em; }
-.rc .rc-dock[data-state="run"] .rc-conn-btn, .rc .rc-dock[data-state="run"] .rc-dock-to,
+.rc .rc-dock[data-state="run"] .rc-dock-to,
 .rc .rc-dock[data-state="figure"] :is(.rc-dock-to, .rc-conn-btn, .rc-quote) { display: none; }
-.rc .rc-dock[data-state="run"] .rc-send { order: 1; }
+.rc .rc-dock:is([data-state="run"], [data-state="ask"]) .rc-send { order: 1; }
 /* 输入区至少 12em，另给两个图标、收件人和模型留位。宽栏只缩短胶囊。 */
 @container rc-dock (width > 30em) {
   .rc-dock[data-state="ask"]:not(.two-row) .rc-dock-bar { flex-wrap: nowrap; }

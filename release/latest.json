@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.6.1",
- "file": "reading-card-1.6.1.xpi",
- "sha256": "39cf0be9190d77f001725de505485201675545829f30746421a2847f9aa0eb9c",
- "size": 379230,
+ "version": "1.6.2",
+ "file": "reading-card-1.6.2.xpi",
+ "sha256": "6aaaccbb0d9915e3e2738a0aa4750186c66a284b4d030a080e806320b7f1bc45",
+ "size": 386983,
  "minZotero": "7.0",
- "date": "2026-12-20T11:58:38+0900",
- "notes": "还没开始时“去下一遍”不再抢眼，引文能展开看全，括号不再单独换行，图里字太小会提示放大，深色图表更柔和；修好表没开时第一个字被吞掉",
+ "date": "2026-12-20T16:16:32+0900",
+ "notes": "接着问里说“标出来”，插件直接在 PDF 上高亮（表格里的数也能标，标不准就不标，能撤销）；点模型名就地换文字模型和看图模型；回答里的页码不再撑大行距；原文箭头只占第二行行尾；图上的译文离纸边更远",
  "history": [
+  {
+   "version": "1.6.1",
+   "file": "reading-card-1.6.1.xpi",
+   "sha256": "39cf0be9190d77f001725de505485201675545829f30746421a2847f9aa0eb9c",
+   "size": 379230
+  },
   {
    "version": "1.6.0",
    "file": "reading-card-1.6.0.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.4.3.xpi",
    "sha256": "79bc61308324eb1295a577114eaa85e468ef2ad07eae09341cf748663e5386b1",
    "size": 208564
-  },
-  {
-   "version": "1.4.2",
-   "file": "reading-card-1.4.2.xpi",
-   "sha256": "ad9a0e54028277eee0d500dd89042081638f4e197864ef78cfa4eb984d2c976f",
-   "size": 208333
   }
  ]
 }

@@ -687,6 +687,7 @@ var RCSet = {
         before = String(ReadingCard.pref("aiTarget", "web") || "web");
         ReadingCard.setPref("ai.ever", true);
         ReadingCard.setPref("ai.ok", false);
+        RCAI.rememberModel("model", "");
         if (before === "api") ReadingCard.setAITarget("web");
         ReadingCard.setPref("ai.tgBefore", before);
         ReadingCard.eachView((v) => RCChat.paintConnBtn(v));
@@ -1119,7 +1120,10 @@ var RCSet = {
             return "key";
           }
         const oldV = RCFig.vbase();
-        if (this.norm(oldV) !== this.norm(sep ? base : "")) RCFig.resetAuto();
+        const moved = this.norm(oldV) !== this.norm(sep ? base : "");
+        if (moved) RCFig.resetAuto();
+        if (moved || ReadingCard.pref("ai.vstale", false)) RCAI.rememberModel("vmodel", "");
+        RCAI.rememberModel("vmodel", model);
         ReadingCard.setPref("ai.vmodel", model);
         ReadingCard.setPref("ai.vbase", sep ? base : "");
         ReadingCard.setPref("ai.vok", !!sep);
@@ -1139,6 +1143,7 @@ var RCSet = {
       if (saved === "gone") return;
       if (saved === "moved") return view.dead || fail(null, "测试的时候文字模型的服务或密钥变了，再测一次。");
       if (saved === "key") return view.dead || fail(s.vKey, "测试通过了，但密钥没能存进密码库。再试一次。");
+      ReadingCard.eachView(v => RCChat.paintConnBtn(v));
       if (view.dead) return;
       s.keyV = !!sep;
       this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
@@ -1189,8 +1194,10 @@ var RCSet = {
             return e.message || String(e);
           }
         RCFig.resetAuto();
+        RCAI.rememberModel("vmodel", "");
         for (const k of ["ai.vmodel", "ai.vbase", "ai.vok", "ai.vstale"]) ReadingCard.setPref(k, k === "ai.vmodel" || k === "ai.vbase" ? "" : false);
         RCAI.bump();
+        ReadingCard.eachView(v => RCChat.paintConnBtn(v));
         return "";
       });
     } finally {

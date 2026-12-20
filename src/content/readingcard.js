@@ -985,7 +985,7 @@ var RCAir = {
   SCHEMA: "rc-ai-review/1",
   // 颜色表示该怎么处理（规范第二节）。小写：Zotero 只认小写的十六进制
   // 1.4.3：浅色、深色页面上都看得清（白底和 Zotero 深色页 #2e3440 上的对比度都在 3.3 以上）；1.4.2 的 #c2410c、#0f766e 在深色页上只有 2.3–2.4
-  COLORS: { 读错: "#ea580c", 漏看: "#0d9488", 读对: "#7c8aa0" },
+  COLORS: { 读错: "#ea580c", 漏看: "#0d9488", 读对: "#7c8aa0", "你让 AI 标的": "#4686ec" },
   RANK: { 读错: 3, 漏看: 2, 读对: 1 },
   TAG: "AI指正",
   INDEX_TAG: "AI指正索引",
@@ -1150,6 +1150,89 @@ var RCAir = {
     return h.toString(16).padStart(8, "0");
   },
 
+  // 追问只收末尾完整的一段。只认本次对话实际读到的页标签，不用模型给的页序、坐标、批号。
+  markStart(raw) {
+    return raw.search(/```\s*json\b|(?:```\s*)?\{\s*"schema"\s*:\s*"rc-ai-mark\//i);
+  },
+  parseMarks(raw, pages) {
+    const at = RCAir.markStart(raw);
+    const text = (at < 0 ? raw : raw.slice(0, at)).trimEnd();
+    const block = at < 0 ? null : raw.slice(at).match(/^```\s*json\s*([\s\S]*?)\s*```\s*$/i);
+    let v;
+    try { if (block) v = JSON.parse(block[1]); } catch (e) {}
+    if (v?.schema !== "rc-ai-mark/1" || !Array.isArray(v.items) || !v.items.length)
+      return { text, err: "没收到完整的标注清单，未标进 PDF。" };
+    const items = v.items.map((m, i) => {
+      const label = RCAir.str(m?.page);
+      const page = pages.some(p => p.label === label) ? label : label.replace(/^(?:p\.\s*|第\s*(?=.+页$))/i, "").replace(/\s*页$/, "");
+      const hits = pages.filter(p => p.label === page);
+      const field = k => typeof m?.[k] === "string" ? m[k].trim() : "";
+      const quote = field("exact"), issue = field("note").replace(/\s+/g, " ");
+      const invalid = !page || !quote || !issue || [...issue].length > 20 || typeof m.prefix !== "string" || typeof m.suffix !== "string"
+        ? "页码、原文、前后文或说明没写对" : hits.length !== 1 ? "读过的页里找不到唯一对应的页码" : "";
+      return { id: "标" + (i + 1), type: "你让 AI 标的", page, pageIndex: invalid ? null : hits[0].i, bounds: hits[0]?.bounds,
+        quote, issue, prefix: field("prefix"), suffix: field("suffix"), invalid, figs: [], draw: true };
+    });
+    return { text, items };
+  },
+  // 这里要逐字比，尤其不能丢掉小数点、负号或百分号。
+  markNorm(s) {
+    return s.normalize("NFKC").replace(/[−–]/g, "-").replace(/\s+/g, "");
+  },
+  locateMark(P, x) {
+    if (!P) return { ok: false, why: "没读到这一页的文字" };
+    const norm = RCAir.markNorm, needle = norm(x.quote);
+    const ix = RCAir.index([P], false, norm);
+    const left = norm(x.prefix).slice(-24), right = norm(x.suffix).slice(0, 24);
+    const close = i => {
+      if (i <= 0 || i >= ix.s.length) return false;
+      const a = P.chars[ix.map[i - 1][1]], b = P.chars[ix.map[i][1]];
+      return a.line === b.line && b.x0 - a.x1 < .6 * (b.y1 - b.y0);
+    };
+    // 同行 “-.341 .412” 中间的空格分隔两列。“0 .412” 仍可能是一个数。
+    const twoDecimals = i => {
+      if (ix.s[i] !== "." || ix.map[i][1] <= ix.map[i - 1][1] + 1) return false;
+      let j = ix.map[i - 1][1];
+      while (j >= 0 && /\d/.test(norm(P.chars[j].c))) j--;
+      return j >= 0 && norm(P.chars[j].c) === ".";
+    };
+    const matches = [];
+    for (const at of RCAir.findAll(ix.s, needle)) {
+      const end = at + needle.length;
+      const a = ix.map[at][1], b = ix.map[end - 1][1];
+      if (!RCAir.edge(P, a, -1) || !RCAir.edge(P, b, 1)) continue;
+      // .412 不能命中 −.412、0.412 或 .412%。负号和数之间有空格也算。
+      const before = ix.s[at - 1] || "", after = ix.s[end] || "";
+      if (/^[.\d]/.test(needle) && /[+±-]/.test(before)) continue;
+      if (/^[.\d]/.test(needle) && /[.,\d]/.test(before) && close(at) && !twoDecimals(at)) continue;
+      if (/\d$/.test(needle) && (/[‰%]/.test(after) || (close(end) && /^[.,]?\d/.test(ix.s.slice(end, end + 2)) && !twoDecimals(end)))) continue;
+      let l = 0, r = 0;
+      while (l < left.length && left[left.length - 1 - l] === ix.s[at - 1 - l]) l++;
+      while (r < right.length && right[r] === ix.s[end + r]) r++;
+      matches.push({ at, score: l + r });
+    }
+    if (!matches.length) return { ok: false, why: "这一页没找到相同的原文" };
+    matches.sort((a, b) => b.score - a.score);
+    const [best, next] = matches, total = left.length + right.length;
+    if (next && (best.score < Math.max(3, total * .65) || best.score - next.score < Math.max(2, total * .2)))
+      return { ok: false, why: "这一页有多处相同的原文，前后文分不清" };
+    if (best.score < total * .5) return { ok: false, why: "这几个字的前后文对不上" };
+    // 表里相邻两格拼不成一个数。留出正常空格，拒绝跨行和大间隔。
+    if (/^[+±.\d,%‰-]+$/.test(needle)) {
+      for (let i = 1; i < needle.length; i++) if (!close(best.at + i)) return { ok: false, why: "数字跨行或相隔太远" };
+    }
+    const h = RCAir.hit(ix, best.at, needle.length);
+    const cis = h.by[h.start];
+    const rects = RCAir.rectsFor(P, cis);
+    if (!rects.length || cis.some(i => P.chars[i].odd))
+      return { ok: false, why: "这几个字的位置不可靠" };
+    if (x.bounds && rects.some(r => r[0] < x.bounds[0] || r[1] < x.bounds[1] || r[2] > x.bounds[2] || r[3] > x.bounds[3]))
+      return { ok: false, why: "原文不在这次框选的图表里" };
+    const text = RCAir.readBack(P, rects);
+    if (norm(text) !== needle) return { ok: false, why: "框里的字和原文对不上" };
+    return { ok: true, page: h.start, key: h.key, rects, text, needle };
+  },
+
   /* ---- 字：每个字单独规范化（NFKC、小写、只留字母和数字），原句和 PDF 两边一样做，位置能一一对回去 ---- */
   _nc: new Map(),
   normChar(c) {
@@ -1282,7 +1365,7 @@ var RCAir = {
     return /[ᄀ-ᇿ⺀-鿿가-힯豈-﫿！-｠　-〿]/.test(ch) ? 1 : /\s/.test(ch) ? 0.28 : 0.55;
   },
   /* 几页的字连成一串规范化以后的字，map[i] = [第几页, 这一页的第几个字] */
-  index(pages, skipZones) {
+  index(pages, skipZones, normalize = RCAir.normChar) {
     let s = "";
     const map = [];
     for (const P of pages) {
@@ -1291,14 +1374,14 @@ var RCAir = {
         const ch = P.chars[ci];
         if (skipZones && P.lines[ch.line].zone) continue;
         if (last && /^\p{M}+$/u.test(ch.c)) {
-          const n2 = RCAir.normChar((last.c + ch.c).normalize("NFKC"));
+          const n2 = normalize((last.c + ch.c).normalize("NFKC"));
           s = s.slice(0, last.at) + n2;
           map.length = last.at;
           for (let u = 0; u < n2.length; u++) map.push([P.pageIndex, last.ci]);
           last.c += ch.c;
           continue;
         }
-        const n = RCAir.normChar(ch.c);
+        const n = normalize(ch.c);
         if (!n) {
           if (ch.c.trim()) last = null;
           continue;
@@ -1636,6 +1719,7 @@ var RCAir = {
   },
   detail(x) {
     const clean = (v) => String(v || "").replace(/\s+/g, " ").trim();
+    if (x.type === "你让 AI 标的") return [x.type, "“" + clean(x.quote) + "”", clean(x.issue)];
     const fix = clean(RCAir.bareFix(x.fix));
     return [RCAir.heading(x), clean(x.issue), fix && "→ " + fix].filter(Boolean);
   },
@@ -1654,8 +1738,8 @@ var RCAir = {
   /* 同一处证据合成一条（规范第六节：落在同一句话上只画一条）。复查改：以前只认起止字完全一样的；现在同一页上范围有重叠的
      （一条引整句、一条引其中半句也算）都合成一条，范围取并集，颜色取最严重的（读错 > 漏看 > 读对），评论里分别写问题和结论。
      list 里每条有 loc（locate 的结果）。返回 [{ items, loc, color }]：几条合起来的 loc 按并集重新算框、字和 needle（Zotero 再核对时对照它） */
-  groups(doc, list) {
-    const ov = (a, b) => a.loc.segs.some((s) => b.loc.segs.some((t) => s[0] === t[0] && s[1] <= t[2] && t[1] <= s[2]));
+  groups(doc, list, exactOnly = false) {
+    const ov = (a, b) => exactOnly ? a.loc.key === b.loc.key : a.loc.segs.some((s) => b.loc.segs.some((t) => s[0] === t[0] && s[1] <= t[2] && t[1] <= s[2]));
     const out = [];
     for (const x of list) {
       const hit = out.filter((g) => g.items.some((y) => ov(x, y)));
@@ -1672,7 +1756,7 @@ var RCAir = {
     const order = new Map(list.map((x, i) => [x, i]));
     for (const g of out) {
       g.items.sort((a, b) => order.get(a) - order.get(b));
-      g.loc = g.items.length === 1 ? g.items[0].loc : RCAir.union(doc, g.items.map((x) => x.loc));
+      g.loc = exactOnly || g.items.length === 1 ? g.items[0].loc : RCAir.union(doc, g.items.map((x) => x.loc));
       const top = g.items.reduce((m, x) => (RCAir.RANK[x.type] > RCAir.RANK[m.type] ? x : m), g.items[0]);
       g.color = RCAir.COLORS[top.type];
     }
@@ -1738,23 +1822,24 @@ var RCAir = {
       if (!b.undone && (b.habits || []).length) habits.unshift(...b.habits);
     }
     // 按编号数（同一条再导入、你改过的那条留着时，表里有两行，只算一处）；找不到位置的只算进“待核实”，三类不重
-    const uniq = (list) => new Set(list.map((r) => r.x.id)).size;
+    const uniq = (list) => new Set(list.map((r) => r.x.type === "你让 AI 标的" ? r.b.uid + r.x.id : r.x.id)).size;
     const n = (t) => uniq(rows.filter((r) => r.x.type === t));
-    const counts = [`读错 ${n("读错")} 处`, `漏看 ${n("漏看")} 处`, `待核实 ${uniq(pend)} 处`].join("、");
+    const marked = new Set(rows.filter(r => r.x.type === "你让 AI 标的").flatMap(r => r.anns.map(a => a.key))).size;
+    const counts = [`读错 ${n("读错")} 处`, `漏看 ${n("漏看")} 处`, `待核实 ${uniq(pend)} 处`, marked && `你让 AI 标的 ${marked} 处`].filter(Boolean).join("、");
     const right = uniq(rows.filter((r) => r.x.type === "读对" && !r.anns.length));
     let h = `<div data-schema-version="9"><h1>AI 指正索引｜${E(title)}</h1>`;
     h += `<p>本篇${counts}${right ? `；读对 ${right} 处只记在这里，没有画` : ""}。更新于 ${E(stamp)}</p>`;
     h += `<p>点行末的编号，跳到 PDF 上的标注。</p>`;
     const passName = (p) => (p ? `第${"一二三"[p - 1]}遍` : "没写第几遍");
     const nb = (id) => String(id).replace(/-/g, "\u2011"); // 编号里的连字符换成不断行的（2‑4a），窄的表格里不拆成两行
-    for (const p of [1, 2, 3, 0]) {
-      const list = rows.filter((r) => (r.x.pass || 0) === p).sort((a, b) => RCAir.byId(a.x, b.x));
+    for (const p of [1, 2, 3, 0, "追问"]) {
+      const list = rows.filter((r) => (r.x.type === "你让 AI 标的" ? "追问" : r.x.pass || 0) === p).sort((a, b) => RCAir.byId(a.x, b.x));
       if (!list.length) continue;
-      h += `<h2>${passName(p)}</h2><ul>`;
+      h += `<h2>${p === "追问" ? p : passName(p)}</h2><ul>`;
       for (const { x, L, anns } of list) {
         const id = anns.length ? anns.map((a, i) => `<a href="${E(link(L, a))}">${E(nb(x.id))}${anns.length > 1 ? "·" + (i + 1) : ""}</a>`).join(" ") : E(nb(x.id));
         const kept = anns.some((y) => y.kept) ? "（你改过，留着）" : "";
-        const pg = RCAir.pageText(x.page);
+        const pg = x.type === "你让 AI 标的" ? x.page : RCAir.pageText(x.page);
         // 给的页码对不上印的页码、按“PDF 的第几页”找到的（复查）：注明那一页印的是第几页
         const note = x.printed && x.printed !== pg ? `（印的是第 ${x.printed} 页）` : x.where && x.where !== pg ? `（PDF 第 ${x.where} 页）` : "";
         const where = [(pg ? `第 ${pg} 页` : "") + note, ...(x.figs || []).map((f) => f.label)].filter(Boolean).join(" · ");
@@ -1766,7 +1851,7 @@ var RCAir = {
     if (pend.length) {
       h += `<h2>待核实</h2><ul>`;
       for (const { x } of pend.sort((a, b) => RCAir.byId(a.x, b.x))) {
-        const page = x.page ? `（第 ${RCAir.pageText(x.page)} 页）` : "";
+        const page = x.page ? `（第 ${x.type === "你让 AI 标的" ? x.page : RCAir.pageText(x.page)} 页）` : "";
         const why = (x.why || "没找到准确位置") + page;
         h += `<li>${E(RCAir.detail(x).join(" "))} · ${E(why)} · ${E(nb(x.id))}</li>`;
       }
@@ -3889,9 +3974,25 @@ var RCView = {
   // 先按没有箭头的宽度量全文，避免箭头自己挤出第三行。预览不改变正在写的题。
   measureExcerpt(excerpt) {
     if (!excerpt.clientWidth) return;
-    const text = excerpt.firstChild.firstChild;
+    const text = excerpt.firstChild.firstChild, doc = text.ownerDocument;
     excerpt.classList.add("measuring");
-    const long = text.offsetHeight > 2 * parseFloat(text.ownerDocument.defaultView.getComputedStyle(text).lineHeight) + 1;
+    const full = text.textContent;
+    if (text.childElementCount) text.textContent = full;
+    const line = parseFloat(doc.defaultView.getComputedStyle(text).lineHeight);
+    const long = text.offsetHeight > 2 * line + 1;
+    if (long) {
+      // 按实际折行处分开两行，只让第二行在箭头前省略。展开时两段照常连读。
+      const range = doc.createRange();
+      range.selectNodeContents(text);
+      let lo = 0, hi = full.length;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        range.setEnd(text.firstChild, mid);
+        if (range.getBoundingClientRect().height > line * 1.5) hi = mid;
+        else lo = mid;
+      }
+      text.replaceChildren(full.slice(0, lo), RCView.el(doc, "span", { class: "rc-excerpt-tail", text: full.slice(lo) }));
+    }
     excerpt.classList.remove("measuring");
     RCView.hide(excerpt.children[1], !long);
     if (!long) RCView.expandExcerpt(excerpt, false);
@@ -7468,7 +7569,8 @@ var ReadingCard = {
   /* 贴进来的回复 → 预览用的计划：{ ok, att, items（每条的 status：draw 画、index 只进索引、pending 待核实，why 是原因）, anns（要建的标注）, counts, same（这一批导入过） }。
      不建任何东西。opt.att：收件箱已经按 attachmentKey 找好了那份 PDF */
   async airPlan(item, body, raw, opt = {}) {
-    const got = RCAir.parse(raw);
+    const marks = !!opt.marks;
+    const got = marks ? { ok: true, v: { batch: "追问-" + RCData.newID(), items: opt.marks, habits: [] } } : RCAir.parse(raw);
     if (!got.ok) return { ok: false, err: this.airErr(got) };
     const v = got.v;
     if (Zotero.Libraries.get(item.libraryID)?.editable === false) return { ok: false, err: "这个文库只读，画不了标注。" };
@@ -7499,6 +7601,10 @@ var ReadingCard = {
     if (!doc) return { ok: false, err: "没读到这份 PDF 的字。先在阅读器里打开它，再试一次。" };
     const items = v.items.map((x) => ({ ...x, status: "pending", why: "", loc: null, where: "" }));
     for (const x of items) {
+      if (x.invalid) {
+        x.why = x.invalid;
+        continue;
+      }
       if (x.badType) {
         x.why = "没写类别（读错、漏看、读对或待核实）";
         continue;
@@ -7510,7 +7616,7 @@ var ReadingCard = {
       const want = x.draw; // 1.6：读对也画（规范第一节改了：用户要能在 PDF 上找到读对的依据）；AI 明说 draw: false 的只记进索引
       const fails = [];
       if (x.quote) {
-        const L = RCAir.locate(doc, x);
+        const L = marks ? RCAir.locateMark(doc.page(x.pageIndex), x) : RCAir.locate(doc, x);
         if (L.ok) {
           x.loc = L;
           x.where = String(L.page + 1);
@@ -7539,7 +7645,7 @@ var ReadingCard = {
     // （PDFWorker，和阅读器读高亮的字同一个办法），规范化以后要和原句一样才画。顺手拿 Zotero 的 sortIndex。
     // 复查改：Zotero 读不了（出错、PDF 要密码、以后接口变了）时，以前只剩插件自己那一道核对（拿同一批字算框再读回来，几乎总能过），
     // 现在这几条都进待核实，不画。图上的框不读字，照画
-    const groups = RCAir.groups(doc, items.filter((x) => x.status === "draw" && x.loc));
+    const groups = RCAir.groups(doc, items.filter((x) => x.status === "draw" && x.loc), marks);
     const path = await att.getFilePathAsync().catch(() => "");
     // 请 Zotero 读：list 里每一项是 { page, rects, next }（跨页的 next 是下一页的框），返回每一项读出来的字和 sortIndex；读不了是 null
     const zread = async (list) => {
@@ -7569,15 +7675,15 @@ var ReadingCard = {
     if (res) figs.forEach((f, k) => (f.loc.sortIndex = res[groups.length + k].sort));
     for (const [k, g] of groups.entries()) {
       g.z = res ? res[k] : null;
-      if (g.z && RCAir.norm(g.z.t) === g.loc.needle) g.ok = true;
+      if (g.z && (marks ? RCAir.markNorm(g.z.t) : RCAir.norm(g.z.t)) === g.loc.needle) g.ok = true;
     }
     // 复查（框的两头准不准）：一行里每个字的位置是按字宽的比例估的，两端对齐的行、PDF 的字体和量字宽的字体差得多时，原句的头尾会差几 pt，
     // Zotero 读出来就多一个字、少一个字。对不上的，把第一个框的左边、最后一个框的右边各挪一挪（±1.5–6 pt）请 Zotero 再读，
     // 头、尾分别找到读得对的、挪得最少的位置，合起来再请 Zotero 读一遍，和原句一样才画（airSnap）
     const miss = groups.filter((g) => !g.ok && g.z);
-    if (miss.length) await this.airSnap(miss, zread);
+    if (miss.length && !marks) await this.airSnap(miss, zread);
     for (const g of groups) {
-      if (g.ok && RCAir.numbers(g.z.t) !== RCAir.numbers(g.loc.text)) g.ok = false;
+      if (!marks && g.ok && RCAir.numbers(g.z.t) !== RCAir.numbers(g.loc.text)) g.ok = false;
       const bad = !g.z ? "Zotero 没能再核对一遍框里的字，没画" : !g.ok ? "Zotero 读出来框里的字和原句对不上，没画" : "";
       if (bad) {
         for (const x of g.items) {
@@ -7608,7 +7714,8 @@ var ReadingCard = {
       const L = g.loc;
       const position = { pageIndex: L.page, rects: L.rects };
       if (L.nextRects) position.nextPageRects = L.nextRects;
-      anns.push({ kind: "underline", ids: g.items.map((x) => x.id), color: g.color, comment: RCAir.comment(g.items), tags: RCAir.tags(), position, text: L.text, page: L.page, pageLabel: doc.pm.zot(L.page), sortIndex: L.sortIndex || sortOf(L.page, L.rects) });
+      const comment = marks ? [...new Set(g.items.map(x => x.issue))].join("\n") : RCAir.comment(g.items);
+      anns.push({ kind: marks ? "highlight" : "underline", ids: g.items.map((x) => x.id), color: g.color, comment, tags: RCAir.tags(), position, text: L.text, page: L.page, pageLabel: doc.pm.zot(L.page), sortIndex: L.sortIndex || sortOf(L.page, L.rects) });
     }
     for (const x of draws)
       for (const f of x.figs) {
@@ -7839,7 +7946,7 @@ var ReadingCard = {
     try {
       for (const a of plan.anns) {
         const json = { key: Zotero.DataObjectUtilities.generateKey(), type: a.kind, color: a.color, comment: a.comment, pageLabel: a.pageLabel, sortIndex: a.sortIndex, position: a.position, tags: a.tags.map((name) => ({ name })) };
-        if (a.kind === "underline") json.text = a.text;
+        if (a.kind === "underline" || a.kind === "highlight") json.text = a.text;
         const it = await Zotero.Annotations.saveFromJSON(att, json, { notifierQueue: queue });
         saved.push({ key: it.key, ids: a.ids, kind: a.kind, page: a.page, hash: this.airHash(it) });
       }

@@ -60,6 +60,9 @@
   .rc .rc-figv-stage, .rc .rc-fig-thumb { background-color: #fff; filter: brightness(.86) contrast(1.04); }
   .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
 }
+/* 给左侧的竖排标题和右侧的图例留出纸边，保留字号。 */
+.rc-figv:not(.rc-figv-tbl) .rc-figl.vert { line-height: 1; }
+.rc-figv:not(.rc-figv-tbl) .rc-figl.left { padding-inline: 1px; }
 .rc-figv-ov .rc-figl.lift { box-shadow: inset 0 0 0 1px #d1d5db; }
 .rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }
 .rc-figv-ov .dim { outline: 1px dashed #686b73; outline-offset: -1px; color: #45484f; }
