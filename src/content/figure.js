@@ -1221,17 +1221,28 @@ Object.assign(RCFig, {
       x.angle = 0;
       n++;
     }
+    // 原样保留的字最后量，只记墨迹高度（图高的千分比），不挪原框，也不占用译文的匹配。
+    for (const x of R.labels) {
+      if (this.wants(x) || Math.abs(x.angle) === 90) continue;
+      const f = find(x.text, x.box, false);
+      if (f) x.inkHeight = f.fs * .7;
+    }
     return n;
   },
   /* 位图（没有文字层，或文字层里没找到）：在模型的框附近找墨迹，把框收紧、挪到真的字上；所有要叠的字再量一下原文的颜色和底色。返回收紧了几段 */
   async fitInk(F) {
-    const marks = this.marks(F.res).filter((x) => x.box && this.wants(x));
+    const marks = this.marks(F.res).filter((x) => x.box && (this.wants(x) || (x.role !== "cell" && x.text && !x.inkHeight)));
     if (!marks.length || !F.data) return 0;
     const px = await this.pixels(F.data);
     let n = 0;
     for (const x of marks) {
       if (x.fix !== "pdf") {
-        const b = this.snapInk(px, x.box, x.angle === 90 || x.angle === -90);
+        const vert = Math.abs(x.angle) === 90;
+        const b = this.snapInk(px, x.box, vert);
+        if (!this.wants(x)) {
+          if (b) x.inkHeight = vert ? (b[3] - b[1]) * px.w / px.h : b[2] - b[0];
+          continue;
+        }
         if (b) {
           x.box0 = x.box0 || x.box;
           x.box = b;
@@ -1408,22 +1419,33 @@ Object.assign(RCFig, {
     const rgb = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
     return { bg: rgb(bg), ink: ch[0].length >= 3 ? rgb([med(ch[0]), med(ch[1]), med(ch[2])]) : "" };
   },
-  // 盖在原处的译文用原文的颜色；和底色分不开（对比不到 3:1）时，深底用白字、浅底用默认的深色字
-  inkOn(x) {
-    const lum = (s) => {
+  // 浅色保持原来的选色。深色按整张图的滤镜换算，再检查文字和底板的对比。
+  inkOn(x, node) {
+    const lum = (s, dark = false) => {
       const m = String(s || "").match(/(\d+),\s*(\d+),\s*(\d+)/);
       if (!m) return null;
       const f = (v) => {
+        if (dark) v = Math.max(0, Math.round((v * .86 - 127.5) * 1.04 + 127.5));
         v /= 255;
         return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
       };
       return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
     };
-    const lb = lum(x.bg);
-    const li = lum(x.ink);
-    if (li !== null && lb !== null && (Math.max(li, lb) + 0.05) / (Math.min(li, lb) + 0.05) >= 3) return x.ink;
-    if (lb !== null && lb < 0.25) return "#ffffff";
-    return "";
+    const ratio = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    const lb = lum(x.bg), li = lum(x.ink);
+    const light = li !== null && lb !== null && ratio(li, lb) >= 3 ? x.ink : lb !== null && lb < .25 ? "#ffffff" : "";
+    if (!node) return light;
+    if (light) node.style.color = light;
+    const bg = lum(x.bg || x._bg, true);
+    if (bg === null) return;
+    const ink = light === "#ffffff" ? "rgb(255,255,255)" : light || (x.legible === false ? "rgb(107,114,128)" : "rgb(31,31,35)");
+    if (ratio(lum(ink, true), bg) >= 4.5) return;
+    const black = ratio(0, bg) >= 4.5;
+    node.style.color = "var(--rc-fig-adjusted, " + ink + ")";
+    node.style.setProperty("--rc-fig-dark-ink", black ? "#000" : "#fff");
+    // 中灰底上黑白都不够清楚时，只压暗白字正下方。白纸和周围的底板不另加色。
+    if (!black && ratio(lum("rgb(255,255,255)", true), bg) < 4.5)
+      node.style.setProperty("--rc-fig-shade", "rgba(0,0,0,.2)");
   },
 
   /* ---- 1.6：表格上点“用 MinerU 核对数字”才跑：MinerU 免费再读一遍，只比数字格；对不上的请看图模型对着原图复核。
@@ -1900,7 +1922,7 @@ Object.assign(RCFig, {
     const expand = RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-figv-big-b", icon: "expand", text: "放大", title: "放大图表", onclick: () => this.openBig(th) });
     tools.replaceChildren(expand);
     const detail = E("div", { class: "rc-fig-detail" }, view.chatFoot, this.autoOption(view));
-    if (R.labels.length || !R.table) kids.push(this.figView(view, th, false, { detail, tools }));
+    if (R.labels.length || !R.table) kids.push(this.figView(view, th, false, { detail, tools, expand }));
     if (R.caption && !R.caption.dup && !R.table) {
       const cap = this.capEl(view, R.caption);
       const original = cap.querySelector(".rc-fig-cap-o");
@@ -2054,6 +2076,18 @@ Object.assign(RCFig, {
       }
       return null;
     };
+  },
+  // 图例、移到图外的译文也会留下原字。只排除这次排版实际盖住的原词。
+  smallOriginals(all, covered, W, H) {
+    return all.some(x => {
+      if (!x.text || covered.has(x)) return false;
+      let height = x.inkHeight || (x.fs || 0) * .7;
+      if (!height && x.box) {
+        const [t, l, b, r] = x.box;
+        height = (Math.abs(x.angle) === 90 ? (r - l) * W / H : b - t) * (x.fix === "ink" ? 1 : .7);
+      }
+      return height > 0 && height * H / 1000 < 7;
+    });
   },
   /* 图：译文避开原图里的刻度和数据线，放不下的列在图下。按住图看原图。
      opt.labels：要叠的几段（表格的“原表”用格子）；opt.table：表格用（不出“译文 / 原图”切换） */
@@ -2303,8 +2337,7 @@ Object.assign(RCFig, {
             if (moved || wide) n.classList.add("lift");
             else {
               n.classList.add("cover");
-              const c = this.inkOn(x);
-              if (c) n.style.color = c;
+              this.inkOn(x, n);
             }
             n.style.visibility = "";
             n.style.left = l.toFixed(1) + "px";
@@ -2377,11 +2410,17 @@ Object.assign(RCFig, {
           }
           n._x = x;
           n.classList.add(mask ? "cover" : "lift");
-          if (mask) n.style.color = this.inkOn(x) || "";
+          if (mask) this.inkOn(x, n);
           Object.assign(n.style, { visibility: "", left: rect.l + "px", top: rect.t + "px" });
           n.style.setProperty("--rc-fig-delay", delay);
           kids.push(n);
         }
+      }
+      if (opt.expand) {
+        const small = this.smallOriginals(all, new Set(masks.map(m => m._x)), W, H);
+        opt.expand.classList.toggle("small-print", small);
+        opt.expand.title = small ? "放大看原图" : "放大图表";
+        opt.expand.setAttribute("aria-label", opt.expand.title);
       }
       // 圆点按阅读顺序编号（从上到下、从左到右）
       dots.sort((a, b) => a[0].box[0] - b[0].box[0] || a[0].box[1] - b[0].box[1]);

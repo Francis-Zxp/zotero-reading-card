@@ -2371,6 +2371,10 @@ var RCView = {
       view.dockWrap.prepend(view.feed);
       root.append(view.dockWrap);
     } else view.bar.after(view.feed);
+    const RO = doc.defaultView.ResizeObserver;
+    if (RO) view.excerptRO = new RO((entries) => {
+      for (const { target } of entries) RCView.measureExcerpt(target);
+    });
     RCView.paintTitle(view);
     RCView.renderPass(view);
     RCView.renderDoubts(view, true);
@@ -2380,7 +2384,6 @@ var RCView = {
     // 侧栏拉宽拉窄、收起再打开，文字会重新折行，格子的高度要跟着重量。
     // 1.4：宽度 0（侧栏收起）也记下来，再展开时一定重量一次（ui F1）
     let width = -1;
-    const RO = doc.defaultView.ResizeObserver;
     if (RO) {
       view.ro = new RO(() => {
         if (view.dead) return;
@@ -2969,7 +2972,7 @@ var RCView = {
   paintOnb(view) {
     const { ctx } = view;
     const d = ctx.data;
-    const used = RCData.hasContent(d) || RCData.hasTime(d);
+    const used = RCData.hasContent(d) || RCData.runningPass(d) || RCData.total(d, Date.now()) > 0;
     const was = view.onboarding;
     view.onboarding = ctx.editable && ctx.onboard?.() && !used;
     const show = view.onboarding && d.pass === 1;
@@ -3166,6 +3169,7 @@ var RCView = {
     if (typeof RCMotion !== "undefined") RCMotion.detach(view.root);
     if (typeof RCChat !== "undefined") RCChat.detach(view);
     if (view.ro) view.ro.disconnect();
+    view.excerptRO?.disconnect();
     if (view.io) view.io.disconnect();
     if (view.mo) view.mo.disconnect();
     if (view.scroller && view.onScroll) view.scroller.removeEventListener("scroll", view.onScroll);
@@ -3283,6 +3287,7 @@ var RCView = {
     if (view.topicBox && view.list.contains(view.topicBox)) view.resetBox.after(view.topicBox);
     view.showGoal = false;
     view.goal.replaceChildren(E("b", { text: pass.lead }), E("span", { class: "rc-goal-t", text: RCData.goalOf(d, d.pass) }), view.goalExtra); // 1.4：第一遍的目标按文章类型换
+    view.excerptRO?.disconnect();
     view.list.replaceChildren();
     view.blocks = {};
     view.open = {};
@@ -3410,8 +3415,12 @@ var RCView = {
         });
         inner.append(E("div", { class: "rc-attach-row" }, paste, teach));
         const open = E("button", { class: "rc-excerpt-open", type: "button", title: "查看和编辑原文" }, E("span", {}));
+        const toggle = E("button", { class: "rc-excerpt-toggle", type: "button", hidden: true,
+          "aria-expanded": "false", "aria-label": "展开原文" }, RCView.icon(doc, "chevron"));
         const page = E("button", { class: "rc-source-page", type: "button", title: "在 PDF 里看这一页" });
-        excerpt = E("div", { class: "rc-excerpt", hidden: true }, open, page);
+        excerpt = E("div", { class: "rc-excerpt", hidden: true }, open, toggle, page);
+        view.excerptRO?.observe(excerpt);
+        toggle.addEventListener("click", () => RCView.expandExcerpt(excerpt, !excerpt.classList.contains("expanded")));
         page.addEventListener("click", () => RCView.sourcePage(view, page.dataset.page));
         open.addEventListener("click", () => {
           RCView.setActive(view, k);
@@ -3477,8 +3486,8 @@ var RCView = {
         ta.value = x[which];
         ta.addEventListener("input", () => {
           if (which === "mine" && RCData.sealOk(d, k, Date.now())) RCView.paintStates(view, k); // 1.4：1.3.3 的老卡核对过、没有签名：先用改之前的答案补上，改完就是“改过了，再核对一次”
+          x[which] = ta.value; // 开表会同步所有视图，先记下首字，避免被原来的空值覆盖
           if (ta.value.trim() && ctx.editable && view.doc.activeElement === ta && !RCData.hasTime(d) && !RCData.runningPass(d) && !ctx.other?.()) ctx.timer("toggle");
-          x[which] = ta.value;
           if (which === "src") RCView.attr(block, "data-src", ta.value.trim() ? "1" : "0"); // 空原文不折行：量高度前先换好
           RCView.grow(ta);
           if (which === "src") RCView.paintFold(view, k);
@@ -3679,11 +3688,14 @@ var RCView = {
         const source = d.f[k].src;
         const page = !active && source.match(/（第 ([^（）\n]+) 页）\s*$/);
         RCView.hide(b.excerpt, !page);
-        if (page) {
+        if (page && b.excerpt._source !== source) {
           RCView.txt(b.excerpt.firstChild.firstChild, source.slice(0, page.index));
           RCView.attr(b.excerpt.lastChild, "data-page", page[1]);
           RCView.txt(b.excerpt.lastChild, "p." + page[1]);
+          RCView.expandExcerpt(b.excerpt, false);
+          RCView.measureExcerpt(b.excerpt);
         }
+        b.excerpt._source = page ? source : null;
         const sel = view.selection;
         RCView.attr(b.no, "aria-label", sel && !source.trim() && view.ctx.editable ? "贴入刚选中的句子到第 " + b.no.textContent + " 问" : null);
         RCView.txt(b.paste, sel ? "＋ 贴入刚选中的句子" + (sel.page ? "（p." + sel.page + "）" : "") : "＋ 贴原文出处");
@@ -3843,6 +3855,7 @@ var RCView = {
       }
     }
     RCView.footBtn(view.nextBtn, main);
+    RCView.paintNextKind(view);
     RCView.footBtn(view.next2, second);
     if (second?.act === "check1" && RCView.aiTarget(view) === "api") RCView.hide(view.next2, true);
     RCView.hide(view.hvGo, !fin);
@@ -3851,6 +3864,14 @@ var RCView = {
     RCView.paintOnb(view);
     const open = RCData.openDoubts(d).length;
     view.ctx.setSummary && view.ctx.setSummary(label + (open ? ` · 没懂 ${open}` : ""));
+  },
+  // 不等停手，写下第一句时就让下一遍成为主按钮。只贴了出处还不算写了答案。
+  paintNextKind(view) {
+    const d = view.ctx.data, btn = view.nextBtn;
+    const idle = btn._act === "next" && !RCData.runningPass(d) && !d.t[d.pass].acc &&
+      !RC_PASSES[d.pass - 1].fields.some(k => d.f[k].mine.trim());
+    btn.classList.toggle("rc-ghost", idle);
+    btn.classList.toggle("rc-primary", !idle);
   },
   /* 用时留在分段的悬停说明里。 */
   paintTabTimes(view, now) {
@@ -3865,6 +3886,22 @@ var RCView = {
     }
   },
 
+  // 先按没有箭头的宽度量全文，避免箭头自己挤出第三行。预览不改变正在写的题。
+  measureExcerpt(excerpt) {
+    if (!excerpt.clientWidth) return;
+    const text = excerpt.firstChild.firstChild;
+    excerpt.classList.add("measuring");
+    const long = text.offsetHeight > 2 * parseFloat(text.ownerDocument.defaultView.getComputedStyle(text).lineHeight) + 1;
+    excerpt.classList.remove("measuring");
+    RCView.hide(excerpt.children[1], !long);
+    if (!long) RCView.expandExcerpt(excerpt, false);
+  },
+  expandExcerpt(excerpt, expanded) {
+    const toggle = excerpt.children[1];
+    excerpt.classList.toggle("expanded", expanded);
+    RCView.attr(toggle, "aria-expanded", String(expanded));
+    RCView.attr(toggle, "aria-label", expanded ? "收起原文" : "展开原文");
+  },
   /* 长原文平时只露两行，编辑时展开。 */
   paintFold(view, k) {
     const b = view.blocks[k];
@@ -4476,6 +4513,10 @@ var RCView = {
     const ring = view.blocks[k]?.ok?.dataset.ring;
     RCView.paintStates(view);
     if ((ring === "done") !== (view.blocks[k]?.ok?.dataset.ring === "done")) RCView.paintProgress(view);
+    else {
+      RCView.paintNextKind(view);
+      if (view.onboarding) RCView.paintOnb(view);
+    }
     if (k) RCView.settleSoon(view, k); // 写齐后的换遍提示仍等停手再出现
     view.ctx.save({});
   },

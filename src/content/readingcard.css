@@ -560,7 +560,25 @@
   white-space: normal; overflow-wrap: anywhere; background: transparent; border-radius: .29em;
 }
 .rc .rc-excerpt-open { flex: 1; }
-.rc-excerpt-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rc-excerpt-open > span { display: block; overflow: hidden; }
+.rc-excerpt:not(.expanded):not(.measuring) .rc-excerpt-open > span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.rc .rc-excerpt .rc-excerpt-toggle {
+  display: grid; place-items: center; align-self: flex-end; flex: none;
+  width: 32px; height: 32px; min-width: 32px; min-height: 32px;
+}
+.rc-excerpt.measuring .rc-excerpt-toggle { position: absolute; }
+.rc-excerpt-toggle .rc-ico { width: 12px; height: 12px; }
+.rc-excerpt-toggle[aria-expanded="true"] .rc-ico { transform: rotate(180deg); }
+@keyframes rc-excerpt-reveal {
+  from { clip-path: inset(0 0 calc(100% - 3em) 0); }
+  to { clip-path: inset(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rc[data-rc-motion="rich"] .rc-excerpt.expanded .rc-excerpt-open > span { animation: rc-excerpt-reveal 160ms ease-out; }
+  .rc[data-rc-motion="subtle"] .rc-excerpt.expanded .rc-excerpt-open > span { animation: rc-ai-fade 160ms ease-out; }
+}
 .rc .rc-excerpt .rc-source-page { flex: none; max-width: 40%; text-align: center; background: var(--rc-well); padding: 0 .43em; }
 .rc .rc-excerpt > button:hover { background: var(--rc-well-2); }
 .rc-excerpt:not([hidden]) ~ :is(textarea.rc-src, .rc-srcside) { display: none; }
@@ -704,6 +722,7 @@
 .rc-sum-2:empty { display: none; }
 .rc-foot-act { display: flex; flex-wrap: wrap; gap: 8px; }
 .rc-btn.rc-next { flex: 1 1 auto; flex-direction: row-reverse; }
+.rc-btn.rc-next.rc-ghost { font-size: .929em; }
 .rc-btn.rc-next2 { flex: 1 1 auto; }
 /* “下次再讲”不往前走：不要箭头（发布前修正 V2-4）；读完全篇时底部只有“查看收获 ↑”（V2-6） */
 .rc-btn.rc-noico > .rc-ico { display: none; }
@@ -1291,7 +1310,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 .rc-chat .rc-foot-t, .rc-histmenu .rc-btn-t, .rc-s-note { overflow-wrap: anywhere; }
 .rc-fx-body { display: flex; flex-direction: column; gap: .43em; padding: .57em 0 0 1.86em; animation: rc-ai-fade 200ms var(--rc-out) both; }
 /* 两个短词和标点一起换行。遇到长词可在词对之间折行，单词超宽时保留全文。 */
-.rc-swap, .rc-swap-wrong, .rc-swap-right { display: inline-block; width: max-content; max-width: 100%; overflow-wrap: anywhere; }
+.rc-swap, .rc-swap-wrong, .rc-swap-right, .rc-phrase { display: inline-block; width: max-content; max-width: 100%; overflow-wrap: anywhere; }
 .rc-swap-wrong, .rc-swap-right { padding-inline: .21em; background: color-mix(in srgb,currentColor 10%,transparent); border-radius: .21em; }
 .rc-swap-wrong { color: #b91c1c; }
 .rc-swap-right { color: #116d34; text-decoration: none; font-weight: 600; margin-left: .29em; max-width: calc(100% - .29em); }

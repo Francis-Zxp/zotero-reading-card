@@ -1937,6 +1937,56 @@ var RCChat = {
     return String(s || "").replace(/([\w)）]) ([=<>≤≥≈]) (?=[\w.(（-])/g, "$1\u00a0$2\u00a0")
       .replace(/(\d) (?=(?:dB|[kMG]?Hz|[mμn]?s|min|[μmk]?g|[μncmk]?m|m?L|°C)\b|[%℃]|分贝)/g, "$1\u00a0");
   },
+  // 中文短语和括号一起换行。超过 12em 时只把左括号连在前一个字上。
+  parenRanges(s) {
+    const ranges = [];
+    if (!/[（(]/.test(s)) return ranges;
+    let end = 0, start = 0, prev = -1, open, before, depth = 0, em = 0, han = false;
+    for (const ch of s) {
+      const i = end;
+      end += ch.length;
+      if (ch === "\n" || ch === "\r" || (!depth && "，。、；：！？".includes(ch))) {
+        start = end;
+        depth = em = 0;
+        han = false;
+        continue;
+      }
+      if (i === start && /\s/.test(ch)) { start = end; continue; }
+      em += RCAir.measure0(ch);
+      if (/\p{Script=Han}/u.test(ch)) han = true;
+      if (ch === "（" || ch === "(") {
+        if (!depth) { open = i; before = prev; }
+        depth++;
+      } else if (depth && (ch === "）" || ch === ")")) {
+        depth--;
+        if (!depth && han && before >= start) {
+          const a = em <= 12 ? start : before, b = em <= 12 ? end : open + 1;
+          // 同一段里的连续括号合并重叠范围，前面的字只画一次。
+          const last = ranges.at(-1);
+          if (last && a < last[1]) last[1] = b;
+          else ranges.push([a, b]);
+        }
+      }
+      if (!/\s/.test(ch)) prev = i;
+    }
+    return ranges;
+  },
+  // 不往可复制的文字里插入隐藏字符。原句单独走 nb；改正里的错词、替换词仍是同一组。
+  phraseNodes(doc, s, pair, from, to) {
+    const out = [], text = this.nb(s);
+    const part = (a, b) => pair && a <= from && from < b ? [text.slice(a, from), pair, text.slice(to, b)] : [text.slice(a, b)];
+    let at = 0;
+    for (let [a, b] of this.parenRanges(text)) {
+      if (pair && from < b && to > a) {
+        a = Math.min(a, from);
+        b = Math.max(b, to);
+      }
+      if (a < at) continue;
+      out.push(...part(at, a), RCView.el(doc, "span", { class: "rc-phrase" }, ...part(a, b)));
+      at = b;
+    }
+    return out.concat(part(at, text.length));
+  },
   qName(q) {
     const f = RC_FIELDS[q];
     return f ? (/^\d$/.test(f.no) ? `第 ${f.no} 问` : f.title) : q;
@@ -2388,14 +2438,14 @@ var RCChat = {
     const verdict = isCheck && text.match(/(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:【总评】|总评[：:])(?:\*\*)?\s*([^\n]+)/);
     const headline = (verdict?.[1] || text).trim().replace(/^#+\s*|\*\*/g, "");
     const findings = isCheck && !verdict && th.plan?.ok && this.reviewSummary(th.plan.items);
-    const summary = findings || headline.match(/^[^。！？\n]+[。！？]?/)?.[0] || headline;
+    const summary = this.nb(findings || headline.match(/^[^。！？\n]+[。！？]?/)?.[0] || headline);
     // 模型开始输出指正时正文已齐。先折成总评，定位 PDF 完成时不再重排整段长答。
     const extra = isCheck && (th.plan?.ok || writingFixes) && text.trim().length > (findings ? 0 : summary.length);
     const fold = (extra || !!findings) && !el._open;
     if (fold) {
       if (el._summary?.textContent !== summary) {
         el._summary?.remove();
-        el._summary = RCView.el(view.doc, "div", { class: "rc-verdict", text: summary });
+        el._summary = RCView.el(view.doc, "div", { class: "rc-verdict" }, ...this.phraseNodes(view.doc, summary));
         el._md.before(el._summary);
       }
     }
@@ -2587,7 +2637,8 @@ var RCChat = {
     RCView.txt(li._q, x.q ? this.qName(x.q) : "");
     RCView.txt(li._dot, this.mark(type));
     RCView.txt(li._loc._label, x.page ? "p." + RCAir.pageText(x.page) + " ›" : "定位 ›");
-    RCView.txt(li._issue, this.nb(x.issue || ""));
+    const issue = this.nb(x.issue);
+    if (li._issue.textContent !== issue) li._issue.replaceChildren(...this.phraseNodes(view.doc, issue));
     RCView.hide(li._issue, !x.issue);
     const st = x.status || "";
     li.dataset.st = st;
@@ -2616,7 +2667,7 @@ var RCChat = {
       li._more._sig = sig;
       const E = (...a) => RCView.el(view.doc, ...a);
       li._more.replaceChildren(...rows.map(([k, v, c]) => {
-        const value = E("div", { class: "rc-fx-v", text: this.nb(v) });
+        const value = E("div", { class: "rc-fx-v" });
         const swap = c === "fix" && x.swap;
         if (swap?.from && swap.to) {
           const wrong = E("del", { class: "rc-swap-wrong", text: swap.from });
@@ -2625,9 +2676,10 @@ var RCChat = {
           const tail = at < 0 ? "" : v.slice(at + swap.to.length);
           const mark = tail.match(/^[。！？；，、.!?,;]/)?.[0] || "";
           const pair = E("span", { class: "rc-swap" }, wrong, right, mark);
-          if (at < 0) value.prepend(pair, " ");
-          else value.replaceChildren(this.nb(v.slice(0, at)), pair, this.nb(tail.slice(mark.length)));
-        }
+          if (at < 0) value.append(pair, " ", ...this.phraseNodes(view.doc, v));
+          else value.append(...this.phraseNodes(view.doc, v, pair, at, at + swap.to.length + mark.length));
+        } else if (c === "src") value.textContent = this.nb(v);
+        else value.append(...this.phraseNodes(view.doc, v));
         return E("div", { class: "rc-fx-row rc-fx-" + c }, E("div", { class: "rc-fx-k", text: k }), value);
       }));
     }
@@ -2809,15 +2861,15 @@ var RCChat = {
   },
   inline(view, el, text, th) {
     const doc = view.doc;
-    const T = (t) => doc.createTextNode(this.nb(t));
+    const T = (t) => this.phraseNodes(doc, t);
     // **粗体**、`代码`、页码（第 102 页、p.102、pp. 102–103）
     const re = /\*\*([^*]+)\*\*|`([^`]+)`|(第\s*(\d{1,4})\s*页|pp?\.\s*(\d{1,4})(?:\s*[-–]\s*\d{1,4})?)/g;
     let at = 0;
     let m;
     const s = String(text);
     while ((m = re.exec(s))) {
-      if (m.index > at) el.append(T(s.slice(at, m.index)));
-      if (m[1]) el.append(RCView.el(doc, "b", { text: this.nb(m[1]) }));
+      if (m.index > at) el.append(...T(s.slice(at, m.index)));
+      if (m[1]) el.append(RCView.el(doc, "b", {}, ...T(m[1])));
       else if (m[2]) el.append(RCView.el(doc, "code", { text: m[2] }));
       else {
         const label = m[4] || m[5];
@@ -2834,7 +2886,7 @@ var RCChat = {
       }
       at = m.index + m[0].length;
     }
-    if (at < s.length) el.append(T(s.slice(at)));
+    if (at < s.length) el.append(...T(s.slice(at)));
     return el;
   },
   blockEl(view, b, th) {

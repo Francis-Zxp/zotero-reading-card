@@ -20,6 +20,15 @@
 .rc-fig-tools { display: flex; align-items: center; gap: .29em; flex: none; }
 .rc-fig-tools .rc-seg2-b { padding: 0 .57em; min-width: 32px; font-size: max(.857em, 12px); }
 .rc-fig-tools .rc-figv-big-b { display: inline-flex; }
+.rc-fig-tools .rc-figv-big-b.small-print {
+  color: var(--rc-accent-ink);
+  background: color-mix(in srgb, var(--rc-accent) 7%, var(--rc-surface2));
+  border-radius: 50%;
+}
+.rc-fig-tools .rc-figv-big-b.small-print:hover:not(:disabled) {
+  color: var(--rc-accent-ink);
+  background: color-mix(in srgb, var(--rc-accent) 14%, var(--rc-surface2));
+}
 .rc-chat[data-task="figure"] .rc-chat-body { padding: 0 1em 1em; gap: .71em; }
 .rc-chat[data-task="figure"] .rc-me { padding: 0; background: transparent; }
 .rc-chat[data-task="figure"] .rc-me-t { font-weight: 650; }
@@ -48,7 +57,8 @@
   touch-action: pan-y;
 }
 @media (prefers-color-scheme: dark) {
-  .rc .rc-figv-stage, .rc .rc-fig-thumb { background-color: #fff; filter: brightness(.9); }
+  .rc .rc-figv-stage, .rc .rc-fig-thumb { background-color: #fff; filter: brightness(.86) contrast(1.04); }
+  .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
 }
 .rc-figv-ov .rc-figl.lift { box-shadow: inset 0 0 0 1px #d1d5db; }
 .rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }
