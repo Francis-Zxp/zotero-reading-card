@@ -29,7 +29,8 @@
 .rc-fig-res > .rc-ai-st { order: 1; margin-top: var(--s3); }
 .rc-figbox { display: flex; flex-direction: column; gap: var(--s3); }
 .rc-figbox:empty { display: none; }
-.rc-chat .rc-figbox > :is(.rc-figv, .rc-figv-stage) { margin-inline: calc(var(--g) * -1); }
+.rc-chat .rc-figbox > :is(.rc-figv, .rc-figv-stage) { margin-inline: calc(8 * var(--px) - var(--dg)); }
+.rc-chat .rc-figv-stage { border-radius: var(--rc-r2); }
 .rc-figv { display: flex; flex-direction: column; gap: var(--s2); }
 .rc-figv-bar { display: flex; align-items: center; gap: var(--s3); }
 .rc-figv-hint { color: var(--rc-ink-3); font-size: var(--f1); white-space: nowrap; }
@@ -40,9 +41,11 @@
 .rc-figv-ov { position: absolute; inset: 0; pointer-events: none; transition: opacity var(--d1) var(--rc-out); }
 .rc-figv:is(.raw, .peek) .rc-figv-ov { opacity: 0; }
 @media (prefers-color-scheme: dark) {
-  .rc .rc-figv-stage, .rc .rc-fig-thumb { background-color: #fff; filter: brightness(.86) contrast(1.04); }
-  .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
+  .rc:not([data-rc-tone="light"]) :is(.rc-figv-stage, .rc-fig-thumb) { background-color: #fff; filter: brightness(.86) contrast(1.04); }
+  .rc:not([data-rc-tone="light"]) .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
 }
+.rc[data-rc-tone="dark"] :is(.rc-figv-stage, .rc-fig-thumb) { background-color: #fff; filter: brightness(.86) contrast(1.04); }
+.rc[data-rc-tone="dark"] .rc-figv-ov .rc-figl.cover { --rc-fig-adjusted: var(--rc-fig-dark-ink); background-color: var(--rc-fig-shade, transparent); }
 /* 盖在原处的译文 */
 .rc-figl {
   position: absolute;
@@ -60,9 +63,9 @@
 .rc-figl.left { justify-content: flex-start; }
 .rc-figl.lift { background: #fff; box-shadow: 0 0 0 1px #d1d5db; }
 .rc-figm { position: absolute; background: #fff; }
-.rc-figl.vert { writing-mode: vertical-rl; text-orientation: mixed; padding: 3px 0; justify-content: center; }
+.rc-figl.vert { writing-mode: vertical-rl; text-orientation: mixed; justify-content: center; }
 .rc-figv:not(.rc-figv-tbl) .rc-figl.vert { line-height: .9; }
-.rc-figv:not(.rc-figv-tbl) .rc-figl.left { padding: 1.5px 1px; }
+.rc-figv:not(.rc-figv-tbl) .rc-figl { padding: 0; white-space: pre; text-wrap: balance; overflow-wrap: anywhere; } /* 原来分几行的照分；要换行时由 figure.js 给宽度 */
 .rc-figv-tbl .rc-figl { width: max-content; padding: 0; overflow: hidden; justify-content: center; line-height: 1.1; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 .rc-figd { position: absolute; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #9ca3af; border-radius: 50%; background: #fff; color: #18181b; font-size: 11px; font-weight: 600; line-height: 1; transform: translate(-50%, -50%); pointer-events: auto; cursor: default; }
 .rc-figd.s { position: static; display: inline-grid; flex: none; margin-right: 6px; vertical-align: -3px; transform: none; }
@@ -71,11 +74,12 @@
 .rc-figv-ov .rc-figd.hot { box-shadow: inset 0 0 0 1px #18181b; }
 .rc-figv-ov .rc-figl.hot { box-shadow: inset 0 0 0 2px #18181b; }
 /* 译得没把握的：和批注一样，底下一道蓝点线 */
-.rc-figv-ov .dim { color: #45484f; background-image: radial-gradient(circle at 1px 50%, #1b5ac4 .6px, transparent 1px); background-position: 0 100%; background-size: 4px 2px; background-repeat: repeat-x; }
-.rc-figv-ov .dim.vert { background-image: radial-gradient(circle at 50% 1px, #1b5ac4 .6px, transparent 1px); background-position: 0 0; background-size: 2px 4px; background-repeat: repeat-y; }
+.rc-figv-ov .dim { color: #45484f; }
+.rc-figv-ov .dim::before { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: radial-gradient(circle at 1px 50%, #1b5ac4 .6px, transparent 1px) 0 0 / 4px 2px repeat-x; } /* 在字的下面，不压字 */
+.rc-figv-ov .dim.vert::before { inset: 0 auto 0 -2px; width: 2px; height: auto; background: radial-gradient(circle at 50% 1px, #1b5ac4 .6px, transparent 1px) 0 0 / 2px 4px repeat-y; }
 .rc .rc-fig-unsure { position: absolute; cursor: pointer; }
 .rc-fig-pop { position: absolute; max-width: calc(100% - 4px); padding: 3px 8px; border-radius: 4px; background: #14161a; color: #fff; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none; }
-.rc-fig-outside { display: grid; gap: var(--s1); padding-inline: var(--g); }
+.rc-fig-outside { display: grid; gap: var(--s1); padding-inline: calc(var(--dg, var(--g)) - 8 * var(--px)); }
 .rc-fig-outside:empty, .rc-figv.raw .rc-fig-outside { display: none; }
 .rc-fig-outside .rc-fig-pop { position: static; justify-self: start; }
 .rc-fig-pair { color: var(--rc-ink-2); font-size: var(--f1); line-height: var(--l1); overflow-wrap: anywhere; }
@@ -83,10 +87,10 @@
 
 /* 图题：译文在上，原文衬线小字在下 */
 .rc-fig-cap { display: grid; gap: 2px; }
-.rc-fig-cap-z { color: var(--rc-ink); overflow-wrap: anywhere; }
+.rc-fig-cap-z { color: var(--rc-ink); overflow-wrap: anywhere; text-wrap-style: pretty; }
 .rc-fig-cap-o { color: var(--rc-ink-3); font: 400 var(--f1)/var(--l1) var(--rc-serif); font-variant-numeric: lining-nums; overflow-wrap: anywhere; }
 .rc-fig-q, .rc-figv-none { color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); }
-.rc-chat .rc-figv-none { padding-inline: var(--g); }
+.rc-chat .rc-figv-none { padding-inline: calc(var(--dg) - 8 * var(--px)); }
 
 /* 原文对照：左边原文，右边译文 */
 .rc-btn.rc-figv-lb { align-self: flex-start; flex-direction: row-reverse; gap: var(--s1); min-height: calc(24 * var(--px)); font-size: var(--f1); }
@@ -169,7 +173,7 @@
 .rc-big-body { margin: 0; background: #f3f4f6; }
 @media (prefers-color-scheme: dark) { .rc-big-body { background: #17181a; } }
 .rc.rc-big { max-width: calc(1320 * var(--px)); margin: 0 auto; padding: var(--s8) var(--s8) calc(48 * var(--px)); gap: var(--s4); }
-.rc-big-t { font-size: var(--f4) !important; font-weight: 600 !important; line-height: var(--l3); }
+.rc-big-t { font-size: var(--f4) !important; font-weight: 600 !important; line-height: var(--l4); }
 .rc-big .rc-fig-cap { max-width: calc(760 * var(--px)); }
 .rc-figv-big { display: grid; grid-template-columns: minmax(0, 3fr) minmax(calc(260 * var(--px)), 1fr); align-items: start; gap: var(--s3) var(--s8); }
 .rc-figv-big > .rc-figv-bar { grid-column: 1 / -1; }
@@ -179,3 +183,11 @@
 .rc-big .rc-tbl-t :is(th, td) { background: var(--rc-ground); }
 .rc-big .rc-tbl-t { font-size: var(--f2); line-height: var(--l2); }
 .rc-big .rc-tbl-t .rc-num { font-size: calc(15 * var(--px)); }
+
+/* ---- 补图：说一句“左下没翻译”，新贴上的几处闪一圈，图下一行说补了什么，能撤销 ---- */
+.rc-fig-patch-result { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); color: var(--rc-ink-2); font-size: var(--f1); line-height: var(--l1); }
+.rc-btn.rc-fig-undo { min-height: 0; font-size: var(--f1); color: var(--rc-ink); text-decoration: underline; text-decoration-color: var(--rc-line-2); text-underline-offset: 3px; }
+.rc-btn.rc-fig-patch { align-self: flex-start; margin-top: var(--s2); min-height: calc(28 * var(--px)); padding: 0 var(--s3); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rc-line-2); color: var(--rc-ink); font-size: var(--f1); }
+@keyframes rc-fl-new { 0% { opacity: 0; transform: scale(.9); } 30% { opacity: 1; transform: none; } 65% { opacity: 1; } 100% { opacity: 0; } }
+.rc:not([data-rc-motion="off"]) .rc-figl.rc-fl-new::after { content: ""; position: absolute; inset: -2px; border-radius: 5px; box-shadow: 0 0 0 2px var(--rc-accent), 0 0 14px 2px var(--rc-accent); pointer-events: none; animation: rc-fl-new 1.6s var(--rc-out) both; }
+.rc[data-rc-motion="off"] .rc-figl.rc-fl-new { outline: 2px solid var(--rc-accent); }

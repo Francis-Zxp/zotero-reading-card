@@ -3,13 +3,16 @@
    批注：AI 的蓝铅笔直接改在我的字上，一条引线从页边接到下面那一行说明。蓝色只给笔迹，说明用灰字 */
 
 /* ===== 坞 ===== */
-.rc-dock-wrap { position: sticky; bottom: 0; z-index: 8; display: flex; flex: none; flex-direction: column; margin-top: auto; pointer-events: none; }
+.rc-dock-wrap { position: sticky; bottom: 0; z-index: 8; display: flex; flex: none; flex-direction: column; margin-top: auto; padding: 0 var(--out) var(--out); background: linear-gradient(color-mix(in srgb, var(--rc-ground) 0%, transparent), var(--rc-ground) calc(20 * var(--px))); pointer-events: none; }
+.rc[data-rc-look="glass"] .rc-dock-wrap { background: linear-gradient(color-mix(in srgb, var(--rc-ground) 0%, transparent), color-mix(in srgb, var(--rc-ground) 94%, transparent) calc(20 * var(--px)), var(--rc-ground) calc(100% - var(--out) - var(--s4))); }
 .rc-dock-wrap > * { pointer-events: auto; }
 /* 坞上面的一小段渐隐：在文档流里占着位，读到底时最后一行正好停在它上面 */
-.rc-dock-wrap::before { content: ""; flex: none; height: var(--s6); background: linear-gradient(color-mix(in srgb, var(--rc-ground) 0%, transparent), var(--rc-ground) 88%); }
+.rc-dock-wrap::before { content: ""; flex: none; height: var(--s6); }
 .rc-dock-wrap.tall::before { height: 0; }
-.rc-dock-base { position: relative; z-index: 1; flex: none; background: var(--rc-dock); border-top: 1px solid var(--rc-line); }
-.rc-dock { padding: var(--s3) var(--g); }
+.rc-dock-base { position: relative; z-index: 1; flex: none; border-radius: var(--rc-r4); background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); transition: border-radius var(--d2) var(--rc-out); }
+.rc-drawer.open ~ .rc-dock-base { border-top-left-radius: 0; border-top-right-radius: 0; }
+.rc-dock-wrap { --dg: calc(var(--g) - var(--out)); } /* 坞里面的字和外面的字在同一条线上 */
+.rc-dock { padding: calc(10 * var(--px)) calc(10 * var(--px)) calc(10 * var(--px)) calc(var(--dg) - 2 * var(--px)); }
 .rc-dock-bar { display: flex; align-items: flex-end; gap: var(--s3); }
 .rc-btn.rc-orb-btn { width: calc(28 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--rc-r1); overflow: visible; }
 .rc-btn.rc-orb-btn::before { content: ""; position: absolute; left: 50%; top: 50%; width: calc(36 * var(--px)); height: calc(36 * var(--px)); margin: calc(-18 * var(--px)) 0 0 calc(-18 * var(--px)); border-radius: 50%; }
@@ -28,7 +31,7 @@
 .rc-say-t, .rc-say > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-say-t { line-height: calc(20 * var(--px)); }
 .rc-say > small { color: var(--rc-ink-3); font-size: var(--f1); line-height: calc(16 * var(--px)); font-variant-numeric: tabular-nums; }
-.rc-btn.rc-main { height: calc(36 * var(--px)); padding: 0 var(--s4); }
+.rc-btn.rc-main { height: calc(36 * var(--px)); padding: 0 var(--s4); border-radius: calc(12 * var(--px)); }
 .rc-main > .rc-btn-t { max-width: calc(150 * var(--px)); overflow: hidden; text-overflow: ellipsis; }
 
 /* 正在问哪一条；读图时先写好的问题 */
@@ -40,7 +43,7 @@
 .rc-chip > .rc-btn .rc-ico { width: calc(14 * var(--px)); height: calc(14 * var(--px)); }
 
 /* ===== 核对的结果一眼看全：一行一条，正在处理的那条加粗 ===== */
-.rc-tally { max-height: var(--rc-tally-h, 200px); padding: var(--s2) var(--g) 0; overflow: hidden auto; scrollbar-width: thin; }
+.rc-tally { max-height: var(--rc-tally-h, 200px); padding: var(--s2) var(--dg) 0 calc(var(--dg) + 18 * var(--px)); overflow: hidden auto; scrollbar-width: thin; }
 .rc-tally-i { position: relative; display: flex; align-items: flex-start; gap: var(--s2); }
 .rc-tally-i > .rc-pgl { margin-top: calc(5 * var(--px)); line-height: var(--l2); }
 .rc-tally-r { display: flex; align-items: flex-start; flex: 1 1 0; gap: var(--s2); padding: calc(5 * var(--px)) 0; color: var(--rc-ink-2); } /* 22 + 10：一行 32 高 */
@@ -60,7 +63,7 @@
 .rc-tally:not([hidden]) + .rc-strip .rc-strip-t { visibility: hidden; }
 
 /* ===== 黑按钮上面那一条：第几条、放过它、上一条下一条 ===== */
-.rc-strip { display: flex; align-items: center; gap: var(--s4); min-height: calc(32 * var(--px)); padding: var(--s2) var(--g) 0; color: var(--rc-ink-2); }
+.rc-strip { display: flex; align-items: center; gap: var(--s4); min-height: calc(32 * var(--px)); padding: var(--s2) var(--dg) 0; color: var(--rc-ink-2); }
 .rc-strip + .rc-dock { padding-top: var(--s2); }
 .rc-strip[hidden] + .rc-dock { padding-top: var(--s3); }
 .rc-strip-t { display: flex; align-items: baseline; flex: 1 1 0; padding: 1px 0; gap: var(--s2); }
@@ -88,7 +91,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-strip-x > .rc-ico { width: calc(14 * var(--px)); height: calc(14 * var(--px)); }
 
 /* 浮在坞上面的一句话 */
-.rc-feed, .rc-toast { position: absolute; z-index: 2; right: var(--g); bottom: calc(100% + var(--s2)); left: var(--g); padding: var(--s2) var(--s3); border-radius: var(--rc-r2); background: var(--rc-pop); box-shadow: var(--rc-lift); }
+.rc-feed, .rc-toast { position: absolute; z-index: 2; right: 0; bottom: calc(100% + var(--s2)); left: 0; padding: var(--s2) var(--s3); border-radius: var(--rc-r2); background: var(--rc-pop); box-shadow: var(--rc-lift); }
 .rc-feed { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s3); }
 .rc-feed-t { flex: 1 1 calc(160 * var(--px)); padding: calc(3 * var(--px)) 0; }
 .rc-feed-act { display: flex; align-items: center; gap: var(--s3); margin-left: auto; }
@@ -97,7 +100,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-toast { width: fit-content; margin: 0 auto; }
 
 /* ===== 连接 AI：在坞里填，不跳到别处 ===== */
-.rc-dock-tray { max-height: var(--rc-tray-limit, none); margin: 0 calc(var(--g) * -1) var(--s3); padding: 0 var(--g) var(--s3); overflow: hidden auto; border-bottom: 1px solid var(--rc-line); scrollbar-width: thin; }
+.rc-dock-tray { max-height: var(--rc-tray-limit, none); margin: 0 calc(-10 * var(--px)) var(--s3) calc(2 * var(--px) - var(--dg)); padding: var(--s1) var(--dg) var(--s3); overflow: hidden auto; border-bottom: 1px solid var(--rc-line); scrollbar-width: thin; }
 .rc-dock-connect { display: grid; gap: var(--s2); }
 .rc-dock-h { display: flex; align-items: center; justify-content: space-between; margin-top: calc(-4 * var(--px)); }
 .rc-dock-h > .rc-iconbtn { margin-right: calc(-9 * var(--px)); }
@@ -121,25 +124,42 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-dock-alt > .rc-btn { min-height: calc(24 * var(--px)); font-size: var(--f1); }
 
 /* ===== 抽屉 ===== */
-.rc-drawer { position: relative; flex: none; clip-path: inset(calc(-60 * var(--px)) 0 0); }
-.rc-drawer-in { background: var(--rc-dock); box-shadow: 0 -1px var(--rc-line), var(--rc-sheet); transform: translateY(calc(100% + 2px)); transition: transform var(--d2) var(--rc-in); }
+.rc-drawer { position: relative; flex: none; clip-path: inset(calc(-60 * var(--px)) calc(-40 * var(--px)) 0); }
+.rc-drawer-in { overflow: hidden; border-radius: var(--rc-r4) var(--rc-r4) 0 0; background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); transform: translateY(calc(100% + 2px)); transition: transform var(--d2) var(--rc-in); }
 .rc-drawer.open > .rc-drawer-in { transform: none; transition: transform var(--d3) var(--rc-out); }
 .rc-drawer.rc-still > .rc-drawer-in { transition: none; }
 .rc-chat { display: flex; flex-direction: column; max-height: var(--rc-drawer-h, 60vh); }
 .rc-drawer.tall .rc-chat { height: var(--rc-drawer-h, 60vh); }
-.rc-chat-h { display: flex; align-items: center; flex: none; height: calc(44 * var(--px)); padding: 0 var(--g); }
+.rc-chat-h { display: flex; align-items: center; flex: none; height: calc(44 * var(--px)); padding: 0 var(--dg); }
 .rc-chat-t { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .rc-chat-h > .rc-grow { min-width: var(--s2); }
 .rc-chat-h .rc-iconbtn { flex: none; }
+.rc.tight .rc-chat-h > .rc-conn-btn { flex: none; margin-left: var(--s2); } /* 最窄配最大字号：模型名放不下，只写“模型”，名字移上去看 */
+.rc.tight .rc-chat-h > .rc-conn-btn > .rc-btn-t { display: none; }
+.rc.tight .rc-chat-h > .rc-conn-btn::before { content: "模型"; }
 .rc-chat-h > .rc-iconbtn:last-child { margin-right: calc(-9 * var(--px)); }
 .rc-btn.rc-conn-btn { flex: 0 99 auto; min-width: calc(32 * var(--px)); gap: 2px; margin-left: var(--s3); color: var(--rc-ink-3); font-size: var(--f1); }
 .rc-conn-btn > .rc-btn-t { overflow: hidden; text-overflow: ellipsis; }
 .rc-conn-btn > .rc-ico { width: calc(12 * var(--px)); height: calc(12 * var(--px)); }
 .rc-chat-big[aria-pressed="true"] > .rc-ico { transform: rotate(180deg); }
-.rc-chat-sc { flex: 1 1 auto; padding: 0 var(--g) var(--s4); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.rc-chat-sc { flex: 1 1 auto; padding: 0 var(--dg) var(--s4); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.rc-chat-sc.far { mask-image: linear-gradient(transparent, #000 calc(20 * var(--px))); }
 /* 抽屉开着时，坞和它是一张纸：中间不画线，字从坞的上沿淡出去 */
-.rc-drawer.open + .rc-dock-base { border-top-color: transparent; }
-.rc-drawer.open + .rc-dock-base::before { content: ""; position: absolute; inset: auto 0 100%; height: var(--s4); background: linear-gradient(color-mix(in srgb, var(--rc-dock) 0%, transparent), var(--rc-dock)); pointer-events: none; }
+.rc-drawer.open ~ .rc-dock-base::before { content: ""; position: absolute; inset: auto 0 100%; height: var(--s4); background: linear-gradient(color-mix(in srgb, var(--rc-dock) 0%, transparent), var(--rc-dock)); pointer-events: none; }
+
+/* ---- 读全文：很长的原文、很长的答案 ---- */
+.rc-reader { display: flex; flex-direction: column; max-height: var(--rc-read-h, 60vh); }
+.rc-read-h { display: flex; align-items: center; flex: none; gap: var(--s2); height: calc(44 * var(--px)); padding: 0 var(--dg); }
+.rc-read-h > .rc-ico { width: calc(13 * var(--px)); height: calc(13 * var(--px)); color: var(--rc-ink-3); }
+.rc-read-q { flex: 0 1 auto; overflow: hidden; color: var(--rc-ink-3); font-size: var(--f1); text-overflow: ellipsis; white-space: nowrap; }
+.rc-btn.rc-read-edit { min-height: calc(28 * var(--px)); gap: var(--s1); font-size: var(--f1); }
+.rc-read-edit > .rc-ico { width: calc(13 * var(--px)); height: calc(13 * var(--px)); }
+.rc-read-h > .rc-iconbtn { margin-right: calc(-9 * var(--px)); }
+.rc-read-b { flex: 1 1 auto; padding: var(--s1) var(--dg) var(--s6); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; font-family: var(--rc-body); font-size: var(--f3); line-height: calc(26 * var(--px)); overflow-wrap: anywhere; user-select: text; -moz-user-select: text; }
+.rc.rc .rc-read-b:focus-visible { outline: 0; }
+.rc-read-b.src { font-family: var(--rc-serif); font-variant-numeric: lining-nums; }
+.rc-read-b > p + p { margin-top: var(--s3); }
+.rc-read-end { margin-top: var(--s4); color: var(--rc-ink-3); font: 400 var(--f1)/var(--l1) var(--rc-sans); }
 
 /* ---- 一问一答 ---- */
 .rc-turn + .rc-turn { margin-top: var(--s2); }
@@ -156,7 +176,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-me-pv, .rc-reasoning { max-height: calc(220 * var(--px)); margin: var(--s1) 0 0; overflow: auto; color: var(--rc-ink-3); font: 400 var(--f1)/var(--l1) var(--rc-sans); overflow-wrap: anywhere; white-space: pre-wrap; scrollbar-width: thin; user-select: text; -moz-user-select: text; }
 .rc-ai-body { position: relative; color: var(--rc-ink-2); }
 /* AI 说的话前面一个小蓝点 */
-.rc-ai-body::before, .rc-fix-say::before { content: ""; position: absolute; left: calc(-14 * var(--px)); top: calc(8 * var(--px)); width: calc(6 * var(--px)); height: calc(6 * var(--px)); border-radius: 50%; background: var(--rc-ai); }
+.rc-ai-body::before, .rc-fix-say::before { content: ""; position: absolute; left: calc(-11 * var(--px)); top: calc(8 * var(--px)); width: calc(5 * var(--px)); height: calc(5 * var(--px)); border-radius: 50%; background: var(--rc-ai); }
 .rc-ai-st { color: var(--rc-ink-3); }
 .rc-think { overflow: hidden; color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); text-overflow: ellipsis; white-space: nowrap; }
 .rc-skeleton { display: grid; gap: var(--s3); margin-top: var(--s3); }
@@ -218,7 +238,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-mt-r { position: relative; grid-template-columns: minmax(0, 1fr) fit-content(66%); padding: calc(3 * var(--px)) 0; text-align: start; }
 .rc-mt-r > span { font-family: var(--rc-serif); font-variant-numeric: lining-nums; overflow-wrap: anywhere; }
 .rc-mt-r > span > small { color: var(--rc-ink-3); font: 400 var(--f1)/var(--l1) var(--rc-sans); white-space: nowrap; }
-.rc-mt-r > b { justify-self: end; font: 400 var(--f4)/var(--l3) var(--rc-serif); font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; }
+.rc-mt-r > b { justify-self: end; font: 400 var(--f4)/var(--l4) var(--rc-serif); font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; }
 .rc-mt-r.one > b { white-space: nowrap; } /* 一格里就一个数：不许从中间断开 */
 .rc-mt-r > b > i { color: var(--rc-ink-3); font-size: var(--f2); white-space: pre-wrap; }
 .rc-mt-r.long { grid-template-columns: minmax(0, 1fr); }
@@ -233,7 +253,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-mark-miss > .rc-mark-reason { flex: 1 1 0; }
 
 /* ===== 批注：蓝铅笔改在我的字上 ===== */
-.rc-mk { position: relative; white-space: nowrap; }
+.rc-mk { position: relative; padding-block: calc(3 * var(--px)); white-space: nowrap; }
 .rc-mk[data-long] { white-space: normal; }
 .rc-mk[data-long] ins { display: inline; margin-left: 0; }
 .rc-mk[data-long] ins::before { content: " "; }
@@ -244,7 +264,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-mk del::after { content: ""; position: absolute; left: -1px; right: -2px; top: 52%; height: calc(1.5 * var(--px)); border-radius: 1px; background: var(--rc-ai); transform: rotate(-2deg); }
 .rc-mk ins { display: inline-block; margin-left: var(--s1); color: var(--rc-ai); text-decoration: none; }
 .rc-mk u { padding-bottom: 1px; background: radial-gradient(circle at calc(1.5 * var(--px)) 50%, var(--rc-ai) calc(1 * var(--px)), transparent calc(1.4 * var(--px))) 0 100% / calc(5 * var(--px)) calc(3 * var(--px)) repeat-x; text-decoration: none; }
-.rc-mk sup { margin-left: 1px; color: var(--rc-ai); font-size: var(--f1); font-weight: 600; line-height: 1; vertical-align: calc(6 * var(--px)); }
+.rc-mk sup { margin-left: 1px; color: var(--rc-ai); font-size: var(--f1); font-weight: 600; line-height: 0; vertical-align: calc(6 * var(--px)); }
 .rc-mk-gap { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--s1); color: var(--rc-ai); font-size: var(--f1); line-height: var(--l1); }
 .rc-mk-gap > .rc-ico { width: calc(12 * var(--px)); height: calc(12 * var(--px)); }
 .rc-q-fix { color: var(--rc-ai); }

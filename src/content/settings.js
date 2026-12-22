@@ -178,9 +178,10 @@ var RCSet = {
     host.classList.add("main-section");
     // 只换我们自己的几节，Zotero 插的 h1 留着
     for (const n of [...host.children]) if (n.tagName && n.tagName.toLowerCase() !== "h1") n.remove();
-    host.append(this.secAI(view), this.secCard(view), this.secAppearance(view), this.secUpdate(view), this.secAbout(view));
+    host.append(this.secAI(view), this.secAppearance(view), this.secCard(view), this.secUpdate(view), this.secAbout(view));
     const refresh = () => this.paintAppearance(view);
     RCTheme.attach(host, refresh);
+    RCTheme.attach(view.s.show, refresh, true);
     RCMotion.attach(host, refresh);
     RCMotion.watchOrb(host, view.s.orbPreview, view.s.orbPreview.firstElementChild);
     const h1 = host.querySelector(":scope > h1");
@@ -1345,16 +1346,71 @@ var RCSet = {
         this.openTopic(view, false);
       }
     });
+    // 画图参考：画框架图时照着哪份技能挑重点。圆点：绿色读得到，红色一闪一闪是文件不见了
+    s.gdDot = E("i", { class: "rc-live", "data-live": "off" });
+    s.gdVal = E("span", { class: "rc-s-rv" });
+    s.gdRow = this.row(view, { cls: "rc-s-guide", title: "画图参考", desc: "画框架图时，照这份技能的方法挑重点", right: E("span", { class: "rc-s-rr" }, s.gdDot, s.gdVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openGuide(view, s.gdList.hidden) });
+    s.gdRow.setAttribute("aria-expanded", "false");
+    s.gdList = E("div", { class: "rc-s-radios rc-s-guides", role: "radiogroup", "aria-label": "画图参考", hidden: true });
     // AI 终稿
     s.aiSw = this.toggle(view, "显示 AI 终稿", ReadingCard._showAI !== false, (v) => ReadingCard.setShowAI(v));
     s.aiRow = this.row(view, { cls: "rc-s-showai", title: "显示 AI 终稿", desc: "在每一问下面显示 AI 写的蓝色终稿。关上只是藏起来，内容都在。", right: s.aiSw });
-    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, s.aiRow));
+    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字,框架图,画图参考,技能,skill,SkillHub", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, s.gdRow, s.gdList, s.aiRow));
   },
   openTarget(view, on) {
     const s = view.s;
     RCView.hide(s.tgList, !on);
     s.tgRow.setAttribute("aria-expanded", String(!!on));
     s.tgRow.classList.toggle("open", !!on);
+  },
+  /* 画图参考。打开时才去技能库里找；选了哪份就记住它的文件夹，画图前现读，技能更新了自动跟上 */
+  async openGuide(view, on) {
+    const s = view.s, E = (...a) => this.E(view, ...a);
+    RCView.hide(s.gdList, !on);
+    s.gdRow.setAttribute("aria-expanded", String(!!on));
+    s.gdRow.classList.toggle("open", !!on);
+    if (!on || typeof RCGuide === "undefined") return;
+    const now = RCGuide.path();
+    const opt = (path, name, desc) => {
+      const b = E("button", { type: "button", class: "rc-s-radio", role: "radio", "aria-checked": String(path === now) }, E("span", { class: "rc-s-rdot" }), E("span", { class: "rc-s-rl" }, E("span", { class: "rc-s-rt", text: name }), E("span", { class: "rc-s-rd rc-s-gdd", text: desc || "", hidden: !desc })));
+      b.classList.toggle("on", path === now);
+      b.addEventListener("click", () => {
+        RCGuide.use(path);
+        this.openGuide(view, false);
+        this.paintGuide(view);
+        s.gdRow.focus();
+      });
+      return b;
+    };
+    const more = E("button", { type: "button", class: "rc-s-link rc-s-gdpick", text: "选一个技能文件夹…" });
+    more.addEventListener("click", async () => {
+      const dir = await RCGuide.choose(view.doc.defaultView).catch((e) => (Zotero.logError(e), ""));
+      if (!dir || view.dead) return;
+      if (!(await RCGuide.file(dir).catch(() => ""))) return RCView.txt(s.gdRow._d, "这个文件夹里没有 SKILL.md，没有换");
+      RCGuide.use(dir);
+      this.openGuide(view, false);
+      this.paintGuide(view);
+    });
+    const none = opt("", "不用", "只按插件自己的画法");
+    s.gdList.replaceChildren(none, more);
+    const run = (s.gdSeq = (s.gdSeq || 0) + 1);
+    const list = await RCGuide.found().catch((e) => (Zotero.logError(e), []));
+    if (view.dead || run !== s.gdSeq || s.gdList.hidden) return;
+    const mine = now && !list.some((x) => x.path === now) ? [{ path: now, name: (RCGuide._seen && RCGuide._seen.name) || PathUtils.filename(now), desc: now }] : [];
+    s.gdList.replaceChildren(none, ...[...mine, ...list].map((x) => opt(x.path, x.name, x.desc)), more);
+    if (list.length) more.before(E("span", { class: "rc-s-fh", text: "上面这些是在 AI SkillHub 的技能库里找到的。只读说明文字，不运行里面的脚本；画图时多发几千字给文字模型。" }));
+  },
+  async paintGuide(view) {
+    const s = view.s;
+    if (!s.gdRow || typeof RCGuide === "undefined") return;
+    const run = (s.gdPaint = (s.gdPaint || 0) + 1);
+    const g = await RCGuide.read();
+    if (view.dead || run !== s.gdPaint) return;
+    s.gdDot.dataset.live = !g ? "off" : g.ok ? "on" : "bad";
+    RCView.txt(s.gdVal, g ? g.name : "不用");
+    s.gdVal.classList.toggle("none", !g);
+    s.gdRow._d.title = g?.ok && g.files ? "只读这几份：" + g.files.join("、") : "";
+    RCView.txt(s.gdRow._d, !g ? "画框架图时，照一份技能的方法挑重点" : g.ok ? `读得到，${RCGuide.when(g.at)}。画图前现读，技能更新了自动跟上` : g.thin ? "这份技能里没有讲构图的内容，画图时不带它" : "找不到这份技能的文件了，画图时先不带它。点开重新选");
   },
   openTopic(view, on) {
     const s = view.s;
@@ -1391,6 +1447,7 @@ var RCSet = {
     s.tpVal.classList.toggle("none", !tp);
     s.tpVal.title = tp || "";
     s.aiSw._set(ReadingCard._showAI !== false);
+    this.paintGuide(view);
   },
 
   /* ---------- 第三节：外观 ---------- */
@@ -1461,16 +1518,38 @@ var RCSet = {
       E("div", { class: "rc-s-color-title" }, E("span", { class: "rc-s-rt", text: "强调色" }), s.accentName),
       E("div", { class: "rc-s-palette" }, group("rc-s-chips", "强调色预设", s.swatches), s.custom),
       s.customEd, s.colorNote);
-    // 换颜色、换小球时先在这里看：小球是活的，右边是正在写的那一问
+    // 一小张真的卡：换背景、字体、大小、强调色、小球，都先在这里看见
     s.orbPreview = E("span", { class: "rc-s-preview-ball", "data-state": "idle" }, RCView.orb(view.doc));
-    const preview = E("div", { class: "rc-s-preview", "aria-hidden": "true" },
-      s.orbPreview,
-      E("div", { class: "rc-s-preview-card" },
-        E("div", { class: "rc-s-preview-rail" }, E("i"), E("i"), E("i"), E("i")),
-        E("div", { class: "rc-s-preview-stage" },
-          E("b", { text: "第 3 问" }),
-          E("div", { class: "rc-s-preview-q", text: "在哪里、谁、多少人？" }),
-          E("div", { class: "rc-s-preview-a" }, "一间模拟咖啡馆，40 名大学生", E("i")))));
+    s.show = E("div", { class: "rc rc-s-show", "aria-hidden": "true" },
+      E("div", { class: "rc-s-preview-rail" }, E("i"), E("i"), E("i"), E("i")),
+      E("div", { class: "rc-s-show-done" }, this.icon(view, "check", "rc-s-show-ok"), E("b", { text: "研究问的是什么？" }), E("span", { text: "噪声怎样影响读得多快" })),
+      E("div", { class: "rc-s-preview-stage" },
+        E("b", { class: "rc-s-preview-no", text: RCData.num("q3") }),
+        E("div", { class: "rc-s-preview-q", text: "在哪里、谁、多少人？" }),
+        E("div", { class: "rc-s-preview-a" }, "一间模拟咖啡馆，40 名大学生", E("i"))),
+      E("div", { class: "rc-s-show-dock" }, s.orbPreview, E("span", { text: "问这篇论文" })));
+    /* 背景 */
+    s.lookNote = E("span", { class: "rc-s-rd" });
+    s.lookTiles = E("div", { class: "rc-look-tiles", role: "radiogroup", "aria-label": "背景" });
+    const papers = { "#DCE6EA": "雾蓝", "#CFE8D2": "豆沙绿", "#F7E1D6": "浅桃", "#E4E2DC": "石灰", "#22302B": "墨绿", "#15242F": "深海" };
+    s.papers = Object.entries(papers).map(([c, name]) => {
+      const b = E("button", { type: "button", class: "rc-s-swatch", role: "radio", "data-paper": c, "aria-label": name, title: name, onclick: () => RCTheme.setLook("custom", c) }, E("span"));
+      b.style.setProperty("--rc-s-chip", c);
+      return b;
+    });
+    const mix = (e) => RCTheme.setLook("custom", e.target.value);
+    s.paper = E("input", { type: "color", "aria-label": "别的颜色", oninput: mix, onchange: mix });
+    s.lookEd = E("div", { class: "rc-s-lookc", hidden: true }, group("rc-s-chips", "自选颜色", s.papers),
+      E("label", { class: "rc-s-well" }, s.paper, E("span", { class: "rc-s-well-c", "aria-hidden": "true" }), E("span", { text: "别的颜色" })));
+    /* 字体：常用的几种，和这台电脑上装着的任何一种 */
+    s.faceNote = E("span", { class: "rc-s-rd" });
+    s.faceTiles = E("div", { class: "rc-look-faces", role: "radiogroup", "aria-label": "字体" });
+    s.faceIn = this.input(view, "rc-s-facein", { type: "text", placeholder: "输入名字找，例如 Noto、等线", role: "combobox", "aria-label": "找一种字体", "aria-controls": "rc-s-fonts", "aria-expanded": "true" });
+    s.faceList = E("div", { class: "rc-s-list", role: "listbox", id: "rc-s-fonts" });
+    s.faceEd = E("div", { class: "rc-s-faceed", hidden: true }, s.faceIn, s.faceList);
+    this.fontPicker(view);
+    s.sizer = E("div", { class: "rc-s-sizer" });
+    const block = (cls, title, note, ...kids) => E("div", { class: "rc-s-block " + cls }, E("div", { class: "rc-s-bh" }, E("span", { class: "rc-s-rt", text: title }), note), ...kids);
     const orbNames = { flow: "默认", auto: "跟着强调色", custom: "自己选颜色" };
     s.orbs = Object.entries(orbNames).map(([id, name]) =>
       E("button", { class: "rc-s-orb", type: "button", role: "radio", "data-orb": id, text: name,
@@ -1485,13 +1564,92 @@ var RCSet = {
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
-      E("div", { class: "rc-s-group" }, preview, picker,
+    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,羊皮纸,夜灯,玻璃,毛玻璃,自选颜色,护眼,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
+      E("div", { class: "rc-s-group" }, s.show,
+        block("rc-s-lookb", "背景", s.lookNote, s.lookTiles, s.lookEd),
+        block("rc-s-faceb", "字体", s.faceNote, s.faceTiles, s.faceEd),
+        this.row(view, { cls: "rc-s-sizerow", title: "大小", right: s.sizer })),
+      E("div", { class: "rc-s-group" }, picker,
         this.row(view, { cls: "rc-s-orb-row", title: "AI 小球",
           right: E("div", { class: "rc-s-color-inputs" }, group("rc-s-chips", "AI 小球", s.orbs), s.orbCustom) }),
         this.row(view, { cls: "rc-s-orb-follow", title: "眼睛跟着鼠标", right: s.orbFollow }),
-        s.motionRow),
-      E("div", { class: "rc-s-rd", text: "改完立刻生效，不用按保存。" }));
+        s.motionRow));
+    sec.firstElementChild.append(E("small", { text: "改完就生效" }));
+    s.sec3 = sec;
+    return sec;
+  },
+  // 这台电脑上装着的字体：每个名字用它自己的字写出来
+  fontPicker(view) {
+    const E = (...a) => this.E(view, ...a), s = view.s;
+    let at = -1, hit = [];
+    const choose = (name) => {
+      RCTheme.setFace("font:" + name);
+      paint();
+    };
+    const paint = () => {
+      const q = s.faceIn.value.trim().toLowerCase(), all = RCTheme.installed(), o = RCTheme.dressed(), now = o.face.startsWith("font:") ? o.face.slice(5) : "";
+      hit = all.filter((n) => n.toLowerCase().includes(q)).slice(0, 300);
+      if (at >= hit.length) at = hit.length - 1;
+      s.faceList.replaceChildren(
+        E("div", { class: "rc-s-lsay", text: !all.length ? "没读到字体列表。直接输入名字，按 Enter。" : hit.length ? `装着 ${all.length} 种${q ? `，找到 ${hit.length} 种` : ""}` : "没有这个名字的字体。" }),
+        ...hit.map((n, i) => {
+          const b = E("div", { class: "rc-s-opt" + (n === now ? " cur" : "") + (i === at ? " act" : ""), role: "option", id: "rc-s-font-" + i, "aria-selected": String(n === now), onmousedown: (e) => e.preventDefault(), onclick: () => choose(n) },
+            this.icon(view, "check", "rc-s-opti"), E("span", { text: n }), E("span", { class: "rc-s-fontsay", text: "读论文 Aa" }));
+          b.lastChild.style.fontFamily = JSON.stringify(n);
+          return b;
+        }));
+      RCView.attr(s.faceIn, "aria-activedescendant", at >= 0 ? "rc-s-font-" + at : null);
+      const el = s.faceList.querySelector(".act");
+      if (el) el.scrollIntoView({ block: "nearest" });
+    };
+    s.openFonts = (on) => {
+      RCView.hide(s.faceEd, !on);
+      if (on) {
+        s.faceIn.value = "";
+        at = -1;
+        paint();
+        s.faceList.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+        s.faceIn.focus();
+      }
+      this.paintAppearance(view);
+    };
+    s.faceIn.addEventListener("input", () => ((at = -1), paint()));
+    s.faceIn.addEventListener("keydown", (e) => {
+      if (e.isComposing || !["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        s.openFonts(false);
+        return s.faceTiles.querySelector(".rc-s-morefont")?.focus();
+      }
+      if (e.key === "Enter") {
+        const name = hit[Math.max(at, 0)] || (RCTheme.installed().length ? "" : s.faceIn.value.trim());
+        return name && choose(name);
+      }
+      if (hit.length) at = e.key === "ArrowDown" ? (at + 1) % hit.length : (at <= 0 ? hit.length : at) - 1;
+      paint();
+    });
+  },
+  // 背景、字体、大小：重画格子，焦点留在原来那一格
+  paintLook(view) {
+    const s = view.s, { doc } = view, o = RCTheme.dressed(), E = (...a) => this.E(view, ...a);
+    const keep = doc.activeElement, sel = !keep || !s.sec3?.contains(keep) ? "" : keep.dataset.look ? `[data-look="${keep.dataset.look}"]` : keep.dataset.face ? `[data-face="${keep.dataset.face}"]` : keep.classList.contains("rc-s-morefont") ? ".rc-s-morefont" : "";
+    s.lookTiles.replaceChildren(...RCView.lookTiles(doc, o, (id) => RCTheme.setLook(id, id === "custom" ? o.color : "")));
+    RCView.txt(s.lookNote, { zotero: "和旁边的论文同一个底色，深浅跟着 Zotero", almond: "暖白的杏仁色，看久了不刺眼", parchment: "旧纸的颜色，存在感更强", night: "一直是深的，晚上读用", glass: "底是几团光，卡片和下面的坞是磨砂玻璃", custom: "只借这个颜色的色相，字的清楚程度自动调好" }[o.look]);
+    RCView.hide(s.lookEd, o.look !== "custom");
+    for (const b of s.papers) {
+      RCView.attr(b, "aria-checked", String(b.dataset.paper === o.color));
+      b.tabIndex = b.dataset.paper === o.color || (b === s.papers[0] && !s.papers.some((x) => x.dataset.paper === o.color)) ? 0 : -1;
+    }
+    if (s.paper.value.toUpperCase() !== o.color) s.paper.value = o.color.toLowerCase();
+    s.lookEd.style.setProperty("--rc-s-chip", o.color);
+    const own = o.face.startsWith("font:") ? o.face.slice(5) : "", open = !s.faceEd.hidden;
+    const more = E("button", { type: "button", class: "rc-look-face rc-s-morefont", "aria-expanded": String(open), "aria-checked": own ? "true" : null, onclick: () => s.openFonts(s.faceEd.hidden) }, E("span", { text: own || "别的字体…" }));
+    if (own) more.style.fontFamily = JSON.stringify(own);
+    s.faceTiles.replaceChildren(...RCView.faceTiles(doc, o, (id) => RCTheme.setFace(id)), more);
+    RCView.txt(s.faceNote, "卡片、菜单、按钮都换；论文原文一直用衬线，好和你写的分开");
+    s.sizer.replaceChildren(...RCView.sizer(doc, o, (q) => s.sizer.querySelector(q)?.focus()));
+    if (sel) s.sec3.querySelector(sel)?.focus({ preventScroll: true });
   },
   customColor(view, open) {
     RCView.hide(view.s.customEd, !open);
@@ -1500,6 +1658,7 @@ var RCSet = {
   paintAppearance(view) {
     const s = view.s;
     if (view.dead || !s.motionRow) return;
+    this.paintLook(view);
     const pref = RCTheme.get(), hex = RCTheme.hex(pref), motion = RCMotion.get();
     const custom = !RCTheme.presets[pref];
     const selected = (b, on, tabbable = on) => {
@@ -1667,6 +1826,7 @@ var RCSet = {
   focus(view, f) {
     const s = view.s;
     if (!f) return;
+    if (f === "look") return void view.doc.defaultView.setTimeout(() => !view.dead && s.sec3?.scrollIntoView({ block: "start", behavior: "smooth" }), 150);
     const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table" }[f] || "text";
     this.openEd(view, role, false);
     if (f === "extra" || f === "temp") this.adv(view, true);

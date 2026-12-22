@@ -21,6 +21,8 @@
   pointer-events: none;
 }
 @media (prefers-color-scheme: dark) { .rc-orb { --aura: .42; --sat: 1.08; } }
+.rc[data-rc-tone="light"] .rc-orb { --aura: .3; --sat: 1; } /* 自己选的纸：深浅跟着纸 */
+.rc[data-rc-tone="dark"] .rc-orb { --aura: .42; --sat: 1.08; }
 .dark .rc-orb { --aura: .42; --sat: 1.08; }
 .rc-orb i { position: absolute; display: block; }
 .rc-orb-aura {

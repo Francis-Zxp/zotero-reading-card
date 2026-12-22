@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.7.0",
- "file": "reading-card-1.7.0.xpi",
- "sha256": "4c3e0f92001230f747c969d76722998f7c6d607c3406fef58ffa9e684dcd68f0",
- "size": 536405,
+ "version": "1.8.0",
+ "file": "reading-card-1.8.0.xpi",
+ "sha256": "9bc919c318004da7b85b6c3d42a1fc71f663389ac37338872bec0a8028ee3aef",
+ "size": 595118,
  "minZotero": "7.0",
- "date": "2026-12-23T03:48:24+0900",
- "notes": "整张卡重新设计：做到哪一题，哪一题就是一张白卡；右下角只有一个黑按钮；AI 的批注写在你自己的字上，点一下就改好；新增“画成框架图”；支持 Zotero 11",
+ "date": "2026-12-23T08:03:59+0900",
+ "notes": "界面重新排过：写过的收成一行，长原文先收着；点 Aa 换背景、字体和字号，有杏仁纸、羊皮纸、夜灯和玻璃；题号每一遍从 1 数起；修好点一下变空白；图上漏翻的说一句就补上；框架图再读一遍论文，数放错列、话说反了会自动改",
  "history": [
+  {
+   "version": "1.7.0",
+   "file": "reading-card-1.7.0.xpi",
+   "sha256": "4c3e0f92001230f747c969d76722998f7c6d607c3406fef58ffa9e684dcd68f0",
+   "size": 536405
+  },
   {
    "version": "1.6.4",
    "file": "reading-card-1.6.4.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.6.0.xpi",
    "sha256": "9b3e2a480b80ddf8bdc603a055390805e46faada3804f9ae1b36b5b7138e11db",
    "size": 376297
-  },
-  {
-   "version": "1.5.2",
-   "file": "reading-card-1.5.2.xpi",
-   "sha256": "37306457508360e17f39e0918ebbf343933ef75c9c62ee1fc6901cc4a15a08e0",
-   "size": 312892
   }
  ]
 }

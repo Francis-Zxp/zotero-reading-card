@@ -11,6 +11,8 @@
     out: I('<path d="M8 10.2V2.8M5 5.6l3-2.8 3 2.8M3.2 9.6v2.6a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V9.6"/>'),
     up: I('<path d="M8 12.6V3.6M4.4 7.2L8 3.6l3.6 3.6" stroke-width="1.75"/>'), stop: I('<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.4" fill="currentColor" stroke="none"/>'),
     pen: I('<path d="M3.4 12.6l.6-2.8 6.3-6.3a1.2 1.2 0 0 1 1.7 0l.5.5a1.2 1.2 0 0 1 0 1.7L6.2 12z"/>'), turn: I('<path d="M4.2 6.2A4.4 4.4 0 0 1 12.4 8a4.4 4.4 0 0 1-8.2 2.2M4 3.4v3h3"/>'),
+    plus: I('<path d="M8 3.4v9.2M3.4 8h9.2"/>'),
+    wide: I('<path d="M2.6 3.6v8.8M13.4 3.6v8.8M5 8h6M6.6 6.2L4.8 8l1.8 1.8M9.4 6.2L11.2 8l-1.8 1.8"/>'), whole: I('<path d="M3 5.6V3.8a.8.8 0 0 1 .8-.8h1.8M10.4 3h1.8a.8.8 0 0 1 .8.8v1.8M13 10.4v1.8a.8.8 0 0 1-.8.8h-1.8M5.6 13H3.8a.8.8 0 0 1-.8-.8v-1.8"/>'),
     find: I('<circle cx="7.1" cy="7.1" r="3.9"/><path d="M10.1 10.1l2.9 2.9"/>'), page: I('<path d="M9.4 2.8H4.6a1 1 0 0 0-1 1v8.4a1 1 0 0 0 1 1h6.8a1 1 0 0 0 1-1V5.8zM9.2 3v3h3"/>'),
   };
   const orb = (s, n) => `<span class="rc-orb" data-s="${s || "idle"}" style="font-size:${n || 28}px"><i class="rc-orb-aura"></i><i class="rc-orb-body"></i><i class="rc-eyes"><b></b><b></b></i></span>`;
@@ -48,12 +50,153 @@
     return `<svg class="at-ghost" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 900">${s}</svg>`;
   }
 
+  const pageBtn = (p) => (p ? `<button class="pg" data-do="page" data-n="${esc(p)}">p.${esc(p)}</button>` : "");
+
+  // 换上去的数要像原来那个：小数位一样多、大小差不多，或者只是少写、舍掉了一位。1.1 和“40 人”多半说的是两回事
+  function akin(a, b) {
+    const [m, n] = [a, b].map((s) => s.replace(/,/g, "")), [[x, p = ""], [y, q = ""]] = [m.split("."), n.split(".")], d = Math.min(p.length, q.length);
+    return Math.abs(x.length - y.length) < 2 && (p.length === q.length || Number(m).toFixed(d) === Number(n).toFixed(d));
+  }
+
+  // 只改能唯一对应的数。引文和数一起改时，共用一次撤销。
+  function correction(raw, it, c) {
+    if (!c.source || c.clipped || c.wait) return null;
+    const K = root.AtlasAsk, p = it.path, value = root.AtlasSpec.get(raw, p);
+    const quote = c.noq && it.quote && c.source !== it.quote;
+    const off = [...(c.miss || []), ...(c.odd || [])];
+    if (off.length === 1 && value && typeof value === "object") {
+      const row = JSON.parse(JSON.stringify(value)), cells = [];
+      const collect = (o, k) => {
+        const v = o[k];
+        if (Array.isArray(v)) return v.forEach((_, i) => collect(v, i));
+        if (v && typeof v === "object") return collect(v, "val");
+        const m = /^(\s*)[+−–-]?\s*([\d.,]+)(\s*[%‰*]*)$/.exec(String(v));
+        if (m && m[2] === off[0] && (!c.signs || c.signs.includes(K.id(K.nums(v)[0])))) cells.push({ o, k, m });
+      };
+      if (Array.isArray(row.edges || row.rows)) (row.edges || row.rows).forEach((r) => r && collect(r, "v"));
+      else collect(row, "v");
+      const others = it.nums.flatMap(K.nums), quoted = !c.noq || K.nums(it.quote).some((q) => q.s === off[0]);
+      const source = K.nums(c.source).filter((n) => c.odd?.length ? n.s === off[0] : quoted && !others.some((q) => q.v === n.v) && akin(off[0], n.s));
+      if (cells.length === 1 && source.length === 1 && source[0].neg !== "?") {
+        const { o, k, m } = cells[0], n = source[0];
+        const unit = (s) => s.trim().match(/^[%‰]/)?.[0] || "";
+        if (c.odd?.length || unit(m[3]) === unit(c.source.slice(n.at + n.s.length))) {
+          o[k] = m[1] + K.id(n) + m[3];
+          if (quote) row.quote = c.source;
+          return [p, row];
+        }
+      }
+    }
+    return quote ? [p + ".quote", c.source] : null;
+  }
+
+  function marked(text, changes) {
+    let at = 0, html = "";
+    for (const w of changes) {
+      html += esc(text.slice(at, w.at)) + `<strong>${esc(text.slice(w.at, w.end))}</strong>`;
+      at = w.end;
+    }
+    return html + esc(text.slice(at));
+  }
+  function detail(f, it, c) {
+    const K = root.AtlasAsk, page = c.sourcePage || c.page || it.page, link = f.orphan ? "" : pageBtn(page);
+    if (c.s === "ok") return `<p class="q">${esc(c.quote || it.quote || it.nums.join("、"))} ${link}</p>` +
+      (c.own && c.say ? `<p class="x">${esc(c.say)}</p>` : "") + (c.moved ? `<p class="x">原来写的是 p.${esc(c.moved)}，已改成找到的那一页</p>` : "");
+    const q = K.clean(it.quote), s = c.source || "", off = [...(c.miss || []), ...(c.odd || [])];
+    const [x, y] = K.compare(q, s), wrong = (w) => !w.same;
+    const nums = [...it.nums, ...it.soft].filter((v) => K.nums(v).some((n) => off.includes(n.s) && (!c.signs || c.miss?.includes(n.s) || c.signs.includes(K.id(n)))));
+    const shown = nums.length ? `<strong>${esc([...new Set(nums)].join("、"))}</strong>` : "";
+    const left = [shown, c.noq || !shown ? marked(q, s ? x.filter(wrong) : []) : ""].filter(Boolean).join("<br/>");
+    const right = c.noq ? y.filter(wrong) : y.filter((w) => /\d/.test(w.key) && (c.miss?.length || off.includes(w.key.replace(/^[+-]/, ""))));
+    const can = correction(f.raw, it, c), p = esc(it.path);
+    let hint = "";
+    if (c.clipped) hint = "。这里只显示了原句的一部分。";
+    else if (can && off.length && can[0].endsWith(".quote")) hint = "。这里只改引文，数字请在图上改。";
+    else if (!can && s) hint = "。请对照原文，在图上双击改字。";
+    return `<p class="x">${esc(c.why)}${hint}</p><div class="at-pair">` +
+      `<div><small>图上写的</small><p class="q">${left || esc(it.text)}</p></div>` +
+      `<div><small>原文那句 ${link}</small><p class="q">${s ? marked(s, right) : "没找到对应的原句"}</p></div></div>` +
+      `<div class="do"><button class="b text" data-do="correct" data-p="${p}"${can ? "" : ' disabled="disabled"'}>改成原文的</button>` +
+      `<button class="b text" data-do="accept" data-p="${p}">没问题，留着</button></div>`;
+  }
+  function review(items, f, { active, open, dark, pick } = {}) {
+    if (f.reading) return "<section><h3>正在读正文，核对数字和引文…</h3></section>";
+    const K = root.AtlasAsk, ck = f.checks || {}, bad = [], good = [], yours = [];
+    let nums = 0, missing = 0, quotes = 0, exact = 0, kept = 0, pending = 0, partial = false, empty = f.orphan || f.noText;
+    for (const it of items) {
+      const c = ck[it.path], quote = K.isQuote(K.clean(it.quote)), values = it.nums.flatMap(K.nums);
+      const ids = new Set(values.map(K.id));
+      values.push(...it.soft.flatMap(K.nums).filter((n) => !ids.has(K.id(n))));
+      if (!values.length && !quote && c?.s !== "look") continue;
+      if (c?.noText) { empty = true; continue; }
+      if (!c || c.wait || (c.s === "none" && !it.soft.length)) { pending++; continue; }
+      partial ||= !!c.partial;
+      nums += values.length;
+      missing += values.filter((n) => c.miss?.includes(n.s) || (c.signs ? c.signs.includes(K.id(n)) : c.odd?.includes(n.s))).length;
+      if (quote) { quotes++; if (!c.noq && !c.seen?.quote) exact++; }
+      if (c.s === "look") bad.push(it);
+      else if (c.own) { kept++; yours.push(it); }
+      else if (c.s === "ok") good.push(it);
+    }
+    const numeric = (i) => { const c = ck[i.path]; return !!(c.numeric || c.miss?.length || c.odd?.length); };
+    bad.sort((a, b) => Number(numeric(b)) - Number(numeric(a)));
+    const checked = nums || quotes || bad.length || good.length, facts = [];
+    if (empty) facts.push(checked ? "以下是上次的核对结果" : f.orphan ? "原来的 PDF 已删除" : "没有读到这份 PDF 的文字");
+    if (partial) facts.push("只读到了部分正文");
+    if (pending && !empty) facts.push(`还有 ${pending} 处没核对`);
+    if (nums) facts.push(missing ? `${nums} 个数字，${nums - missing} 个对上了` : `${nums} 个数字${nums > 1 ? "都" : ""}在原文里`);
+    if (quotes) facts.push(`${quotes} 条引文，${exact} 条一字不差`);
+    if (kept) facts.push(`${kept} 处已保留`);
+    const twice = f.audit && !f.audit.fail; // 第二遍（数放对列没有、话有没有说反）没做过，就只说第一遍查到的
+    let title = kept ? "核对完了" : twice ? "都对上了" : "数字和引文都对上了";
+    if (empty) title = "没有正文可核对";
+    else if (bad.length) title = `${bad.length} 处要看一眼`;
+    else if (!checked) title = pending ? "还没和原文核对" : "没有可核对的数字或引文";
+    else if (pending || partial) title = "只核对了一部分";
+    const current = active ?? bad[0]?.path;
+    const row = (i) => {
+      const c = ck[i.path], warn = c.s === "look", expanded = current === i.path;
+      const kind = c.doubt ? "和论文对不上" : numeric(i) ? "数字对不上" : c.source || c.why?.includes("几个字不一样") ? "引文措辞" : "没找到引文";
+      const label = [warn && kind, i.text || i.quote || i.nums.join("、")].filter(Boolean).join(" · ");
+      return `<div class="at-chk${pick === i.path ? " on" : ""}" data-p="${esc(i.path)}">` +
+        `<button class="at-toggle" data-do="detail" data-p="${esc(i.path)}" aria-expanded="${expanded}"><span class="m ${c.s}">${warn ? ic.eye : ic.ok}</span><span class="t">${esc(label)}</span>${ic.down}</button>` +
+        (expanded ? `<div class="at-detail">${detail(f, i, c)}</div>` : "") + "</div>";
+    };
+    return `<section class="rc at-review" data-rc-tone="${dark ? "dark" : "light"}"><h3>${title}</h3><p class="at-count">${facts.join(" · ")}</p>${bad.map(row).join("")}` +
+      (good.length || kept ? `<button class="at-fold" data-do="fold" aria-expanded="${!!open}">${[good.length && `对上的 ${good.length} 条`, kept && `你定的 ${kept} 条`].filter(Boolean).join(" · ")}${ic.down}</button>${open ? [...yours, ...good].map(row).join("") : ""}` : "") + "</section>";
+  }
+
+  /* 第二遍改了什么：放错列的数、说反的话。图上的名字在论文里叫什么，也写在这里 */
+  function second(f, open) {
+    const a = f.audit, n = a ? a.fixes.length : 0, S = root.AtlasSpec;
+    const again = (t) => (f.orphan || f.noText ? "" : `<button class="b soft at-again" data-do="audit">${t}<small>2 次请求</small></button>`);
+    if (!a || a.fail) return `<section class="at-second"><h3>数放对列了吗</h3><p class="at-count">${a ? "上次没查成：" + esc(a.fail) : "再读一遍论文，看每个数是不是在对的那一列，话有没有说反。"}</p>${again(a ? "再试一次" : "再读一遍")}</section>`;
+    if (a.none) return "";
+    const names = (f.raw.groups || []).filter((g) => g && a.who[g.id] && S.str(g.name) !== a.who[g.id].paper).map((g) => `<div><dt>${esc(S.str(g.name))}</dt><dd>${esc(a.who[g.id].paper)} ${pageBtn(a.who[g.id].page)}</dd></div>`).join("");
+    const TX = { title: "大标题", sub: "副标题", use: "怎么用", care: "要留意", ask: "导师会问" };
+    const cell = (v) => (Array.isArray(v) ? v : [v]).map((q) => (q && typeof q === "object" ? S.str(q.val) || S.str(q.from) + "–" + S.str(q.to) : S.str(typeof q === "number" ? String(q) : q))).join("、");
+    const plain = (s) => String(s).replace(/\{[^{}:]{1,24}:([^{}]*)\}/g, "$1");
+    const item = (x) => {
+      const row = Array.isArray(x.to), t = row ? x.label : TX[x.path] || "表 " + (+x.path.split(".")[1] + 1) + " 的说明";
+      const say = (v) => (row ? v.map((q, i) => `${x.cols[i]} ${cell(q)}`).join("，") : plain(v));
+      return `<li><b>${esc(t)}</b><span class="was">${esc(say(x.from))}</span><span>${esc(say(x.to) || "前提说反了，去掉这一问")}</span></li>`;
+    };
+    const rows = a.fixes.filter((x) => Array.isArray(x.to)).length, said = n - rows;
+    const lost = a.unsure || [], unsure = lost.length ? `<p class="at-count">${lost.length} 行没在论文里问出各是谁的数，请自己对一眼：${esc(lost.join("、"))}</p>` : "";
+    const line = [rows && `${rows} 行数放错了列，已换回`, said && `${said} 句话说反了，已改`].filter(Boolean).join("；");
+    return `<section class="at-second"><h3>又读了一遍</h3>` +
+      (n ? `<button class="at-fold" data-do="second" aria-expanded="${!!open}"><span>${line}</span>${ic.down}</button>${open ? `<ul>${a.fixes.map(item).join("")}</ul>` : ""}` : `<p class="at-count">${a.doubts.length ? `${a.doubts.length} 行和论文对不上，列在上面了` : lost.length ? "其余的数都在对的列里" : "数都在对的列里，话也没有说反"}</p>`) + unsure +
+      (names ? `<dl><p>图上的名字，论文里叫</p>${names}</dl>` : "") + `</section>`;
+  }
+
   function mount(el, host) {
     const doc = el.ownerDocument, win = doc.defaultView, S = root.AtlasSpec, F = root.AtlasFigure;
     let view = "fig", lang = "", pick = "", editing = null, open = false, res = null, size = null, shown = new Set(), menu = "", filt = "全部", word = "", dead = false, tick = 0;
+    let active, more = false;
+    const minis = new Map();
     el.classList.add("at");
     put(el, `<div class="at-bar"><div class="who"></div><div class="at-seg" role="tablist"><span class="slab"></span><button data-v="fig" role="tab">这张图</button><button data-v="lib" role="tab">图库<small></small></button><button data-v="use" role="tab">可以拿来用的<small></small></button></div><div class="acts"></div></div>
-<div class="at-main"><div class="at-stage"><div class="at-sheet"></div></div><div class="at-lib" hidden="hidden"></div><div class="at-note" role="status" hidden="hidden"></div><div class="at-dock"></div></div><div class="at-side"></div>`);
+<div class="at-main"><div class="at-stage"><div class="at-sheet"></div></div><button class="b at-wide" data-do="wide" hidden="hidden"></button><div class="at-lib" hidden="hidden"></div><div class="at-note" role="status" hidden="hidden"></div><div class="at-dock"></div></div><div class="at-side"></div>`);
     const $ = (q, a) => (a || el).querySelector(q), $$ = (q, a) => [...(a || el).querySelectorAll(q)];
     const sheet = $(".at-sheet"), stage = $(".at-stage"), side = $(".at-side"), dock = $(".at-dock"), lib = $(".at-lib"), acts = $(".acts"), noteBar = $(".at-note");
     const st = () => host.state();
@@ -91,6 +234,7 @@
 
     /* 两个小菜单：导出、选模型 */
     function popup(s) {
+      if (menu === "pics" && view === "fig" && $(".at-pics", el)) return; // 正在挑图：后台有更新、整页重画，小窗留着
       $(".at-menu")?.remove();
       if (view !== "fig" || !menu) return;
       let m;
@@ -98,7 +242,7 @@
       if (menu === "model" && !s.busy) {
         const list = s.models || [];
         m = make("at-menu" + (s.fig ? " up" : " start"), list.map((k) => `<button data-m="${esc(k)}" class="${k === s.model ? "cur" : ""}"><span>${esc(k)}</span>${k === s.model ? ic.ok : "<small></small>"}</button>`).join("") +
-          `<hr/>${s.fig ? `<button data-do="redraw"><span>整张重画</span><small>1 次请求</small></button>` : ""}<button data-do="settings"><span>添加别的模型…</span><small></small></button>`);
+          `<hr/>${s.fig ? `<button data-do="redraw"><span>整张重画</span><small>3 次请求</small></button>` : ""}<button data-do="settings"><span>添加别的模型…</span><small></small></button>`);
       }
       if (!m) return;
       const b = menu === "model" && !s.fig && $(".at-start .mdl");
@@ -114,15 +258,24 @@
     }
     const shut = () => {
       if (!menu) return false;
+      if (menu === "pics") $(".at-pics", el)?.remove();
       menu = "";
       bar();
       return true;
     };
 
     /* ---------- 图纸 ---------- */
+    let wide = false; // 适合宽度：铺满左右，上下滚着看
     function fit() {
       const w = Math.max(320, Math.min(1760, stage.clientWidth - (stage.clientWidth < 1000 ? 40 : 64))), h = size ? size.H / size.W : 900 / 1760, room = Math.max(300, stage.clientHeight - 140);
-      return Math.round(Math.max(Math.min(w, room / h), Math.min(w, 760)));
+      const all = Math.round(Math.max(Math.min(w, room / h), Math.min(w, 760))), b = $(".at-wide");
+      const off = !size || view !== "fig" || w < all * 1.08; // 两样差不多大，就不摆这个键
+      if (b.hidden !== off) b.hidden = off;
+      if (!off && b.dataset.on !== String(wide)) {
+        b.dataset.on = String(wide);
+        put(b, (wide ? ic.whole : ic.wide) + (wide ? "看整页" : "适合宽度"));
+      }
+      return wide && !off ? w : all;
     }
     function paper() {
       const s = st(), fresh = s.busy && s.busy.fresh, raw = s.busy && s.busy.raw ? s.busy.raw : s.fig && !fresh ? s.fig.raw : null;
@@ -145,7 +298,7 @@
         }
       if (!svg) size = null;
       sheet.style.width = fit() + "px";
-      put(sheet, (svg || ghost()) + `<div class="at-hot"></div>` + (raw || s.busy ? "" : start(s)));
+      put(sheet, (svg || ghost()) + `<div class="at-hot"></div>` + (svg && !s.busy ? slot(s) : "") + (raw || s.busy ? "" : start(s)));
       // 新长出来的部分一处一处浮上来；已经有的不动
       if (svg) {
         const now = new Set(), add = [];
@@ -159,12 +312,48 @@
       } else shown = new Set();
       if (pick) mark(pick, true);
     }
+    // 左栏下面空着的那一块：能放一张你在 PDF 上框过的图。只在这一页上看得见，导出的图里没有这个框
+    function slot(s) {
+      const b = size.slot, n = (s.fig.raw.pics || []).length;
+      if (!host.boxes || !b || n > 1 || b.h < (n ? 260 : 130)) return "";
+      const pc = (v, all) => ((v / all) * 100).toFixed(2) + "%";
+      return `<button class="at-slot" data-do="pics" aria-haspopup="true" style="left:${pc(b.x, size.W)};top:${pc(b.y, size.H)};width:${pc(b.w, size.W)};height:${pc(Math.min(b.h - 20, 190), size.H)}">${ic.plus}<span>放一张原文里的图</span></button>`;
+    }
+    // 挑图：你在 PDF 上框过的，一张张小图
+    function gallery(at, anchor) {
+      const list = host.boxes(), a = anchor.getBoundingClientRect(), o = el.getBoundingClientRect();
+      menu = "pics";
+      $(".at-menu", el)?.remove();
+      const m = make("at-menu at-pics", (list.length
+        ? `<p>你在 PDF 上框过的</p><div class="g">${list.map((b) => `<button data-pic="${esc(b.key)}"><i></i><span>${esc(b.label || "框的图")}</span><small>p.${esc(b.page)}</small></button>`).join("")}</div>`
+        : `<p>还没有框过图</p><p class="x">在 PDF 里用“选择区域”框住一张图，再回来点这里。</p>`) + `<hr/><button data-do="tobox"><span>去 PDF 里框一张</span>${ic.page}</button>`);
+      m.dataset.at = at;
+      el.append(m);
+      const w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = px(Math.max(12, Math.min(o.width - w - 12, a.left - o.left))) + "px";
+      m.style.top = px(Math.max(60, Math.min(o.height - h - 12, a.top - o.top + Math.min(a.height, 40) + 8))) + "px";
+      anim(m, [{ opacity: 0, transform: "scale(.97) translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.05,.7,.1,1)" });
+      (async () => {
+        for (const n of $$("[data-pic]", m)) {
+          const k = n.dataset.pic;
+          try {
+            if (!minis.has(k)) minis.set(k, await host.thumb(k));
+          } catch (e) {
+            minis.set(k, "");
+          }
+          if (!m.isConnected) return;
+          const i = $("i", n), src = minis.get(k);
+          if (src) i.style.backgroundImage = `url("${src}")`;
+          else i.classList.add("no");
+        }
+      })();
+    }
     function start(s) {
       const it = s.item || {}, off = s.can === false;
       const facts = [it.pages ? `全文 ${it.pages} 页` : "全文", it.answers ? `你写的 ${it.answers} 个答案` : "", it.doubts ? `${it.doubts} 处没懂` : ""].filter(Boolean).join(" · ");
       const go = off ? `<button class="b solid big" data-do="settings">去设置里连一个模型</button>` : `<div class="at-seg" data-lang="1"><span class="slab"></span>${LANG.map(([k, n]) => `<button data-l="${k}" class="${k === lang ? "on" : ""}">${n}</button>`).join("")}</div><button class="b solid big" data-do="draw"${it.pdf ? "" : ' disabled="disabled"'}>${s.err ? "再画一次" : "开始画"}</button>`;
       return `<div class="at-start">${orb(s.err ? "error" : off ? "off" : "idle", 52)}<h2>${s.err ? "这次没画成" : "把这篇论文画成一张图"}</h2><p class="${s.err ? "bad" : ""}">${esc(s.err || (it.pdf ? `读${facts}，数字和页码都会拿去和原文对` : "这篇还没有 PDF，加进来才读得到全文"))}</p>
-<div class="row">${go}</div><small>${off ? "连好以后再回来，论文只发给你自己选的那个服务" : `向 <button class="mdl" data-do="model">${esc(s.model || "模型")}${ic.down}</button> 提 1 次请求`}</small></div>`;
+<div class="row">${go}</div><small>${off ? "连好以后再回来，论文只发给你自己选的那个服务" : `向 <button class="mdl" data-do="model">${esc(s.model || "模型")}${ic.down}</button> 提 3 次请求：画一次，再核对两次`}</small></div>`;
     }
     const slabLang = () => {
       const g = $("[data-lang]"), on = g && $(".on", g);
@@ -199,8 +388,8 @@
       hot.style.width = px(a.width + padX * 2) + "px";
       hot.style.height = px(a.height + padY * 2) + "px";
       if (!picked) return;
-      const o = own(p), it = res.items.find((i) => i.path === o), pg = it && it.page, c = stage.getBoundingClientRect();
-      const html = `${pg ? `<button class="b text" data-do="pdf" data-p="${esc(o)}">${ic.page}看原文 p.${esc(pg)}</button>` : ""}${g.row ? "" : `<button class="b text" data-do="edit" data-p="${esc(p)}">${ic.pen}改字</button>`}`;
+      const o = own(p), it = res.items.find((i) => i.path === o), pg = it && it.page, c = stage.getBoundingClientRect(), pic = /^pics\.(\d)/.exec(p);
+      const html = pic ? `<button class="b text" data-do="page" data-n="${esc(st().fig.raw.pics[pic[1]].page)}" data-from="${esc(st().fig.raw.pics[pic[1]].att || "")}">${ic.page}看原文</button><button class="b text" data-do="pics" data-at="${pic[1]}">${ic.turn}换一张</button><button class="b text" data-do="unpic" data-at="${pic[1]}">${ic.x}去掉</button>` : `${pg ? `<button class="b text" data-do="pdf" data-p="${esc(o)}">${ic.page}看原文 p.${esc(pg)}</button>` : ""}${g.row ? "" : `<button class="b text" data-do="edit" data-p="${esc(p)}">${ic.pen}改字</button>`}`;
       if (!html) return;
       const t = make("at-tip", html);
       stage.append(t);
@@ -208,11 +397,13 @@
       t.style.transform = `translate(${px(x)}px,${px(a.top - c.top + stage.scrollTop + (above ? -50 : a.height + 10))}px)`;
       anim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
     }
-    function choose(p) {
+    function choose(p, collapse = false) {
       pick = p;
       $(".at-tip", stage)?.remove();
       mark(p, true);
-      const y = side.scrollTop;
+      const y = side.scrollTop, key = own(p);
+      active = collapse ? "" : key || undefined;
+      if (key && st().fig?.checks?.[key]?.s === "ok") open = true;
       panel();
       side.scrollTop = y;
       const n = p && $$(".at-chk", side).find((q) => q.dataset.p === own(p));
@@ -266,7 +457,6 @@
     }
 
     /* ---------- 右边 ---------- */
-    const pageBtn = (p) => (p ? `<button class="pg" data-do="page" data-n="${esc(p)}">p.${esc(p)}</button>` : "");
     function panel() {
       const s = st(), f = s.fig;
       if (view !== "fig") return;
@@ -278,21 +468,11 @@
         return put(side, `<section><h3>${s.busy.fresh ? "正在画" : "正在改"}</h3>${L.map((t, i) => `<div class="at-step${i < at ? " done" : i === at ? " now" : ""}"><span class="m">${i < at ? ic.ok : ""}</span>${esc(t)}</div>`).join("")}</section><p class="at-none">可以先去看别的，关掉这一页也会接着画。</p>`);
       }
       delete side.dataset.at;
+      if (!f && s.item?.pdf === false) return put(side, '<section><h3>没有正文可核对</h3><p class="at-none">给这篇论文加上 PDF，就能读正文、画图和核对。</p></section>');
       if (!f || !res)
         return put(side, `<section><h3>画出来是什么样</h3><p class="at-none">上面一句结论。左边是怎么做的，右边把几个条件放在一起比，最该看的那一列有底色。数字后面的小字是页码。</p></section><section><h3>还会给你</h3><p class="at-none">导师看了可能会问什么，和这篇里能搬到你自己实验里的做法。</p></section>`);
-      const ck = f.checks || {}, look = (i) => (ck[i.path] || {}).s === "look", list = res.items.filter((i) => i.nums.length || i.quote || i.page || look(i) || (ck[i.path] || {}).say), bad = list.filter(look), good = list.filter((i) => !look(i));
-      const row = (i) => {
-        const c = ck[i.path] || { s: "none" }, warn = c.s === "look", state = warn ? "look" : c.s === "ok" ? "ok" : "none";
-        const more = warn
-          ? `<span class="x">${esc(c.why || "没在原文里找到")}</span><span class="do"><button class="b text" data-do="pdf" data-p="${esc(i.path)}">${ic.find}去原文找</button><button class="b text" data-do="accept" data-p="${esc(i.path)}">我看过，没错</button></span>`
-          : c.say ? `<span class="x">${esc(c.say)}</span>`
-          : c.moved ? `<span class="x">原来写的是 p.${esc(c.moved)}，已改成找到的那一页</span>`
-          : i.quote && own(pick) === i.path ? `<span class="q">${esc(i.quote)}</span>` : "";
-        return `<div class="at-chk" role="button" tabindex="0" data-p="${esc(i.path)}"><span class="m ${state}">${warn ? ic.eye : state === "ok" ? ic.ok : ""}</span><span class="t">${esc(i.text || "这一处")}</span>${i.page ? `<span class="pg">p.${esc(c.page || i.page)}</span>` : "<span></span>"}${more}</div>`;
-      };
-      const tok = (i) => i.nums.join(" ").normalize("NFKC").match(/\d+(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+/g) || [], off = (i) => { const c = ck[i.path] || {}; return [...(c.miss || []), ...(c.odd || [])]; };
-      const nums = list.reduce((a, i) => a + tok(i).length, 0), miss = list.reduce((a, i) => a + tok(i).filter((n) => off(i).includes(n)).length, 0), all = open || !bad.length;
-      put(side, `<section><h3>和原文对过了<small>${nums ? `${nums - miss} / ${nums} 个数字` : ""}</small></h3>${bad.map(row).join("")}${good.length ? `${bad.length ? `<button class="at-fold${all ? " open" : ""}" data-do="fold">另外 ${good.length} 处${good.some((i) => (ck[i.path] || {}).say) ? "没问题" : "都找到了"}${ic.down}</button>` : ""}${all ? good.map(row).join("") : ""}` : ""}</section>` +
+      if (active && f.checks?.[active]?.s !== "look" && !open) active = undefined;
+      put(side, review(res.items, f, { active, open, dark: el.classList.contains("dark"), pick: own(pick) }) + second(f, more) +
         (res.ask.length ? `<section><h3>导师会问</h3>${res.ask.map((q) => `<div class="at-ask"><b>${esc(q.q)}</b><p>${esc(q.a)} ${pageBtn(q.page)}</p></div>`).join("")}</section>` : "") +
         (res.reuse.length ? `<section><h3>可以拿来用</h3>${res.reuse.map((q) => `<div class="at-idea"><span class="k">${esc(q.k)}${pageBtn(q.page)}</span><b>${esc(q.what)}</b><p>${esc(q.how)}</p></div>`).join("")}</section>` : ""));
     }
@@ -317,7 +497,7 @@
         dock.dataset.mode = mode;
         put(dock, b
           ? `<span class="ob">${orb(b.s)}</span><span class="say" role="status"></span><span class="sec"></span><button class="b soft go" data-do="stop" title="停下">${ic.stop}</button>`
-          : `<span class="ob">${orb("idle")}</span><input type="text" placeholder="想怎么改？比如：换成韩文、去掉用时那一行"/><button class="b text mdl" data-do="model" title="换一个模型画"><span></span>${ic.down}</button><button class="b soft go" data-do="revise" title="改（1 次请求）">${ic.up}</button>`);
+          : `<span class="ob">${orb("idle")}</span><input type="text" placeholder="想怎么改？比如：换成韩文、去掉用时那一行"/><button class="b text mdl" data-do="model" title="换一个模型画"><span></span>${ic.down}</button><button class="b soft go" data-do="revise" title="改（1 次请求；动了数会再核对两次）">${ic.up}</button>`);
       }
       const ball = $(".rc-orb", dock);
       if (b) {
@@ -420,8 +600,10 @@
         // 换了一篇：上一篇选中的、展开的都不带过来
         was = key;
         pick = menu = "";
-        open = false;
+        open = more = false;
+        active = undefined;
         shown = new Set();
+        minis.clear();
         lang = "";
       }
       if (s.fig && s.fig.lang && !(s.busy && s.busy.fresh)) lang = s.fig.lang;
@@ -429,7 +611,7 @@
       el.classList.toggle("dark", s.dark === undefined ? dusk.matches : !!s.dark);
       el.classList.toggle("still", !!s.still);
       ["1", "2", "3", "4", "5"].forEach((n, i) => (s.orb && s.orb[i] ? el.style.setProperty("--orb-" + n, s.orb[i]) : el.style.removeProperty("--orb-" + n)));
-      if (s.busy) menu = "";
+      if (s.busy) { menu = ""; open = false; active = undefined; }
       bar();
       if (view === "fig") {
         paper();
@@ -461,13 +643,51 @@
     }
 
     /* ---------- 点 ---------- */
+    async function resolve(b, correct) {
+      const p = b.dataset.p, f = st().fig, c = f?.checks?.[p];
+      if (c?.s !== "look") return;
+      const change = correct && correction(f.raw, res.items.find((i) => i.path === p), c);
+      active = undefined;
+      pick = "";
+      if (change) await host.set(...change);
+      else if (!correct) await host.accept(p);
+      if (!dead && st().fig?.raw === f.raw) $(".at-toggle, .at-fold", side)?.focus();
+    }
     const act = {
-      draw: () => host.draw({ lang }), redraw: () => (shut(), host.draw({ lang })), stop: () => host.stop(), save: () => host.save(), accept: (b) => host.accept(b.dataset.p), copyuse: () => host.copyIdeas(word),
-      settings: () => (shut(), host.settings()), dismiss: () => host.dismiss(), page: (b) => host.openPDF(b.dataset.n), edit: (b) => edit(b.dataset.p),
+      draw: () => host.draw({ lang }), redraw: () => (shut(), host.draw({ lang })), stop: () => host.stop(), save: () => host.save(), copyuse: () => host.copyIdeas(word),
+      detail: (b) => {
+        choose(b.dataset.p, b.getAttribute("aria-expanded") === "true");
+        $$(".at-toggle", side).find((n) => n.dataset.p === b.dataset.p)?.focus();
+      },
+      accept: (b) => resolve(b, false),
+      correct: (b) => resolve(b, true),
+      settings: () => (shut(), host.settings()), dismiss: () => host.dismiss(), page: (b) => host.openPDF(b.dataset.n, "", null, b.dataset.from), edit: (b) => edit(b.dataset.p),
       undo: () => {
         pick = "";
         host.undo();
       },
+      audit: () => host.audit(),
+      // 换大小时，画面中间那一处还在中间
+      wide: () => {
+        const y = (stage.scrollTop + stage.clientHeight / 2) / Math.max(1, stage.scrollHeight), from = sheet.offsetWidth;
+        wide = !wide;
+        const to = fit();
+        sheet.style.width = to + "px";
+        stage.scrollTop = wide ? 0 : y * stage.scrollHeight - stage.clientHeight / 2;
+        anim(sheet, [{ transform: `scale(${px(from / to)})` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
+        if (pick) mark(pick, true);
+      },
+      second: () => {
+        more = !more;
+        panel();
+        $(".at-second .at-fold", side)?.focus();
+      },
+      pics: (b) => (menu === "pics" ? shut() : gallery(b.dataset.at || "-1", b)),
+      unpic: (b) => {
+        choose("");
+        host.dropPic(+b.dataset.at);
+      },
+      tobox: () => (shut(), host.toBox()),
       out: () => {
         menu = menu === "out" ? "" : "out";
         bar();
@@ -479,6 +699,7 @@
       fold: () => {
         open = !open;
         panel();
+        $(".at-fold", side)?.focus();
       },
       revise: () => {
         const i = $("input", dock), v = i.value.trim();
@@ -500,6 +721,14 @@
       if (b) return act[b.dataset.do](b);
       const x = hit("[data-x]");
       if (x) return shut(), host.exportAs(x.dataset.x);
+      const pc = hit("[data-pic]");
+      if (pc) {
+        const at = +pc.closest(".at-pics").dataset.at;
+        shut();
+        pick = "";
+        $(".at-tip", stage)?.remove();
+        return host.addPic(pc.dataset.pic, at);
+      }
       const m = hit("[data-m]");
       if (m) return shut(), host.setModel(m.dataset.m);
       shut();
@@ -521,8 +750,6 @@
         filt = c.dataset.k;
         return shelf();
       }
-      const r = hit(".at-chk");
-      if (r) return choose(r.dataset.p);
       if (hit(".at-sheet") && res && !st().busy) {
         const g = t.closest("[data-p]");
         return choose(g ? g.getAttribute("data-p") : "");
@@ -546,9 +773,6 @@
       const t = e.target;
       if (e.key === "Escape") {
         if (!shut() && pick) choose("");
-      } else if ((e.key === "Enter" || e.key === " ") && t.matches?.(".at-chk")) {
-        e.preventDefault();
-        choose(t.dataset.p);
       } else if (e.key === "Enter" && t.closest?.(".at-dock input")) act.revise();
     };
     // 在这一页里打的字、按的删除键不传给 Zotero 主窗口（那边会当成快捷键，删掉选中的条目）；Ctrl+W、Ctrl+Tab 这些照常

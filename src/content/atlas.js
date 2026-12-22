@@ -7,7 +7,7 @@ var RCAtlas = {
   TYPE: "rcatlas",
   SCHEMA: "rc-atlas/1",
   TAG: "框架图",
-  PURE: ["atlas-core.js", "atlas-figure.js", "atlas-scenes.js", "atlas-path.js", "atlas-spec.js", "atlas-ask.js"],
+  PURE: ["atlas-core.js", "atlas-figure.js", "atlas-scenes.js", "atlas-path.js", "atlas-spec.js", "atlas-ask.js", "atlas-audit.js"],
   MAX: 12000, // 一张图的数据约 4000–6000 token，先思考的模型还要多一些
   tasks: new Map(), // itemID → 这篇的图
   pages: new Map(), // 主窗口 → 大标签页
@@ -70,7 +70,7 @@ var RCAtlas = {
     await this.pull(T, item);
   },
   figOf(o, att) {
-    return { data: o.data, lang: o.lang || "zh", model: o.model || "", at: o.at || 0, ver: o.ver || 0, checks: o.checks || {}, src: o.src || "", att: att || null };
+    return { data: o.data, lang: o.lang || "zh", model: o.model || "", at: o.at || 0, ver: o.ver || 0, checks: o.checks || {}, audit: o.audit || null, src: o.src || "", att: att || null };
   },
   /* 另一台电脑改过、更新了附件，同步到这边：这边没有没存的改动，就换成附件里那一版（点“撤销”能退回来）。
      两边都改过，先留着这边的；存的时候附件和上次存的不一样，会另存一份，两版都在 */
@@ -149,6 +149,16 @@ var RCAtlas = {
 
   emit(T) {
     for (const P of this.pages.values()) if (P.id === T.id) this.ping(P);
+    for (const v of ReadingCard._views?.get(T.id) || []) if (!v.dead && v.atlasBtn) RCView.paintAtlas(v);
+  },
+  /* 提问卡上的入口要知道的：画过没有、什么时候画的、图在哪个附件里。第一次问时还在读，读完再叫一声 then */
+  glance(itemID, then) {
+    const item = Zotero.Items.get(itemID);
+    if (!item) return null;
+    const known = this.tasks.has(item.id), T = this.task(item), f = T.fig, a = this.attached(T);
+    if (!known && then) T.ready?.then(then);
+    const title = typeof f?.data?.title === "string" ? f.data.title.replace(/\*\*|__|[`{}]|\[\[|\]\]/g, "").trim() : "";
+    return { has: !!f, busy: !!T.busy, at: f?.at || 0, title, att: a, sig: [!!f, f?.at, title, a?.key, f?.att?.rev].join("|") };
   },
   ping(P) {
     for (const f of [...P.subs])
@@ -218,7 +228,10 @@ var RCAtlas = {
       if (moved) throw Object.assign(new Error(moved), { rcKind: "text-conn" });
       step({ s: "think", at: 1, text: o.ask ? `照“${o.ask.length > 24 ? o.ask.slice(0, 24) + "…" : o.ask}”改…` : "想清楚哪一句最重要…" });
       const card = o.ask ? "" : this.cardText((await ReadingCard.load(item)).data);
-      const messages = AtlasAsk.build({ paper, cite: ReadingCard.citeLine(item), lang, kinds: AtlasScenes.kinds, topic: ReadingCard.topic().trim(), card, ask: o.ask, now: o.ask ? T.fig.data : null });
+      // 画图参考：选了就现读一遍（技能更新了自动用新的）；读不到就照常画
+      const guide = o.ask || typeof RCGuide === "undefined" ? null : await RCGuide.read();
+      if (stopped()) throw RCAI.err("stop");
+      const messages = AtlasAsk.build({ guide: guide ? RCGuide.prompt(guide) : "", paper, cite: ReadingCard.citeLine(item), lang, kinds: AtlasScenes.kinds, topic: ReadingCard.topic().trim(), card, ask: o.ask, now: o.ask ? { ...T.fig.data, pics: undefined } : null }); // 放进来的原文图只在这台电脑上，不发给模型
       const r = await this.request(messages, { model, run, guard, cap: c.max, on: (text) => {
         const half = AtlasAsk.partial(text);
         if (!half || !half.title) return;
@@ -227,21 +240,31 @@ var RCAtlas = {
       } });
       if (stopped()) throw RCAI.err("stop");
       raw = AtlasAsk.parse(r.text) || AtlasAsk.partial(r.text);
+      if (raw) {
+        delete raw.pics; // 图片只认你自己放的
+        if (T.fig && T.fig.data.pics) raw.pics = T.fig.data.pics.map((p) => (p.att ? p : { ...p, att: T.fig.src })); // 这次读的可能是另一份 PDF，图还是从原来那份截的
+        AtlasAudit.turn(raw);
+        AtlasAudit.loose(raw, T.text.pages);
+      }
       const out = raw && AtlasSpec.from(raw, { lang });
       if (!out || out.warn.length) throw new Error(r.finish === "length" ? "模型写到一半就到上限了。在设置里把“最长回复”调大，再画一次。" : "模型没有按要求的格式回答。再画一次通常就好，或者换一个模型。");
       const cut = r.finish === "length" ? "模型写到上限停了，图可能少了一截。在设置里把“最长回复”调大，再画一次。" : "";
       if (o.ask) lang = AtlasSpec.langOf(raw) || lang; // “换成韩文”：看改完的标题是哪种文字，图例和固定的字跟着它
-      const total = out.items.reduce((a, i) => a + i.nums.length, 0);
-      step({ s: "read", at: 5, text: total ? `拿 ${total} 个数字去和原文对…` : "和原文对一遍…", raw });
+      // 改图没动到数，就不用再读一遍
+      const fresh = o.fresh || this.moved(T.fig.data, raw), pre = T.fig && T.fig.audit;
+      const audit = !fresh ? pre : await this.second(raw, { paper, model, run, guard, cap: c.max, step: (text) => step({ s: "think", at: 5, text, raw }) });
+      if (stopped()) throw RCAI.err("stop");
+      step({ s: "read", at: 6, text: "正在核对数字和引文…", raw });
       await this.pause(o.fresh ? 380 : 0); // 让“在核对”这一步看得见
       if (stopped()) throw RCAI.err("stop");
       const was = o.ask && T.fig ? this.snap(T) : null;
-      const checks = this.check(raw, out.items, T.text, lang);
+      const checks = this.check(raw, AtlasSpec.from(raw, { lang }).items, T.text, lang);
+      this.doubt(checks, audit);
       if (was) {
         this.keepOwn(T, out.items, checks);
         T.undo = [...T.undo, was].slice(-20);
       } else T.undo = [];
-      T.fig = { data: raw, lang, model, at: Date.now(), ver: AtlasAsk.VER, checks, src: Zotero.Items.get(T.text.att)?.key || "", att: (T.fig && T.fig.att) || null };
+      T.fig = { data: raw, lang, model, at: Date.now(), ver: AtlasAsk.VER, checks, audit, src: Zotero.Items.get(T.text.att)?.key || "", att: (T.fig && T.fig.att) || null };
       this.catchUp(T);
       T.note = cut;
       T.busy = null;
@@ -265,6 +288,103 @@ var RCAtlas = {
         if (T.fig) T.note = "这次没改成：" + say;
         else T.err = say;
       }
+      this.emit(T);
+      return false;
+    }
+  },
+  // 这次改图有没有动到表里的数、或者动到哪一列是谁
+  moved(a, b) {
+    const mark = (d) => JSON.stringify([(d.groups || []).map((g) => g && g.id), (d.tables || []).map((t) => [t && t.cols, ((t && t.rows) || []).map((r) => r && r.k !== "scene" && r.k !== "text" && r.k !== "check" && r.v)])]);
+    return mark(a) !== mark(b);
+  },
+  /* 第二遍：先问每个数是谁的，放错列的换回来；再问标题和说明有没有把谁多谁少说反。
+     没问成不影响图，记下来，右栏里可以再查一次 */
+  async second(raw, { paper, model, run, guard, cap, step }) {
+    const head = `【论文全文】\n${paper}\n\n【全文结束】\n\n`, out = { at: Date.now(), fixes: [], doubts: [], who: {} };
+    const ask = async (content) => {
+      if (!content) return null;
+      const r = await this.request([{ role: "system", content: AtlasAsk.SYS }, { role: "user", content }], { model, run, guard, cap, on: () => {} });
+      const a = AtlasAsk.parse(r.text);
+      if (!a) throw new Error("第二遍的回答读不出来");
+      return a;
+    };
+    try {
+      const q = AtlasAudit.askWho(raw, head);
+      if (!q) return { ...out, none: 1 };
+      step("再读一遍论文，看每个数放对列没有…");
+      const a = AtlasAudit.place(raw, await ask(q));
+      Object.assign(out, a);
+      for (const g of raw.groups || []) if (g && a.who[g.id]) g.paper = a.who[g.id].paper;
+      step("看标题和说明有没有说反…");
+      out.fixes = [...a.fixes, ...AtlasAudit.say(raw, await ask(AtlasAudit.askSay(raw, a.known))).fixes];
+      return out;
+    } catch (e) {
+      if (run.ac.signal.aborted || (e && (e.rcKind === "stop" || e.rcKind === "text-conn"))) throw e;
+      Zotero.logError(e);
+      return { ...out, fail: String((e && e.message) || e).slice(0, 120) };
+    }
+  },
+  // 再读一遍时说法对不上、又没法自动换的，请你看一眼
+  doubt(checks, audit) {
+    for (const d of (audit && audit.doubts) || []) {
+      const c = checks[d.path];
+      if (c && !c.own) checks[d.path] = { ...c, s: "look", doubt: 1, why: [c.s === "look" && c.why, "再读一遍时，论文里是 " + d.said.join("；")].filter(Boolean).join("；") };
+    }
+  },
+  // 已经画好的图，单独再查一遍
+  async audit(item) {
+    const T = this.task(item);
+    await T.ready;
+    if (!T.fig || T.busy) return;
+    const say = (s) => {
+      T.note = s;
+      this.emit(T);
+    };
+    if (this.running()) return say("另一篇正在画。等它画完再查。");
+    if (!RCAI.ready()) return say("还没连上模型。先在设置里测试并保存一个。");
+    if (this.orphan(T)) return say("这张图读的那份 PDF 已经删掉了，没法再查。");
+    this.need();
+    const AC = RCAI.ctor("AbortController"), run = (T.run = { n: ++this.seq, ac: new AC() }), stopped = () => T.run !== run || run.ac.signal.aborted;
+    const c = RCAI.cfg(), rev = RCAI.trev(), base = RCAI.norm(c.base), model = this.model();
+    const guard = () => {
+      const n = RCAI.cfg();
+      return !n.ok || !n.model || RCAI.trev() !== rev || RCAI.norm(n.base) !== base ? "文字模型的连接已更换。请再查一次。" : "";
+    };
+    const step = (text, at = 5) => {
+      if (stopped()) return;
+      T.busy = { since: Date.now(), lang: T.fig.lang, s: "think", ...(T.busy || {}), at, text, audit: 1 };
+      this.emit(T);
+    };
+    T.note = "";
+    step("读全文…", 0);
+    try {
+      const paper = await this.paper(item, T, () => stopped() || !!guard(), (b) => step(b.text || "读全文…", 0));
+      if (stopped()) return;
+      const raw = JSON.parse(JSON.stringify(T.fig.data)), was = this.snap(T);
+      const turned = AtlasAudit.turn(raw), loose = AtlasAudit.loose(raw, T.text.pages);
+      const audit = await this.second(raw, { paper, model, run, guard, cap: c.max, step });
+      if (stopped()) return;
+      if (audit.fail) throw new Error(audit.fail);
+      const items = AtlasSpec.from(raw, { lang: T.fig.lang }).items, checks = this.check(raw, items, T.text, T.fig.lang);
+      this.keepOwn(T, items, checks);
+      this.doubt(checks, audit);
+      const n = audit.fixes.length + turned + loose;
+      if (n) T.undo = [...T.undo, was].slice(-20);
+      Object.assign(T.fig, { data: raw, checks, audit, ver: AtlasAsk.VER, ...(n ? { at: Date.now() } : {}) });
+      T.note = n || audit.unsure?.length ? "" : "查过了，数都在对的列里，话也没有说反。";
+      T.busy = T.run = null;
+      T.just = !!n;
+      this.emit(T);
+      await this.store(T, item);
+      if (T.just) RC_TIMER.setTimeout(() => {
+        T.just = false;
+        this.emit(T);
+      }, 2400);
+      return true;
+    } catch (e) {
+      if (T.run !== run) return;
+      T.busy = T.run = null;
+      if (!e || e.rcKind !== "stop") T.note = "这次没查成：" + ((e && e.message) || e);
       this.emit(T);
       return false;
     }
@@ -304,6 +424,7 @@ var RCAtlas = {
       const old = [...this.tasks.values()].filter((x) => x !== T && x.text && !x.busy);
       for (const x of old.slice(0, Math.max(0, old.length - 2))) x.text = null;
     }
+    T.noText = false;
     step({ text: `读全文，${T.text.pages.length} 页…` });
     return T.text.full;
   },
@@ -328,11 +449,14 @@ var RCAtlas = {
       },
     });
     try {
-      const max = Math.max(cap, this.MAX);
+      const max = run.short ? cap : Math.max(cap, this.MAX);
       try {
         return await ask(max);
       } catch (e) {
-        if (max > cap && e && e.status === 400 && !buf) return await ask(cap);
+        if (max > cap && e && e.status === 400 && !buf) {
+          run.short = true; // 这个服务不认这么长的上限：同一张图后面几问直接用设置里那个数，不再各撞一次
+          return await ask(cap);
+        }
         throw e;
       }
     } finally {
@@ -340,7 +464,7 @@ var RCAtlas = {
     }
   },
   // 画到哪了：照已经收到的内容说，不编进度
-  STEPS: ["读全文", "想清楚哪一句最重要", "画怎么做的", "画对照表", "写怎么用、要留意什么", "拿数字去和原文对"],
+  STEPS: ["读全文", "想清楚哪一句最重要", "画怎么做的", "画对照表", "写怎么用、要留意什么", "再读一遍，看数放对列没有", "核对数字和引文"],
   where(d) {
     if (d.use || d.care || d.ask) return [4, "写怎么用、要留意什么…"];
     const t = Array.isArray(d.tables) ? d.tables.length : 0;
@@ -351,11 +475,47 @@ var RCAtlas = {
     if (Array.isArray(d.how) && d.how.length) return [2, "画怎么做的…"];
     return [1, "写下一句话的结论…"];
   },
+  // 找到的页不一样、引文里的“5”其实是“=”：图上存的跟着改
+  fit(raw, path, c) {
+    if (c?.moved && c.page) AtlasSpec.set(raw, path + ".page", c.page);
+    if (c?.quote) AtlasSpec.set(raw, path + ".quote", c.quote);
+  },
   /* 和原文对。页码差一两页的，以找到的那页为准，图上的页码一起改 */
   check(raw, items, text, lang) {
-    const got = AtlasAsk.check(items, (text && text.pages) || []);
-    for (const [p, c] of Object.entries(got)) if (c.moved && c.page) AtlasSpec.set(raw, p + ".page", c.page);
+    const got = AtlasAsk.check(items, text?.pages || []);
+    if (text?.cut || text?.pages?.length < text?.n) for (const c of Object.values(got)) c.partial = 1;
+    for (const [p, c] of Object.entries(got)) this.fit(raw, p, c);
     return got;
+  },
+
+  // 旧图只存了结论，打开大窗口时再从原 PDF 找一次出处。
+  async refreshChecks(T, item) {
+    await T.ready;
+    const f = T.fig;
+    if (!f?.src || T.busy || T.reading || this.orphan(T)) return;
+    this.need();
+    const old = f.ver < AtlasAsk.VER;
+    if (!old && !Object.values(f.checks).some((c) => c.wait || c.noText)) return;
+    try {
+      T.reading = this.paper(item, T, () => false, () => {});
+      this.emit(T);
+      await T.reading;
+    } catch (e) {
+      T.noText = true;
+      return;
+    } finally {
+      T.reading = null;
+      this.emit(T);
+    }
+    if (T.fig !== f || T.busy || !this.atHand(T)) return;
+    for (const i of AtlasSpec.from(JSON.parse(JSON.stringify(f.data)), { lang: f.lang }).items) {
+      const c = f.checks[i.path];
+      if (!c?.wait && !c?.noText && (c?.own || !old)) continue;
+      f.checks[i.path] = this.grade(T, i, c?.mine || [], c?.seen);
+    }
+    f.ver = AtlasAsk.VER;
+    this.emit(T);
+    await this.store(T, item);
   },
 
   // 让 AI 改了一版：你看过说没错的、你自己写上去的，那一行的数、引文、页码没变就还算数，不再提醒一遍。几行的数一样，先认名字；名字分不清的，又不是每行都看过，或者多出来一行，就重新请你看
@@ -374,7 +534,7 @@ var RCAtlas = {
 
   /* ---------- 自己动手改 ---------- */
   snap(T) {
-    return JSON.stringify({ data: T.fig.data, checks: T.fig.checks, lang: T.fig.lang, src: T.fig.src });
+    return JSON.stringify({ data: T.fig.data, checks: T.fig.checks, audit: T.fig.audit || null, lang: T.fig.lang, src: T.fig.src });
   },
   async set(item, path, value) {
     const T = this.task(item);
@@ -385,7 +545,7 @@ var RCAtlas = {
     const had = all(JSON.parse(JSON.stringify(T.fig.data))), was = AtlasSpec.get(T.fig.data, AtlasSpec.json(path));
     AtlasSpec.set(T.fig.data, path, value);
     const items = all(T.fig.data), own = AtlasSpec.owner(path, items), one = (list) => list.find((i) => i.path === own);
-    if (own) this.put(T, own, this.rejudge(T, one(items), one(had), T.fig.checks[own], value, was));
+    if (own) this.put(T, own, this.rejudge(T, one(items), one(had), T.fig.checks[own], path.endsWith(".quote") ? "" : value, was));
     this.catchUp(T);
     T.note = "";
     this.emit(T);
@@ -395,9 +555,78 @@ var RCAtlas = {
     try {
       await (T.reading ||= this.paper(item, T, () => false, () => {}).finally(() => (T.reading = null)));
     } catch (e) {
-      return; // 读不到：还是“还没和原文对”
+      T.noText = true;
+      this.emit(T);
+      return;
     }
     if (T.busy || !this.catchUp(T)) return;
+    this.emit(T);
+    await this.store(T, item);
+  },
+  /* ---------- 放一张原文里的图：你在 PDF 里用“选择区域”框过的，Zotero 已经存成了图片 ---------- */
+  boxes(T) {
+    try {
+      const att = Zotero.Items.getByLibraryAndKey(T.lib, T.fig.src) || (T.text && Zotero.Items.get(T.text.att));
+      const list = att && !att.deleted ? att.getAnnotations().filter((a) => a.annotationType === "image" && !a.deleted) : [];
+      return list.sort((a, b) => (a.annotationSortIndex < b.annotationSortIndex ? -1 : 1)).map((ann) => ({ ann, key: ann.key, page: String(ann.annotationPageLabel || ""), label: this.boxName(ann) }));
+    } catch (e) {
+      Zotero.logError(e);
+      return [];
+    }
+  },
+  // “图 6”：先看标注上写的，再看读图时认出来的图题，都没有就只写第几页
+  boxName(ann) {
+    const get = (s) => /(?:fig(?:ure)?s?\.?|图)\s*(\d+[a-z]?)/i.exec(String(s || "")), tab = (s) => /(?:table|tab\.|表)\s*(\d+[a-z]?)/i.exec(String(s || ""));
+    const F = typeof RCChat !== "undefined" ? RCChat.thread(ann.parentItem?.parentItemID)?.fig : null;
+    for (const s of [ann.annotationComment, F && F.src?.ann?.key === ann.key && F.res?.caption?.text]) {
+      const f = get(s), t = !f && tab(s);
+      if (f || t) return (f ? "图 " : "表 ") + (f || t)[1];
+    }
+    return "";
+  },
+  async boxThumb(ann) {
+    const { data, w, h } = await RCFig.capture({ ann });
+    return Math.max(w, h) > 420 ? RCFig.shrink(data, ...(await this.sizeOf(data)), 420) : data;
+  },
+  sizeOf(data) {
+    return new Promise((ok, no) => {
+      const im = new (RCAI.win().Image)();
+      im.onload = () => ok([im.naturalWidth, im.naturalHeight]);
+      im.onerror = () => no(new Error("图片读不出来。"));
+      im.src = data;
+    });
+  },
+  PIC: 1200, // 图上只有三百多宽，1200 够印刷
+  async addPic(item, key, at = -1) {
+    const T = this.task(item), box = T.fig && !T.busy && this.boxes(T).find((b) => b.key === key);
+    if (!box) return;
+    try {
+      let { data } = await RCFig.capture({ ann: box.ann }), [w, h] = await this.sizeOf(data);
+      if (Math.max(w, h) > this.PIC) {
+        data = await RCFig.shrink(data, w, h, this.PIC);
+        [w, h] = await this.sizeOf(data);
+      }
+      // 裁图的这一两秒里，图可能被别的窗口存过一次、换成了新的一份：照样放进现在这一份，不悄悄丢掉
+      if (!T.fig || T.busy) throw new Error("正在改这张图，等它画完再放一次。");
+      const pics = (T.fig.data.pics || []).slice(), pic = { key, att: box.ann.parentItem?.key || T.fig.src, page: box.page, label: box.label ? "原文 " + box.label : "", src: data, w, h };
+      if (at >= 0 && at < pics.length) pics[at] = pic;
+      else pics.push(pic);
+      return this.setPics(T, item, pics.slice(-2));
+    } catch (e) {
+      Zotero.logError(e);
+      T.note = "这张图没放进来：" + ((e && e.message) || e);
+      this.emit(T);
+    }
+  },
+  dropPic(item, at) {
+    const T = this.task(item);
+    if (T.fig && !T.busy && (T.fig.data.pics || [])[at]) return this.setPics(T, item, T.fig.data.pics.filter((_, i) => i !== at));
+  },
+  async setPics(T, item, pics) {
+    T.undo = [...T.undo, this.snap(T)].slice(-20);
+    T.fig.data = { ...T.fig.data, pics: pics.length ? pics : undefined };
+    T.fig.at = Date.now();
+    T.note = "";
     this.emit(T);
     await this.store(T, item);
   },
@@ -415,7 +644,7 @@ var RCAtlas = {
   // 记下这一条对得怎么样。找到的是别的一页，图上的页码也跟着换，笔记里的链接才指得对
   put(T, path, c) {
     T.fig.checks[path] = c;
-    if (c?.moved && c.page) AtlasSpec.set(T.fig.data, path + ".page", c.page);
+    this.fit(T.fig.data, path, c);
   },
   // 内存里那份全文，是不是这张图读的那份 PDF
   atHand(T) {
@@ -446,7 +675,9 @@ var RCAtlas = {
   // 全文在手边：这一条从头对一遍，再扣掉你自己写的、你看过说没错的
   grade(T, now, mine, seen) {
     const all = AtlasAsk.check([now], T.text.pages)[now.path];
-    return all.s !== "look" ? all : this.verdict(all, AtlasAsk.check([now], T.text.pages, this.passed(mine, seen))[now.path], mine, seen, "没和原文对上");
+    const c = all.s !== "look" ? all : this.verdict(all, AtlasAsk.check([now], T.text.pages, this.passed(mine, seen))[now.path], mine, seen, "没和原文对上");
+    if (T.text.cut || T.text.pages.length < T.text.n) c.partial = 1;
+    return c;
   },
   // all：全部算；left：只算剩下没人认过的
   verdict(all, left, mine, seen, how) {
@@ -468,6 +699,7 @@ var RCAtlas = {
   async accept(item, path) {
     const T = this.task(item);
     if (!T.fig) return;
+    this.need();
     const c = T.fig.checks[path] || {};
     T.undo = [...T.undo, this.snap(T)].slice(-20); // 点错了能撤销
     const item0 = AtlasSpec.from(JSON.parse(JSON.stringify(T.fig.data)), { lang: T.fig.lang }).items.find((i) => i.path === path), say = (c.why || "没和原文对上") + "；你看过，算对";
@@ -478,7 +710,7 @@ var RCAtlas = {
   },
   async store(T, item) {
     const f = T.fig;
-    const o = { schema: this.SCHEMA, lib: T.lib, key: T.key, who: this.who(item), title: item.getField("title"), lang: f.lang, model: f.model, at: f.at, ver: f.ver, data: f.data, checks: f.checks, src: f.src, att: f.att };
+    const o = { schema: this.SCHEMA, lib: T.lib, key: T.key, who: this.who(item), title: item.getField("title"), lang: f.lang, model: f.model, at: f.at, ver: f.ver, data: f.data, checks: f.checks, audit: f.audit || null, src: f.src, att: f.att };
     const go = async () => {
       try {
         await IOUtils.makeDirectory(this.dir(), { createAncestors: true, ignoreExisting: true });
@@ -712,14 +944,14 @@ var RCAtlas = {
   },
 
   /* ================= 看原文 ================= */
-  async openPDF(P, page, quote, nums) {
-    const item = Zotero.Items.get(P.id), T = this.task(item);
-    if (this.orphan(T)) {
+  async openPDF(P, page, quote, nums, from) {
+    const item = Zotero.Items.get(P.id), T = this.task(item), other = from && from !== T.fig?.src && Zotero.Items.getByLibraryAndKey(T.lib, from);
+    if (other ? other.deleted : this.orphan(T)) {
       T.note = "这张图读的那份 PDF 已经删掉了，翻不到原文那一页。";
       return this.emit(T);
     }
     try {
-      const pdf = await ReadingCard.pdfFor(item, this.src(T));
+      const pdf = await ReadingCard.pdfFor(item, other ? { rcItem: other, rcOwn: true } : this.src(T));
       if (!pdf) return;
       const att = pdf.att;
       const r = await ReadingCard.readerFor(att.id, P.win);
@@ -824,10 +1056,8 @@ var RCAtlas = {
     const win = o.win || Zotero.getMainWindow();
     const T = this.task(item);
     const from = o.body && ReadingCard.fileFor(item, o.body);
-    if (from && from.id !== T.src) {
-      T.src = from.id;
-      this.facts(T, item);
-    }
+    if (from) T.src = from.id;
+    this.facts(T, item); // 卡片页早就读过一次了，那以后你又写了几个答案，重新数
     let P = this.pages.get(win);
     if (P && !P.dead) {
       this.show(P, item);
@@ -835,7 +1065,7 @@ var RCAtlas = {
     } else P = this.create(win, item);
     P.src = from ? from.id : 0;
     await Promise.all([P.ready, T.ready]);
-    this.pull(T, item);
+    this.pull(T, item).then(() => this.refreshChecks(T, item)).catch((e) => Zotero.logError(e));
     if (o.view && P.view) P.view.go(o.view);
     if (o.draw && !T.fig && !T.busy && RCAI.ready()) this.draw(item, { lang: String(ReadingCard.pref("atlas.lang", "zh")) });
     return P;
@@ -849,6 +1079,7 @@ var RCAtlas = {
     if (tab && tab.data) tab.data.itemID = item.id;
     P.win.Zotero_Tabs.rename(P.tab, this.tabTitle(item));
     this.facts(T, item);
+    this.refreshChecks(T, item).catch((e) => Zotero.logError(e));
     this.ping(P);
   },
   tabTitle(item) {
@@ -895,7 +1126,7 @@ var RCAtlas = {
   // 样式和脚本由这边放进去：地址带版本号，自动更新以后不会用到缓存里的旧文件
   async boot(P, w) {
     const doc = w.document, v = this.version ? "?v=" + encodeURIComponent(this.version) : "";
-    await Promise.all(["orb.css", "atlas.css"].map((f) => new Promise((r) => {
+    await Promise.all(["base.css", "orb.css", "atlas.css"].map((f) => new Promise((r) => {
       const l = doc.createElementNS(RC_HTML_NS, "link");
       l.rel = "stylesheet";
       l.href = "chrome://readingcard/content/" + f + v;
@@ -928,8 +1159,18 @@ var RCAtlas = {
       stop: () => this.stop(T()),
       set: (p, v) => this.set(item(), p, v),
       undo: () => this.undo(item()),
+      audit: () => this.audit(item()),
+      // 你在 PDF 上框过的图：先给名字和页码，缩略图一张一张来
+      boxes: () => this.boxes(T()).map(({ key, page, label }) => ({ key, page, label })),
+      thumb: async (key) => {
+        const b = this.boxes(T()).find((x) => x.key === key);
+        return b ? this.boxThumb(b.ann) : "";
+      },
+      addPic: (key, at) => this.addPic(item(), key, at),
+      dropPic: (at) => this.dropPic(item(), at),
+      toBox: () => this.openPDF(P),
       accept: (p) => this.accept(item(), p),
-      openPDF: (page, quote, nums) => this.openPDF(P, page, quote, nums),
+      openPDF: (page, quote, nums, from) => this.openPDF(P, page, quote, nums, from),
       save: () => this.save(P),
       exportAs: (k) => this.exportAs(P, k),
       open: (key) => {
@@ -957,7 +1198,7 @@ var RCAtlas = {
     const T = this.task(item), f = T.fig, att = this.attached(T), orb = RCTheme.orbOptions();
     return {
       item: { key: T.lib + "_" + T.key, who: this.who(item), title: item.getField("title"), ...T.facts },
-      fig: f ? { raw: f.data, lang: f.lang, checks: f.checks, saved: !!att, stale: !!att && f.att.rev !== this.rev(T), model: f.model } : null,
+      fig: f ? { raw: f.data, lang: f.lang, checks: f.checks, audit: f.audit || null, orphan: this.orphan(T), noText: T.noText, reading: !!T.reading, saved: !!att, stale: !!att && f.att.rev !== this.rev(T), model: f.model } : null,
       lang: String(ReadingCard.pref("atlas.lang", "zh")),
       busy: T.busy, steps: this.STEPS, err: T.err, note: T.note, saving: !!T.saving, justDrawn: T.just, canUndo: !!T.undo.length && !T.busy,
       can: RCAI.ready(), model: this.model(), models: RCAI.modelChoices("model"), editable: this.editable(item), count: this.count || {},

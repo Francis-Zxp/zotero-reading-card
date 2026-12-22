@@ -89,7 +89,7 @@ var RCTheme = (() => {
   }
   function palette(v, dark, glow) {
     // 用各组实际底色中最难通过的一档，兼顾现有深色设置分组和新版面板。
-    const bg = luminance(dark ? "#3A3A3F" : "#ECEDEF") + 0.05;
+    const bg = luminance(dark ? "#434447" : "#ECEDEF") + 0.05;
     const [L, a, b] = lab(v);
     const adjust = (ratio) => {
       const passes = (c) => dark ? (luminance(c) + 0.05) / bg >= ratio : bg / (luminance(c) + 0.05) >= ratio;
@@ -159,12 +159,110 @@ var RCTheme = (() => {
     const glow = warmGlow(v) ? warm : cool;
     return { light: palette(v, false, glow), dark: palette(graphite ? "#E4E4E7" : v, true, glow) };
   }
+  /* ================= 背景、字体、字号 =================
+     跟随 Zotero 和玻璃：深浅跟着 Zotero 走。纸和自选色：不管 Zotero 是深是浅都是这一个样，和旁边的论文分得开 */
+  const looks = {
+    zotero: { label: "跟随 Zotero" },
+    almond: { label: "杏仁纸", tone: "light" },
+    parchment: { label: "羊皮纸", tone: "light" },
+    night: { label: "夜灯", tone: "dark" },
+    glass: { label: "玻璃" },
+    custom: { label: "自选颜色" },
+  };
+  const LATIN = '"Segoe UI Variable Text", "Segoe UI", -apple-system, ';
+  const faces = {
+    hei: { label: "思源黑体", need: ["Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC"] },
+    system: { label: "系统字体", ui: LATIN + '"PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif' },
+    song: { label: "思源宋体", bold: 700, need: ["Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC"], body: '"Sitka Text", "Iowan Old Style", Georgia, "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", serif' },
+    kai: { label: "霞鹜文楷", bold: 700, stroke: ".018em", need: ["LXGW WenKai", "LXGW WenKai GB", "LXGW WenKai Screen", "霞鹜文楷", "Kaiti SC", "KaiTi", "楷体"], ui: '"LXGW WenKai", "LXGW WenKai GB", "LXGW WenKai Screen", "霞鹜文楷", "Kaiti SC", KaiTi, "楷体", serif' },
+  };
+  const zooms = [88, 94, 100, 108, 118, 130];
+  const lookPrefs = ["look", "look.color", "face", "zoom"].map((k) => "extensions.zotero.readingcard." + k);
+
+  let fonts = null;
+  // 这台电脑上装了哪些字体。拿不到就当都有，让浏览器自己往下找
+  function installed() {
+    if (fonts) return fonts;
+    try {
+      const all = Cc["@mozilla.org/gfx/fontenumerator;1"].createInstance(Ci.nsIFontEnumerator).EnumerateAllFonts();
+      if (all.length) fonts = all;
+    } catch (e) {}
+    return fonts || [];
+  }
+  function hasFace(id) {
+    const need = faces[id]?.need, have = installed();
+    return !need || !have.length || need.some((n) => have.includes(n));
+  }
+  function dressed() {
+    const look = ReadingCard.pref("look", "zotero"), color = String(ReadingCard.pref("look.color", "")).toUpperCase();
+    const face = String(ReadingCard.pref("face", "hei")), zoom = Number(ReadingCard.pref("zoom", 100));
+    return {
+      look: Object.hasOwn(looks, look) ? look : "zotero",
+      color: /^#[\dA-F]{6}$/.test(color) ? color : "#DCE6EA",
+      face: Object.hasOwn(faces, face) || /^font:\s*\S/.test(face) ? face : "hei",
+      zoom: zoom >= 80 && zoom <= 150 ? zoom : 100,
+    };
+  }
+  const setLook = (v, color) => {
+    if (color && /^#[\da-f]{6}$/i.test(color)) ReadingCard.setPref("look.color", color.toUpperCase());
+    if (Object.hasOwn(looks, v)) ReadingCard.setPref("look", v);
+  };
+  const setFace = (v) => ReadingCard.setPref("face", v);
+  const setZoom = (v) => ReadingCard.setPref("zoom", Math.round(v));
+  const stepZoom = (d) => {
+    const now = dressed().zoom, list = d > 0 ? zooms : [...zooms].reverse();
+    setZoom(list.find((z) => (d > 0 ? z > now : z < now)) ?? now);
+  };
+
+  /* 一个颜色推出整张纸：底、白卡、三级字、线。只借它的色相，浓淡收住，字和底的对比算到够为止 */
+  function paper(color) {
+    const [L, a0, b0] = lab(color), c = Math.hypot(a0, b0) || 1e-6, dark = L < .5;
+    const at = (l, chroma) => { const k = Math.min(1, chroma / c); return atLightness(l, a0 * k, b0 * k); };
+    const ratio = (x, y) => { const [p, q] = [luminance(x), luminance(y)].sort((m, n) => n - m); return (p + .05) / (q + .05); };
+    const ground = dark ? at(Math.min(Math.max(L, .19), .3), .03) : at(Math.min(Math.max(L, .9), .955), .034);
+    const stage = dark ? at(Math.min(Math.max(L, .19), .3) + .055, .026) : at(.988, .012);
+    const pop = dark ? at(Math.min(Math.max(L, .19), .3) + .085, .026) : at(.993, .008);
+    const reach = (l, chroma, want) => { // 从这个明暗起步，不够清楚就继续加深（深色底上是提亮）
+      let v = at(l, chroma);
+      for (let i = 0; i < 40 && Math.min(ratio(v, ground), ratio(v, stage), ratio(v, pop)) < want; i++) v = at(l = Math.min(1, Math.max(0, l + (dark ? .01 : -.01))), chroma);
+      return v;
+    };
+    const ink = reach(dark ? .94 : .27, .018, 11), ink2 = reach(dark ? .8 : .42, .022, 6.4), ink3 = reach(dark ? .68 : .54, .024, 4.6);
+    const line = (n) => "rgb(" + rgb(ink).join(" ") + " / " + n + "%)";
+    return {
+      tone: dark ? "dark" : "light",
+      vars: {
+        ground, stage, dock: stage, pop, ink, "ink-2": ink2, "ink-3": ink3,
+        line: line(dark ? 15 : 13), "line-2": at(dark ? .58 : .65, .03), fill: line(6), "fill-2": line(11),
+        rail: at(dark ? .42 : .85, .036), pri: ink, "on-pri": ground,
+      },
+    };
+  }
+  const PAPER = ["ground", "stage", "dock", "pop", "ink", "ink-2", "ink-3", "line", "line-2", "fill", "fill-2", "rail", "pri", "on-pri"];
+
+  // 把背景、字体、字号写到一张卡上。设置页里的预览也用它
+  function dress(root, o = dressed()) {
+    const put = (name, value) => (value ? root.style.setProperty(name, value) : root.style.removeProperty(name));
+    const own = o.look === "custom" ? paper(o.color) : null, tone = own?.tone || looks[o.look].tone;
+    root.setAttribute("data-rc-look", o.look);
+    if (tone) root.setAttribute("data-rc-tone", tone);
+    else root.removeAttribute("data-rc-tone");
+    for (const k of PAPER) put("--rc-" + k, own?.vars[k]);
+    const f = o.face.startsWith("font:") ? { ui: JSON.stringify(o.face.slice(5)) + ", " + LATIN + '"Microsoft YaHei UI", "PingFang SC", sans-serif' } : faces[o.face];
+    put("--rc-face-ui", f.ui);
+    put("--rc-face", f.body);
+    put("--rc-face-b", f.bold && String(f.bold)); // 宋体、楷体笔画细，题目要再粗一档才压得住
+    put("--rc-face-s", f.stroke); // 文楷的粗体只粗一点点，题目描一圈边
+    put("--rc-zoom", o.zoom === 100 ? "" : String(o.zoom / 100));
+  }
+
   function detach(root) {
-    const observer = observers.get(root);
-    if (observer) Services.prefs.removeObserver(pref, observer);
+    const watched = observers.get(root);
+    if (watched) for (const [name, observer] of watched) Services.prefs.removeObserver(name, observer);
     observers.delete(root);
   }
-  function attach(root, onChange) {
+  // look：侧栏的卡片才换背景、字体和字号；设置页和框架图窗口只跟强调色
+  function attach(root, onChange, look) {
     detach(root);
     const paint = () => {
       for (const [mode, c] of Object.entries(compute(get()))) {
@@ -177,10 +275,16 @@ var RCTheme = (() => {
       }
       if (onChange) onChange();
     };
-    const observer = { observe: paint };
-    Services.prefs.addObserver(pref, observer);
-    observers.set(root, observer);
+    const wear = () => {
+      if (look) dress(root);
+      if (onChange) onChange();
+    };
+    const watched = [[pref, { observe: paint }]];
+    for (const name of lookPrefs) watched.push([name, { observe: wear }]);
+    for (const [name, observer] of watched) Services.prefs.addObserver(name, observer);
+    observers.set(root, watched);
+    if (look) dress(root);
     paint();
   }
-  return { presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb, blob };
+  return { looks, faces, zooms, dressed, setLook, setFace, setZoom, stepZoom, hasFace, installed, paper, dress, presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb, blob };
 })();

@@ -655,7 +655,7 @@ var RCAI = {
     }
     if (!parts.length) return { err: "这份 PDF 没有能读的字（可能是扫描件）。" };
     const partial = cut || pages.length < doc.n;
-    return { att: pdf.att, n: doc.n, pages, chars, cut, text: parts.join("\n\n") + (partial ? `\n\n（共 ${doc.n} 页，只附上能读到的 ${pages.length} 页${cut ? "，已截断" : ""}。）` : "") };
+    return { att: pdf.att, n: doc.n, pages, chars, cut, text: RCAir.equals(parts.join("\n\n")) + (partial ? `\n\n（共 ${doc.n} 页，只附上能读到的 ${pages.length} 页${cut ? "，已截断" : ""}。）` : "") };
   },
 };
 
@@ -905,6 +905,7 @@ var RCChat = {
     } });
     view.chatSc = E("div", { class: "rc-chat-sc" }, view.chatBody, view.dockSuggest, view.chatAct, view.chatMeta, view.chatInfo);
     for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) view.chatSc.addEventListener(type, () => { view._pin = 0; }, { passive: true });
+    view.chatSc.addEventListener("scroll", () => view.chatSc.classList.toggle("far", view.chatSc.scrollTop > 4), { passive: true }); // 往下翻了：上沿渐隐，不把一行字拦腰切开
     view.chat = E(
       "section",
       { class: "rc-chat", "aria-label": "AI 的回答" },
@@ -929,6 +930,7 @@ var RCChat = {
     if (w._closeT) win.clearTimeout(w._closeT);
     w._closeT = null;
     if (on) {
+      if (w === view.chatWrap) RCView.closeReader(view);
       if (w.hidden) {
         w.hidden = false;
         void w.offsetHeight; // 先画在下面，再升上来
@@ -950,8 +952,10 @@ var RCChat = {
     if (!sc?.clientHeight || !view.chatWrap) return;
     const h = sc.clientHeight, fig = this.thread(view.itemID)?.task === "figure";
     const rest = h - (view.dockWrap.offsetHeight - view.chatWrap.offsetHeight) - (view.bar?.offsetHeight || 0);
-    const max = view.tall ? rest : Math.min(rest - 40, h * (fig ? .72 : .56));
-    view.dockWrap.style.setProperty("--rc-tally-h", Math.max(64, Math.round(h * .24)) + "px");
+    const max = view.tall ? rest : Math.min(rest - 40, h * (fig ? .8 : .56));
+    // 清单最高占侧栏的 24%；窗口矮的时候再让一让，给被批的那句话和批注留 220（最少留两行，自己能滚）
+    const room = rest + (view.tally?.offsetHeight || 0) - 220 * RCView.unit(view);
+    view.dockWrap.style.setProperty("--rc-tally-h", Math.max(64, Math.round(Math.min(h * .24, room))) + "px");
     view.dockWrap.style.setProperty("--rc-drawer-h", Math.max(160, Math.round(max)) + "px");
     view.chatWrap.classList.toggle("tall", !!view.tall);
     view.dockWrap.classList.toggle("tall", !!view.tall && view.chatWrap.classList.contains("open"));
@@ -1044,7 +1048,15 @@ var RCChat = {
     view.tally = E("div", { class: "rc-tally", role: "group", "aria-label": "核对结果", hidden: true });
     view.strip = E("div", { class: "rc-strip", hidden: true });
     view.dockBase = E("div", { class: "rc-dock-base" }, view.tally, view.strip, view.dock);
-    view.dockWrap = E("div", { class: "rc-dock-wrap" }, view.chatWrap, view.dockBase);
+    view.readBox = E("section", { class: "rc-reader", "aria-label": "读全文" });
+    view.readWrap = E("div", { class: "rc-drawer rc-drawer-read", hidden: true }, E("div", { class: "rc-drawer-in" }, view.readBox));
+    view.readBox.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      RCView.closeReader(view, true);
+    });
+    view.dockWrap = E("div", { class: "rc-dock-wrap" }, view.chatWrap, view.readWrap, view.dockBase);
 
     // 坞在文档流里占位。它变高时，已经读到底的页面跟着补滚；定位用的留白也是它的实高
     view._dockObserver = new doc.defaultView.ResizeObserver(() => {
@@ -1093,8 +1105,8 @@ var RCChat = {
   },
   // 抽屉收起、批注收走以后卡变矮了，Zotero 的 --min-scroll-height 却让侧栏停在原地，底下空一大片：把最后一栏的底拉回侧栏底边
   fillGap(view) {
-    const sc = view.scroller, last = sc && [...sc.children].findLast((e) => e.getClientRects().length);
-    if (!last || !sc.scrollTop || this.editingAnswer(view)) return;
+    const sc = view.scroller, last = sc && Array.from(sc.children || []).findLast((e) => e.getClientRects().length);
+    if (!last || !sc.scrollTop) return; // 正在写也要补：不补的话连正在写的那一格都看不见
     view._gapLater = Date.now() < (view._glide || 0); // 正往某一问滑：等停稳了再看
     if (view._gapLater) return;
     const gap = sc.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
@@ -1157,7 +1169,7 @@ var RCChat = {
     const x = this.curFix(view), k = this.checkOf(view);
     const plain = RCView.counted(d, d.pass).some((q) => !d.f[q].mine.trim()); // 还有没写的：现在该写字，核对的按钮只描边，都写完了才变黑
     if (x && this.failed(view)) return { id: "check", plain, text: "再核对一次", run: () => this.check(view) };
-    if (x && RCData.activeKey(d) !== x.q) return { id: "see", text: (this.kindOf(x) === "wait" ? "去看" : "去改") + this.qName(x.q), run: () => this.seeFix(view, x.id) }; // 白卡停在别的题上：先带你过去，看见了再改
+    if (x && RCData.activeKey(d) !== x.q) return { id: "see", text: (this.kindOf(x) === "wait" ? "去看" : "去改") + RCData.qName(x.q, d.pass), run: () => this.seeFix(view, x.id) }; // 白卡停在别的题上：先带你过去，看见了再改
     if (x) {
       const [go, alt] = this.fixActs(view, k, x);
       return { id: "fix", text: go.main || go.text, run: go.run, alt };
@@ -1202,12 +1214,7 @@ var RCChat = {
     return th.task === "figure" && th.status === "run" && !th.pending && !th.turns.some((x) => x.role === "ai" && x.status === "done");
   },
   hasAtlas(view) {
-    const item = Zotero.Items.get(view.itemID), T = item && RCAtlas.task(item);
-    if (T && view._atlasT !== T) {
-      view._atlasT = T;
-      T.ready?.then(() => !view.dead && this.paintDock(view));
-    }
-    return !!T?.fig;
+    return !!RCAtlas.glance(view.itemID, () => !view.dead && RCView.paintAtlas(view))?.has;
   },
 
   /* ---- 黑按钮上面那一条：现在是第几条、放过它、上一条下一条；标完、没标上、核对出错也在这里说 ---- */
@@ -1225,7 +1232,7 @@ var RCChat = {
     if (x && !this.failed(view)) {
       const at = list.indexOf(x), alt = RCData.activeKey(d) === x.q && this.fixActs(view, k, x)[1], n = view.ctx.editable && k.plan?.ok ? this.toDraw(k) : 0;
       return { key: x.id, list: list.length > 1 && !this.drawerOpen(view) ? list : null,
-        early: k.drawing ? { say: "正在写 PDF…" } : k.drawn?.drawn ? { say: "已标 " + k.drawn.drawn + " 处", text: "撤销", tip: "撤销这次标注" + (k.drawn.off ? "，上次标的 " + k.drawn.off + " 处放回去" : ""), run: () => this.undraw(view, null, k) } : n ? { text: "标进 PDF（" + n + " 处）", tip: "不等处理完，先把找到的原句标进 PDF", run: () => this.draw(view, k) } : null, count: at + 1 + " / " + list.length, text: this.qName(x.q) + " · " + (x.type || "待核实"), go: () => this.seeFix(view, x.id), btns: alt ? [alt] : [],
+        early: k.drawing ? { say: "正在写 PDF…" } : k.drawn?.drawn ? { say: "已标 " + k.drawn.drawn + " 处", text: "撤销", tip: "撤销这次标注" + (k.drawn.off ? "，上次标的 " + k.drawn.off + " 处放回去" : ""), run: () => this.undraw(view, null, k) } : n ? { text: "标进 PDF（" + n + " 处）", tip: "不等处理完，先把找到的原句标进 PDF", run: () => this.draw(view, k) } : null, count: at + 1 + " / " + list.length, text: RCData.qName(x.q, d.pass) + " · " + (x.type || "待核实"), go: () => this.seeFix(view, x.id), btns: alt ? [alt] : [],
         nav: list.length > 1 && ((n) => this.seeFix(view, list[(at + n + list.length) % list.length].id)) };
     }
     // 收尾的几句（标了几处、都处理完了）说一次就够：你关掉了，或者又去问别的、读图了，就不再挂着
@@ -1245,7 +1252,7 @@ var RCChat = {
     if (own && last?.noReview) return { key: "none", text: "这次没拿到逐条批注", go: () => this.openChat(view), tip: "看 AI 的总评", btns: [], x: shut };
     // 没提到的题单独记“看过”：标进 PDF 以后收起了上面那句，这一句还是要说
     const miss = k && this.reviewed(k) && view._missSeen !== k.id && !this.needCheck(view).length ? this.unsaid(view, k) : [];
-    if (miss.length) return { key: "unsaid", text: miss.map((q) => this.qName(q)).join("、") + " AI 没提到，请自己对照", go: () => RCView.edit(view, miss[0]), tip: "去看这一问", btns: [], x: () => { view._missSeen = k.id; this.paintDock(view); } };
+    if (miss.length) return { key: "unsaid", text: miss.map((q) => RCData.qName(q, d.pass)).join("、") + " AI 没提到，请自己对照", go: () => RCView.edit(view, miss[0]), tip: "去看这一问", btns: [], x: () => { view._missSeen = k.id; this.paintDock(view); } };
     if (k && this.reviewed(k) && !seen && !this.needCheck(view).length && this.fixItems(k).some((i) => this.kindOf(i) !== "ok" && k.handled?.[i.id])) return { key: "all", tone: "ok", text: "批注都处理完了", btns: [], x: off };
     const right = Object.keys(k?.ticked || {}).filter((q) => d.f[q]?.mine.trim() && !this.changed(view, k, q)).length; // 核对以后又清空、又改过的不算
     if (right && this.reviewed(k) && !seen && !this.needCheck(view).length && act?.id !== "draw") return { key: "good", tone: "ok", text: right + " 问都写对了", go: () => this.openChat(view), tip: "看 AI 的总评", btns: [], x: off };
@@ -1287,7 +1294,7 @@ var RCChat = {
     RCView.hide(el, !list);
     if (!list) return;
     const E = (...a) => RCView.el(view.doc, ...a);
-    const th = this.checkOf(view), cur = this.curFix(view), said = this.fixItems(th), names = (keys) => keys.map((q) => this.qName(q)).join("、");
+    const th = this.checkOf(view), cur = this.curFix(view), said = this.fixItems(th), names = (keys) => keys.map((q) => RCData.qName(q, view.ctx.data.pass)).join("、");
     const bad = new Set(said.filter((x) => this.kindOf(x) !== "ok").map((x) => x.q));
     const good = [...new Set(said.filter((x) => !bad.has(x.q) && !this.changed(view, th, x.q)).map((x) => x.q))], miss = this.unsaid(view, th); // 核对以后又改过的，不说它写对了
     const have = new Map([...el.children].map((n) => [n._key, n])), rows = [];
@@ -1298,11 +1305,11 @@ var RCChat = {
       n._key = key;
       n._run = run;
       n._x = x;
-      RCView.txt(b.querySelector("b"), x ? RC_FIELDS[x.q]?.no || "" : "");
+      RCView.txt(b.querySelector("b"), x ? RCData.num(x.q) : "");
       RCView.txt(b.querySelector("span"), text);
       RCView.txt(b.querySelector("small"), type);
       RCView.attr(b, "data-t", kind);
-      RCView.attr(b, "aria-label", x ? this.qName(x.q) + "，" + type + "：" + text : null);
+      RCView.attr(b, "aria-label", x ? RCData.qName(x.q, view.ctx.data.pass) + "，" + type + "：" + text : null);
       RCView.attr(b, "aria-current", x && x === cur ? "true" : null);
       if (page && !b.nextSibling) n.append(E("button", { type: "button", class: "rc-pgl", onclick: () => this.goFix(view, th, n._x) }));
       if (page) {
@@ -1332,23 +1339,23 @@ var RCChat = {
     if (th.drawing || th.marking) return { t: "在标进 PDF", s: "" };
     if (th.planning) return { t: "在 PDF 里找原句", s: this.fixItems(th).length + " 条批注" };
     const sec = Math.max(0, Math.floor((Date.now() - (first ? th.at : turn.t0)) / 1000)) + " 秒";
-    if (turn.fig && typeof RCFig !== "undefined") return { t: RCFig.statusText(th, turn).replace(/[ ·…]*\d* ?秒?$/, ""), s: sec };
+    if ((turn.fig || turn.patch) && typeof RCFig !== "undefined") return { t: RCFig.statusText(th, turn).replace(/[ ·…]*\d* ?秒?$/, ""), s: sec };
     const n = first && pass ? th.questionCount : 0, small = [n ? n + " 问" : "", sec].filter(Boolean).join(" · ");
     if (th.stage === "paper") return { t: "在读全文", s: small };
     if (pass && first) {
       const items = turn.status === "text" && this.partial(turn.text);
       if (items) return { t: "在写批注", s: items.length + " 条 · " + sec, p: .92 };
       const at = this.readingAt(th, turn);
-      if (at) return { t: "在看" + this.qName(at.key) + (at.page ? "，对着 p." + at.page : ""), s: small, p: at.p, key: at.key };
+      if (at) return { t: "在看" + RCData.qName(at.key, view.ctx.data.pass) + (at.page ? "，对着 p." + at.page : ""), s: small, p: at.p, key: at.key };
     }
     return { t: turn.status === "wait" ? "等 AI 回应" : turn.status === "think" ? "在想" : "在写", s: small };
   },
   // 核对时读到第几问、哪一页：从它刚写出来的话里认
   readingAt(th, turn) {
-    const text = (turn.text || turn.think || "").slice(-900);
-    const q = [...text.matchAll(/第\s*([1-8])\s*问|【([1-8])】/g)].pop();
+    const text = (turn.text || turn.think || "").slice(-900).normalize("NFKC");
+    const q = [...text.matchAll(/(?:第\s*)?[一二12]\s*遍\s*[|·:-]?\s*第?\s*[1-8]\s*问|第\s*[1-8]\s*问|【([1-8])】/g)].pop();
     const keys = Object.keys(th.answers || {}).filter((k) => th.answers[k] !== RCData.sig(""));
-    const i = q ? keys.indexOf("q" + (q[1] || q[2])) : -1;
+    const i = q ? keys.indexOf(RCData.aiKey(q[1] || q[0])) : -1;
     if (i < 0) return null;
     const p = [...text.slice(q.index).matchAll(/第\s*([\w-]{1,8})\s*页|p\.\s*([\w-]{1,8})/g)].pop();
     return { key: keys[i], page: p ? p[1] || p[2] : "", p: (i + .6) / (keys.length + .6) };
@@ -1428,7 +1435,7 @@ var RCChat = {
     RCView.hide(view.dockSuggest, !done);
     if (!done || view._suggId === th.id) return;
     view._suggId = th.id;
-    view.dockSuggest.replaceChildren(...(th.fig ? ["怎么看这张图？", "解释关键数字"] : ["原文依据在哪？", "举个例子"]).map((text) => RCView.btn(view.doc, {
+    view.dockSuggest.replaceChildren(...(th.fig ? ["怎么看这张图？", "解释关键数字", ...(th.fig.res?.labels?.length ? ["有字没翻译，补上"] : [])] : ["原文依据在哪？", "举个例子"]).map((text) => RCView.btn(view.doc, {
       kind: "ghost", cls: "rc-suggestion", text, onclick: () => {
         view.ask.value = text;
         this.sendAsk(view);
@@ -1806,8 +1813,9 @@ var RCChat = {
     return { role: "ai", text: "", think: "", status: "wait", t0: Date.now(), firstMs: 0, usage: null, err: "", finish: "", ms: 0 };
   },
   // 发一轮：AI 的那一段边收边画（最后一块是还没开始的 AI 占位块就用它）
-  async ask(th, model) {
+  async ask(th, model, patch = "") {
     let turn = th.turns[th.turns.length - 1];
+    if (patch && (th !== this.thread(th.itemID) || th.status === "run" || th.marking || turn?.marks?.proposal)) return;
     // 只有紧接着确认条的答复才是本地操作。不能把“可以”交给模型重新决定范围。
     const prev = th.turns.at(-2);
     if (turn?.role === "me" && prev?.marks?.proposal) {
@@ -1825,14 +1833,22 @@ var RCChat = {
     } else turn.t0 = Date.now();
     const q = th.turns.at(-2);
     const follow = q?.role === "me" && !q.task && !q.fig;
+    const chart = th.task === "figure" && th.fig?.res && (th.fig.res.labels.length || !th.fig.res.table);
+    if (!patch && chart && follow && !q.ref && RCFig.wantsPatch(q.text)) {
+      patch = q.text;
+      // 补图直接更新首轮识别结果，撤销后也不把旧译文带进追问。
+      if (th.msgs.at(-1)?.role === "user") th.msgs.pop();
+    }
+    if (patch) turn.patch = patch;
+    else if (chart && follow) turn.patchQuestion = q.text;
     let hasMarkList = false;
     const review = !!RC_AI_TASKS[th.task]?.pass && !follow && th.turns.length === 2;
-    turn.follow = follow;
+    turn.follow = follow || !!patch;
     th.status = "run";
     th.stage = "wait";
     th.stopWhy = "";
     try {
-      const intent = follow && this.markIntent(q.text);
+      const intent = !patch && follow && this.markIntent(q.text);
       turn.wantMarks = intent === "request" || intent === "wait";
       const AC = RCAI.ctor("AbortController");
       th.ac = new AC();
@@ -1848,6 +1864,12 @@ var RCChat = {
       // 首次核对从读全文前就定下模型。追问和重试在这里取一次，流式回答期间不换。
       const vision = th.task === "figure";
       th.model = model || (vision ? RCFig.vmodel() : RCAI.cfg().model);
+      if (patch) {
+        const changed = await RCFig.patch(th, turn);
+        turn.ms = Date.now() - turn.t0;
+        turn.status = th.status = "done";
+        return Promise.all([this.saveNote(th), changed && RCFig.storePatch(th)]);
+      }
       // 附加要求和补问只用于发送，用户原话和对话历史保持不变。
       const messages = turn.wantMarks || intent === "query" ? [...th.msgs.slice(0, -1),
         { role: "user", content: (q.sent || q.text) + "\n\n" + this.MARK_PROMPT }] : th.msgs;
@@ -1965,7 +1987,7 @@ var RCChat = {
       if (turn.marks?.pending) turn.marks.pending = false;
       if (th.marking && th.marking === turn.marks) th.marking = null;
       // 保存此次实际落笔数。清单可能有重复、漏项，撤销还会清空批次。
-      if (follow && !turn.markSummary && (turn.wantMarks || hasMarkList || this.MARK_WORDS.test(q.text) || this.mentionsMarking(turn.text)))
+      if (!patch && follow && !turn.markSummary && (turn.wantMarks || hasMarkList || this.MARK_WORDS.test(q.text) || this.mentionsMarking(turn.text)))
         turn.markSummary = "本次实际写入 0 处";
       th.stage = "";
       th.ac = null;
@@ -2550,9 +2572,9 @@ var RCChat = {
     if (!local && !view.chatWrap.classList.contains("open")) this.openChat(view);
     return this.ask(th);
   },
-  // 界面上怎么叫一条指正：“第 5 问 · 读错”（编号 1-5a 只在发给 AI 的话里）
-  refText(x) {
-    return [x.q ? this.qName(x.q) : "", x.type || ""].filter(Boolean).join(" · ");
+  // 追问会存进笔记，脱离当前卡片时也要看得出是哪一遍。
+  refText(x, pass) {
+    return [x.q ? RCData.qName(x.q, pass) : "", x.type || ""].filter(Boolean).join(" · ");
   },
   // 只在显示时把统计式和带单位的数值连起来，原引文仍用普通空格。
   nb(s) {
@@ -2607,10 +2629,6 @@ var RCChat = {
       at = b;
     }
     return out.concat(part(at, text.length));
-  },
-  qName(q) {
-    const f = RC_FIELDS[q];
-    return f ? (/^\d$/.test(f.no) ? `第 ${f.no} 问` : f.title) : q;
   },
 
   /* ---- 存进子笔记“AI 解答｜作者 年份”（标签 AI解答）：每次回答完，把这次新的几段追加进去。发出去的长提示词不存 ---- */
@@ -2783,6 +2801,7 @@ var RCChat = {
     return out;
   },
   statusText(th, turn) {
+    if (turn.patch) return RCFig.statusText(th, turn);
     const s = Math.max(0, Math.round((Date.now() - turn.t0) / 1000));
     if (th.stage === "paper") return "在读这篇的全文";
     if (turn.status === "wait") return s < 3 ? "发出去了" : `等 AI 回应 · ${s} 秒`;
@@ -2934,7 +2953,7 @@ var RCChat = {
     }
     // 小签：正在问哪一条批注、哪张图
     const x = view._quote, fig = !x && th?.fig && !view._submitFig && view._free !== th.id && th.status !== "run";
-    const about = x ? this.refText(x) : fig ? RCFig.name?.(th.fig.src, th.fig.res) || th.fig.label : "";
+    const about = x ? this.refText(x, view.ctx.data.pass) : fig ? RCFig.name?.(th.fig.src, th.fig.res) || th.fig.label : "";
     RCView.txt(view.quote.firstChild, about);
     RCView.hide(view.quote, !about);
     const pend = (!view._submitFig && th?.pending) || "";
@@ -2972,6 +2991,12 @@ var RCChat = {
         }
         body.insertBefore(el, body.children[i] || null);
       }
+      // 补图的结果只在图下显示，问题和回执仍留在笔记里。
+      if (turn.patch && turn.status === "done") {
+        el.hidden = true;
+        if (th.turns[i - 1]?.role === "me") body.children[i - 1].hidden = true;
+        return;
+      }
       this.paintTurn(view, th, turn, el);
     });
     while (body.children.length > th.turns.length) body.lastChild.remove();
@@ -2983,7 +3008,8 @@ var RCChat = {
   pinTurn(view) {
     const body = view.chatBody, th = this.thread(view.itemID);
     if (!th || view._pin !== th.id || body._th !== th.id) return;
-    const me = th.turns.length > 2 ? [...body.children].findLast((el) => el._turn.role === "me") : null;
+    const last = th.turns.at(-1);
+    const me = th.turns.length > 2 && !(last.patch && last.status === "done") ? [...body.children].findLast((el) => el._turn.role === "me") : null;
     view.chatSc.scrollTop = me ? me.offsetTop - body.offsetTop : 0;
   },
   turnEl(view, th, turn) {
@@ -3022,13 +3048,13 @@ var RCChat = {
     el._fix = E("div", { class: "rc-fix", hidden: true });
     el._err = E("div", { class: "rc-turn-err", role: "alert", hidden: true });
     el._retry = RCView.btn(view.doc, { kind: "ghost", cls: "rc-ai-retry", icon: "update", text: "再试一次", hidden: true, onclick: () => this.retry(view) });
-    el._setfix = RCView.btn(view.doc, { kind: "ghost", cls: "rc-ai-setfix", icon: "tune", text: "改连接设置", hidden: true, onclick: () => this.fixConn(view, turn.kind) });
+    el._setfix = RCView.btn(view.doc, { kind: "ghost", cls: "rc-ai-setfix", icon: "tune", text: "改连接设置", hidden: true, onclick: () => turn.patch ? RCPane.open("vmodel") : this.fixConn(view, turn.kind) });
     el._btns = E("div", { class: "rc-ai-errbtns" }, el._retry, el._setfix);
     el.append(el._body, el._fix, el._err, el._btns);
     return el;
   },
   // 缺总评时按清单中的指正数汇总，同一问的读错和漏看分别计数。
-  reviewSummary(items) {
+  reviewSummary(items, pass) {
     const fix = items.filter(x => x.type === "读错" || x.type === "漏看");
     const wait = items.filter(x => x.type === "待核实").length;
     if (!fix.length) {
@@ -3036,7 +3062,7 @@ var RCChat = {
       return items.length && items.every(x => x.type === "读对") ? "有 " + items.length + " 处读对了。" : "";
     }
     const q = fix[0].q;
-    const title = /^q\d+$/.test(q) && fix.every(x => x.q === q) ? this.qName(q) : "";
+    const title = /^q\d+$/.test(q) && fix.every(x => x.q === q) ? RCData.qName(q, pass) : "";
     return title + "有 " + fix.length + " 处要改" + (wait ? "，另有 " + wait + " 处待核实" : "") + "。";
   },
   // 这几类错再试也一样：给“改连接设置”；网络、超时、服务忙、停止，给“再试一次”
@@ -3081,6 +3107,11 @@ var RCChat = {
       el._source = RCFig.sourceLink(view, turn.source);
       el._md.after(el._source);
     }
+    if (turn.patchQuestion && turn.status === "done" && !turn.marks && !el._patch) {
+      el._patch = RCView.btn(view.doc, { kind: "ghost", cls: "rc-fig-patch", text: "补到图上", onclick: () => this.ask(th, null, turn.patchQuestion) });
+      el.append(el._patch);
+    }
+    if (el._patch) el._patch.disabled = th.status === "run" || !!th.marking || !!th.turns.at(-1)?.marks?.proposal;
     const writingFixes = /```\s*json/i.test(turn.text);
     // 只把光标挂在正文块里。空回答还在等标注回执，容器自身不能当作末段。
     const tail = el._md.lastElementChild;
@@ -3092,7 +3123,7 @@ var RCChat = {
     const isCheck = !!(RC_AI_TASKS[th.task] && RC_AI_TASKS[th.task].pass && turn === th.turns.find((x) => x.role === "ai"));
     const verdict = isCheck && text.match(/(?:^|\n)(?:#+\s*)?(?:\*\*)?(?:【总评】|总评[：:])(?:\*\*)?\s*([^\n]+)/);
     const headline = (verdict?.[1] || text).trim().replace(/^#+\s*|\*\*/g, "");
-    const findings = isCheck && th.plan?.ok && (!verdict || th.plan.counts?.pending?.length) && this.reviewSummary(th.plan.items);
+    const findings = isCheck && th.plan?.ok && (!verdict || th.plan.counts?.pending?.length) && this.reviewSummary(th.plan.items, RC_AI_TASKS[th.task].pass);
     const summary = this.nb(findings || headline.match(/^[^。！？\n]+[。！？]?/)?.[0] || headline);
     // 模型开始输出指正时正文已齐。先折成总评，定位 PDF 完成时不再重排整段长答。
     const extra = isCheck && (th.review || th.plan?.ok || writingFixes || (turn.noReview && verdict)) && text.trim().length > (findings ? 0 : summary.length);
@@ -3131,15 +3162,20 @@ var RCChat = {
     const th = this.thread(view.itemID);
     if (!th || th.status === "run") return;
     const lastT = th.turns[th.turns.length - 1];
+    if (lastT.patch && lastT.kind !== "fig-conn" && lastT.status !== "done") {
+      th.turns.pop();
+      view._pin = th.id;
+      return this.ask(th, null, lastT.patch);
+    }
     if (th.task === "figure" && typeof RCFig !== "undefined" && (lastT.fig || lastT.kind === "fig-conn")) {
       // 图表：整个重来（连接改过的也是）。因为连接改过没问成的那句追问，重读完放回输入框，你看一眼再发
-      const q = lastT.kind === "fig-conn" && !lastT.fig ? [...th.turns].reverse().find((t) => t.role === "me" && !t.fig) : null;
+      const q = lastT.kind === "fig-conn" && !lastT.fig ? lastT.patch || [...th.turns].reverse().find((t) => t.role === "me" && !t.fig)?.text : "";
       const src = th.fig.src;
       return RCFig.start(view, src).then(() => {
         // 只在重读的还是这张图、而且读完了时放回（这期间换去读了别的图，就不放）
         const cur = this.thread(view.itemID);
         if (!q || !view.ask || view.dead || view.ask.value || !cur || !cur.fig || cur.fig.src !== src || cur.status !== "done") return;
-        view.ask.value = q.text;
+        view.ask.value = q;
         RCView.grow(view.ask);
         this.paintSend && this.paintSend(view);
       });
@@ -3564,6 +3600,7 @@ var RCChat = {
     const row = b?.notes.querySelector(".rc-nt.on");
     if (!sc || !row) return;
     if (view.chatWrap.classList.contains("open")) this.closeChat(view);
+    this.sizeDrawer(view);
     const top = RCView.barStop(view) + 12, end = Math.min(sc.getBoundingClientRect().bottom, view.dockWrap.getBoundingClientRect().top), bottom = end - 24; // 坞的上沿从那段渐隐算起，字停在 end 以上就不会淡
     const slide = b.block.getBoundingClientRect().top - view.root.getBoundingClientRect().top - b.block.offsetTop; // 白卡正滑过来：量的是它停下来的位置
     const rest = (el) => { const r = el?.getBoundingClientRect(); return r && { top: r.top - slide, bottom: r.bottom - slide, height: r.height }; };
@@ -3685,7 +3722,7 @@ var RCChat = {
     el._sig = sig;
     el.dataset.t = kind;
     el._i.replaceChildren(RCView.icon(view.doc, kind === "ok" ? "check" : kind));
-    RCView.txt(el._k, el._drawer ? [x.q ? this.qName(x.q) : "", x.type || "待核实"].filter(Boolean).join(" · ") : kind === "wait" ? "" : x.type); // “待核实”题目右端已经写了
+    RCView.txt(el._k, el._drawer ? [x.q ? RCData.qName(x.q, RC_AI_TASKS[th.task]?.pass) : "", x.type || "待核实"].filter(Boolean).join(" · ") : kind === "wait" ? "" : x.type); // “待核实”题目右端已经写了
     el._t.replaceChildren(...this.phraseNodes(view.doc, this.nb(x.issue || RCAir.bareFix(x.fix) || "")));
     RCView.hide(el._b, !open);
     if (!open) return el._b.replaceChildren();
@@ -3953,7 +3990,7 @@ var RCPane = {
     if (view.dead) return;
     view.dead = true;
     this.views.delete(view);
-    if (typeof RCTheme !== "undefined") RCTheme.detach(view.host);
+    if (typeof RCTheme !== "undefined") for (const el of [view.host, view.s?.show]) if (el) RCTheme.detach(el);
     if (typeof RCMotion !== "undefined") RCMotion.detach(view.host);
   },
   unregister() {
@@ -3973,7 +4010,9 @@ var RCPane = {
     this.views.add(view);
     win.addEventListener("unload", () => this.dispose(view), { once: true });
     // 设置窗口的字号和主窗口不一样：量一下，让这一页跟着它
-    host.style.setProperty("--px", (parseFloat(win.getComputedStyle(host.parentNode).fontSize) || 13) / 13 + "px");
+    const size = parseFloat(win.getComputedStyle(host.parentNode).fontSize) || 13;
+    host.style.setProperty("--px", size / 13 + "px");
+    host.style.setProperty("--zotero-font-size", size + "px"); // 外观那一节里的小卡按这个量
     if (typeof RCSet === "undefined") return host.append(RCView.el(doc, "p", { text: "设置页没读进来，重装一次插件就好。" }));
     RCSet.build(view, host);
     if (this._focus) this.applyFocus(view);

@@ -38,7 +38,7 @@ async function startup({ id, version, rootURI }, reason) {
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
   // 1.7：框架图（atlas.js）。同样读不进来也不影响别的
-  for (const f of ["mineru.js", "figure.js", "settings.js", "atlas.js"])
+  for (const f of ["mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js"])
     try {
       rcLoad(rootURI + "content/" + f);
     } catch (e) {

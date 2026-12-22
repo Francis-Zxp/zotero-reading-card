@@ -333,11 +333,10 @@ var RCMotion = (() => {
     const b = el.getBoundingClientRect(), p = layer.getBoundingClientRect();
     layer.style.left = b.left + b.width / 2 - p.left + "px";
     layer.style.top = b.top + b.height / 2 - p.top + "px";
-    const green = el.ownerDocument.defaultView.matchMedia("(prefers-color-scheme: dark)").matches ? "#4ADE80" : "#16A34A";
     let remaining = 6;
     for (let i = 0; i < 6; i++) {
       const dot = span(el);
-      dot.style.cssText = "position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:" + green;
+      dot.style.cssText = "position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--rc-ok)";
       layer.append(dot);
       const rotate = "rotate(" + i * 60 + "deg) ";
       play(s, dot, [
@@ -388,7 +387,7 @@ var RCMotion = (() => {
       const now = size(b.title);
       if (now && b.size && now !== b.size) play(s, b.title, [{ transform: "translateY(" + (b.at - at) + "px) scale(" + b.size / now + ")" }, { transform: "none" }], 320, standard);
       if (b.on || !b.el.classList.contains("active")) return;
-      for (const el of b.el.querySelectorAll(".rc-no, .rc-qs, .rc-figs, .rc-mine, .rc-answer, .rc-stitch, .rc-notes, .rc-chips, .rc-qfoot, .rc-hint, .rc-eg, .rc-srcbox, .rc-guess, .rc-topicline"))
+      for (const el of b.el.querySelectorAll(".rc-qs, .rc-lab, .rc-figs, .rc-mine, .rc-answer, .rc-stitch, .rc-notes, .rc-chips, .rc-qfoot, .rc-hint, .rc-eg, .rc-srcbox, .rc-guess, .rc-topicline"))
         if (el.offsetHeight) play(s, el, [{ opacity: 0 }, { opacity: 1 }], 200, standard, null, { delay: 110, fill: "backwards" });
     });
   }

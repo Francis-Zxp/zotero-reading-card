@@ -15,9 +15,9 @@
   const pangu = (s) => s.replace(/([\u4e00-\u9fff])(?=[A-Za-z0-9])/g, "$1 ").replace(/([A-Za-z0-9][%°]?)(?=[\u4e00-\u9fff])/g, "$1 ");
   const LET = { orange: "o", teal: "t", ochre: "y", grey: "g", blue: "b", ink: "" };
   const W = {
-    zh: { use: "怎么用", care: "要留意", vs: (n) => pangu(`百分比：和${n}比`), axis: "" },
-    kr: { use: "활용", care: "주의", vs: (n) => `%: ${n} 대비`, axis: "" },
-    en: { use: "Use it", care: "Caution", vs: (n) => `%: vs ${n}`, axis: "" },
+    zh: { sketch: "示意，论文没写具体尺寸", pic: "原文里的图", use: "怎么用", care: "要留意", vs: (n) => pangu(`百分比：和${n}比`), axis: "" },
+    kr: { sketch: "예시 그림 (논문에 치수 없음)", pic: "원문 그림", use: "활용", care: "주의", vs: (n) => `%: ${n} 대비`, axis: "" },
+    en: { sketch: "Schematic: sizes not given", pic: "From the paper", use: "Use it", care: "Caution", vs: (n) => `%: vs ${n}`, axis: "" },
   };
 
   // 每个条件一种颜色：对照组灰，最该看的橙，其余青、蓝；“关系”类的两个结果用青、赭（期刊里常见的一对，避开蓝配橙）
@@ -38,13 +38,16 @@
     // 说明里写到的数，连正负号；一位数的只收“8 人、3 间”这样带单位的，“分 3 步”不算
     const UNIT = /^\s?(?:人|名|位|间|間|篇|所|명|participants?\b|people\b|students?\b|rooms?\b|offices?\b)/i;
     const said = (...t) => {
-      const s = t.flat(3).map((q) => str(q)).join(" "), out = [];
+      const words = t.flat(3).map((q) => str(q)).join(" "), s = root.AtlasAsk?.clean(words) ?? words, out = [];
       for (const m of s.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+/g)) if (m[0].length > 1 || UNIT.test(s.slice(m.index + 1))) out.push((/(?:^|[^\d\p{L}%.])[-−–]$/u.test(s.slice(0, m.index)) ? "−" : "") + m[0]);
       out.words = s;
       return out;
     };
     // nums：这一行自己的数，要在写的那一页找得到；soft：标题、说明里顺带写到的数，论文里有就行
-    const note = (path, b, text, nums, soft) => { const q = str(b.quote), pg = pageOf(b.page); if (!q && !pg && !(nums || []).some((n) => /\d/.test(String(n))) && !(soft || []).length) return; items.push({ path, page: pg, quote: q, text: A.plain(md(text)), nums: (nums || []).filter((n) => /\d/.test(String(n))).map(nice), soft: [...(soft || [])], words: soft?.words || "" }); };
+    const note = (path, b, text, nums, soft) => {
+      const q = str(b.quote), pg = pageOf(b.page), values = (nums || []).filter((n) => /[\d０-９]/.test(String(n))).map(nice);
+      if (q || pg || values.length || soft?.length) items.push({ path, page: pg, quote: q, text: A.plain(md(text)), nums: values, soft: [...(soft || [])], words: soft?.words || "" });
+    };
     const L = "abcdefghijk"; let li = 0;
 
     // 标题、副标题、最下面两句里也会写数：论文里一页都没有的，照样请你看一眼
@@ -73,10 +76,16 @@
       } else if (b.k === "list") {
         const it = arr(b.items).map((s) => (typeof s === "string" ? { t: s } : s)).filter((s) => s && str(s.t)).slice(0, 5); if (!it.length) return;
         left.push({ ...base, k: "list", items: it.map((s) => ({ t: md(s.t), tone: G(s.of) ? G(s.of).tone : "grey" })) });
-      } else if (b.k === "scene") left.push({ ...base, k: "scene", scene: str(b.scene), v: b.v, cap: md(b.cap) });
+      } else if (b.k === "scene") left.push({ ...base, k: "scene", scene: str(b.scene), v: b.v, cap: [md(b.cap), b.sketch && w.sketch].filter(Boolean).join(lang === "zh" ? "。" : ". "), sketch: !!b.sketch });
       else if (base.title) left.push({ ...base, k: "none" });
       else return;
       note(p, b, base.title, b.k === "scores" ? arr(b.rows).flatMap((r) => arr(r.v)) : b.k === "bars" ? arr(b.rows).map((r) => r.v) : [], said(b.title, b.note, b.more)); li++;
+    });
+
+    // 你放进来的原文图：只认插件自己截下来的图片数据，不认网址
+    arr(raw.pics).slice(0, 2).forEach((q, i) => {
+      if (!q || !/^data:image\/(?:png|jpeg);base64,[\w+/=]+$/.test(q.src) || !(q.w > 0 && q.h > 0)) return;
+      left.push({ k: "pic", letter: "", jp: "pics." + i, label: T0(q.label) || w.pic, src: PG(q.page), data: q.src, w: +q.w, h: +q.h });
     });
 
     const right = [];
@@ -94,7 +103,7 @@
       const two = flip(T), lims = (k) => Math.max(1e-6, ...all.filter((r) => r.k === k || (k === "coef" && two.has(r))).flatMap((r) => arr(r.v).flat()).map((q) => Math.abs(num(q))).filter(Number.isFinite));
       all.slice(0, 9).forEach((r) => {
         const ri = arr(T.rows).indexOf(r), p = `${tp}.rows.${ri}`, com = { kicker: str(r.kicker), label: md(r.label), sub: md(r.note), src0: ri }, v = arr(r.v); let row = null;
-        if (r.k === "scene") row = { ...com, k: "scene", scene: str(r.scene), cells: cols.map((_, i) => (v[i] === undefined ? null : v[i])), caps: arr(r.caps).length ? cols.map((_, i) => md(arr(r.caps)[i])) : null, h: n === 2 ? 190 : n === 4 ? 140 : 160, padT: 6 };
+        if (r.k === "scene") row = { ...com, sub: r.sketch ? w.sketch : com.sub, sketch: !!r.sketch, k: "scene", scene: str(r.scene), cells: cols.map((_, i) => (v[i] === undefined ? null : v[i])), caps: arr(r.caps).length ? cols.map((_, i) => md(arr(r.caps)[i])) : null, h: n === 2 ? 190 : n === 4 ? 140 : 160, padT: 6 };
         else if (r.k === "bars" && !two.has(r)) {
           const cells = cols.map((_, i) => arr(v[i])), se = arr(r.series).map((q) => str(q)), ns = Math.min(4, Math.max(1, ...cells.map((q) => q.length)));
           if (!cells.flat().map(num).some(Number.isFinite)) return;

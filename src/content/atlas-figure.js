@@ -111,7 +111,7 @@
         if (r.k === "scene") {
           if (air) r.h = Math.min(200, (r.h0 = r.h0 || r.h) + air * 2.4);
           body += label(r, y0 + 18, lw, p);
-          r.cells.forEach((d, i) => { const box = { x: cx(i), y: y0, w: iw, h: r.h, col: R.cols[i], i, all: r.cells, lang: sp.lang }; body += mark(`${p}.v.${i}`, typeof d === "function" ? d({ ...ctx, ...box }) : scene(r.scene, d, box, tx)); });
+          r.cells.forEach((d, i) => { const box = { x: cx(i), y: y0, w: iw, h: r.h, col: R.cols[i], i, all: r.cells, lang: sp.lang, sketch: r.sketch }; body += mark(`${p}.v.${i}`, typeof d === "function" ? d({ ...ctx, ...box }) : scene(r.scene, d, box, tx)); });
           let hh = r.h; if (r.caps) { let m = 0; r.caps.forEach((c, i) => { if (!c) return; const t = tx(cx(i), y0 + r.h + 25, c, { size: Z.b, weight: R.cols[i].hl ? 700 : 400, width: iw, lh: 1.42, p: `${p}.caps.${i}` }); body += t.svg; m = Math.max(m, t.n); }); if (m) hh += 33 + (m - 1) * Z.b * 1.42; }
           y = y0 + Math.max(hh, 18 + lastH) + (r.padB == null ? 12 : r.padB);
         }
@@ -221,6 +221,12 @@
 
     /* ===== 左：怎么做 ===== */
     const block = (b, bi, y) => {
+      if (b.k === "pic") { // 原文里的一张图：照原样放，写明是哪一张、第几页
+        const x = LX + 24, wd = LW - 24, k = Math.min(wd / b.w, 340 / b.h, 1.6), iw = b.w * k, ih = b.h * k, t = tx(x, y, b.label, { size: Z.s, weight: 700, fill: G2, width: wd - 60, lh: 1.4, p: b.jp + ".label" }), y1 = y + (t.n - 1) * Z.s * 1.4 + 13;
+        put(t); if (b.src && !clean) put(tx(LX + LW, y, b.src, { size: Z.c, fill: G2, anchor: "end", p: b.jp + ".page" }));
+        put(mark(b.jp + ".pic", `<image x="${F(x)}" y="${F(y1)}" width="${F(iw)}" height="${F(ih)}" href="${b.data}" preserveAspectRatio="none"/>` + rect(x, y1, iw, ih, { r: 3, stroke: INK.line, sw: 1 })));
+        return y1 + ih;
+      }
       const p = b.jp || "how." + bi, h = head(LX, y, LW, b, p), y0 = h.y + (b.gap || 28); let end = h.y; put(h);
       if (b.k === "steps") {
         const st = b.stepH || 41, x = LX + 24 + 15, hs = b.steps.map((s) => tx(0, 0, s.t, { size: Z.b, weight: s.add ? 700 : 400, width: LW - 24 - 46, lh: 1.36 }).n);
@@ -253,7 +259,7 @@
         end = y0 + (b.rows.length - 1) * 30 + 10; if (b.note && !clean) { const t = tx(LX + 24, end + 24, b.note, { size: Z.s, fill: G2, width: LW - 24, lh: 1.55, p: p + ".note" }); put(t); end += 24 + t.h - 18; }
       }
       if (b.k === "draw") { put(b.draw({ ...ctx, x: LX + 24, y: y0, w: LW - 24 })); end = y0 + (b.h || 0); }
-      if (b.k === "scene") { const hh = b.h || 150; put(mark(p + ".v", scene(b.scene, b.v, { x: LX + 24, y: y0 - 14, w: LW - 24, h: hh, col: { tone: "ink", hl: 1 }, i: 0, all: [b.v], lang: sp.lang }, tx))); end = y0 - 14 + hh; if (b.cap) { const t = tx(LX + 24, end + 24, b.cap, { size: Z.s, fill: G2, width: LW - 24, lh: 1.5, p: p + ".cap" }); put(t); end += 24 + t.h - 16; } }
+      if (b.k === "scene") { const hh = b.h || 150; put(mark(p + ".v", scene(b.scene, b.v, { x: LX + 24, y: y0 - 14, w: LW - 24, h: hh, col: { tone: "ink", hl: 1 }, i: 0, all: [b.v], lang: sp.lang, sketch: b.sketch }, tx))); end = y0 - 14 + hh; if (b.cap) { const t = tx(LX + 24, end + 24, b.cap, { size: Z.s, fill: G2, width: LW - 24, lh: 1.5, p: p + ".cap" }); put(t); end += 24 + t.h - 16; } }
       if (b.k === "list") {
         let yy = y0; b.items.forEach((it, i) => { const t = tx(LX + 40, yy + 4, it.t, { size: Z.b, width: LW - 40, fill: INK.ink2, lh: 1.5, p: `${p}.items.${i}.t` }); put(rect(LX + 24, yy - 10, 4, t.h - 6, { r: 2, fill: tone(it.tone || "grey").c })); put(t); yy += t.h + 10; end = yy - 10 - 14; });
       }
@@ -292,13 +298,15 @@
       hh = fy + (nn - 1) * Z.b * 1.5 + 34;
     }
     const HH = clean || sp.auto ? Math.max(sp.auto && !clean ? 740 : 0, Math.round(hh)) : Math.max(H, Math.round(hh));
-    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${HH}" viewBox="0 0 ${W} ${HH}">${rect(0, 0, W, HH, { fill: "#fff" })}${out}</svg>`, tableBottom: y, W, H: HH };
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${HH}" viewBox="0 0 ${W} ${HH}">${rect(0, 0, W, HH, { fill: "#fff" })}${out}</svg>`, tableBottom: y, W, H: HH, slot: { x: LX + 24, y: leftEnd + 40, w: LW - 24, h: y - leftEnd - 40 } }; // slot：左栏下面空着的那一块，能放一张原文里的图
   }
 
   // 场景小图：由 AtlasScenes 画；没有这种场景就退回大图标 + 值
+  // 论文没写尺寸的小图：画照画，数字不写上去
+  const mute = (s) => s.replace(/<text\b[^>]*>(?:(?!<\/text>)[\s\S])*<\/text>/g, (t) => (/^[\s\u00a0\u2060≈~约]*[-−]?[\d.,×x*–]+\s*\S{0,6}(?:\s*·\s*[\d.,]+\s*\S{0,4})?\s*$/.test(t.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, " ")) ? "" : t));
   function scene(kind, v, o, tx) {
     const c = o.col, t = tone(c.tone), SC = root.AtlasScenes;
-    if (SC && SC.kinds && SC.kinds[kind]) { try { const s = SC.draw(kind, v, { x: o.x, y: o.y, w: o.w, h: o.h, tone: t, hl: !!c.hl, tx, lang: o.lang, all: o.all, i: o.i }); if (s && !/NaN|undefined|Infinity/.test(s)) return s; } catch (e) {} }
+    if (SC && SC.kinds && SC.kinds[kind]) { try { const s = SC.draw(kind, v, { x: o.x, y: o.y, w: o.w, h: o.h, tone: t, hl: !!c.hl, tx, lang: o.lang, all: o.all, i: o.i }); if (s && !/NaN|undefined|Infinity/.test(s)) return o.sketch ? mute(s) : s; } catch (e) {} }
     const ic = IC[kind] || IC[v && v.icon] || IC.room, lab = v == null || typeof v === "object" ? "" : String(v);
     return rect(o.x, o.y, o.w, o.h, { r: 3, fill: c.hl ? "#fff" : "#F5F6F7" }) + group(ic(t.c), o.x + o.w / 2, o.y + o.h / 2 - (lab ? 14 : 0), { scale: Math.min(3, o.h / 48) }) + (lab ? tx(o.x + o.w / 2, o.y + o.h - 18, lab, { size: 17, weight: 700, fill: t.deep, anchor: "middle" }).svg : "");
   }
