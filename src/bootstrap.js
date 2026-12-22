@@ -13,6 +13,11 @@ function rcUpd() {
   return typeof RCUpdater === "undefined" ? null : RCUpdater;
 }
 
+// 脚本在安装包里（jar:file: 地址）。Zotero 11（Firefox 153）起要写明 allowUnsafeURL 才给读，以前的版本不认识这一项，写了没影响
+function rcLoad(url) {
+  Services.scriptloader.loadSubScriptWithOptions(url, { allowUnsafeURL: true });
+}
+
 function install() {}
 
 async function startup({ id, version, rootURI }, reason) {
@@ -23,30 +28,32 @@ async function startup({ id, version, rootURI }, reason) {
   const aomStartup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
-  for (const file of ["theme.js", "motion.js", "readingcard.js"]) Services.scriptloader.loadSubScript(rootURI + "content/" + file);
+  for (const file of ["theme.js", "motion.js", "readingcard.js"]) rcLoad(rootURI + "content/" + file);
   // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
   try {
-    Services.scriptloader.loadSubScript(rootURI + "content/ai.js");
+    rcLoad(rootURI + "content/ai.js");
     RCPane.register(rootURI, version); // Zotero 设置里的“读论文提问卡”一页
   } catch (e) {
     Zotero.logError(e);
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
-  for (const f of ["mineru.js", "figure.js", "settings.js"])
+  // 1.7：框架图（atlas.js）。同样读不进来也不影响别的
+  for (const f of ["mineru.js", "figure.js", "settings.js", "atlas.js"])
     try {
-      Services.scriptloader.loadSubScript(rootURI + "content/" + f);
+      rcLoad(rootURI + "content/" + f);
     } catch (e) {
       Zotero.logError(e);
     }
   try {
     if (typeof RCFig !== "undefined") RCFig.register(id);
+    if (typeof RCAtlas !== "undefined") RCAtlas.register({ rootURI, version });
   } catch (e) {
     Zotero.logError(e);
   }
   ReadingCard.init({ id, version, rootURI, reason });
   // 自动更新：更新坏了也不能拖垮提问卡，所以包在 try 里
   try {
-    Services.scriptloader.loadSubScript(rootURI + "content/updater.js");
+    rcLoad(rootURI + "content/updater.js");
     RCUpdater.init({
       id,
       version,

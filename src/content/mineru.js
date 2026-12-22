@@ -20,10 +20,8 @@ var RCMinerU = {
   /* ---- 令牌：Firefox 的密码库，存法和 RCAI.setKey 一样 ---- */
   async logins() {
     const L = Services.logins;
-    try {
-      if (L.searchLoginsAsync) return await L.searchLoginsAsync({ origin: this.ORIGIN, httpRealm: this.REALM });
-    } catch (e) {}
-    return L.findLogins(this.ORIGIN, null, this.REALM);
+    if (!L.searchLoginsAsync) return L.findLogins(this.ORIGIN, null, this.REALM);
+    return await L.searchLoginsAsync({ origin: this.ORIGIN, httpRealm: this.REALM });
   },
   async token() {
     const l = (await this.logins()).find((x) => x.username === this.WHO);
@@ -31,18 +29,15 @@ var RCMinerU = {
   },
   async setToken(t) {
     const tok = String(t || "").trim(); // 复制令牌时常带上空格、换行
-    const L = Services.logins;
     const old = (await this.logins()).find((x) => x.username === this.WHO);
     if (!tok) {
-      if (old) L.removeLogin(old);
+      if (old) await RCAI.vault("remove", old);
       return;
     }
     const Info = Components.Constructor("@mozilla.org/login-manager/loginInfo;1", Components.interfaces.nsILoginInfo, "init");
     const info = new Info(this.ORIGIN, null, this.REALM, this.WHO, tok, "", "");
-    if (old) {
-      if (old.password !== tok) L.modifyLogin(old, info);
-    } else if (L.addLoginAsync) await L.addLoginAsync(info);
-    else L.addLogin(info);
+    if (!old) await RCAI.vault("add", info);
+    else if (old.password !== tok) await RCAI.vault("modify", old, info);
   },
 
   /* ---- 出错时给人看的话：说是什么问题、怎么办。e.rcKind 说是哪一类 ---- */

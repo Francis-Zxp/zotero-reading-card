@@ -140,12 +140,12 @@ var RCMotion = (() => {
     bind();
     return { bind, stop() { for (const w of targets) unbind(w); } };
   }
-  // 丰富档可见时流光，空闲时再跟随和眨眼。设置预览与坞共用。
+  // 丰富档、看得见的时候小球才流动，空闲时眼睛跟着鼠标（眨眼写在 orb.css 里）。设置预览与坞共用。
   function watchOrb(root, orb, ball = orb, ask) {
     const state = roots.get(root);
-    const doc = root.ownerDocument, win = doc.defaultView, eyes = orb.querySelector(".rc-eyes");
+    const doc = root.ownerDocument, win = doc.defaultView;
     const prefs = ["extensions.zotero.readingcard.orb.", "extensions.zotero.readingcard.accent"];
-    let active, frame, pointer, lastMove = 0, blink, options;
+    let active, frame, pointer, options;
     function look(x = 0, y = 0) {
       orb.style.setProperty("--look-x", x + "px");
       orb.style.setProperty("--look-y", y + "px");
@@ -167,14 +167,13 @@ var RCMotion = (() => {
         pointer = null;
       } else return look();
       const dx = x - r.left - r.width / 2, dy = y - r.top - r.height / 2;
-      const scale = .08 * r.width / Math.max(r.width, Math.hypot(dx, dy), 1);
+      const scale = .1 * r.width / Math.max(r.width, Math.hypot(dx, dy), 1);
       look(dx * scale, dy * scale);
     }
     function queueAim() {
       if (frame == null) frame = win.requestAnimationFrame(aim);
     }
     function orbMove(e) {
-      lastMove = Date.now();
       if (!options.follow || (ask && doc.activeElement === ask)) return;
       // 阅读器重开时，首个事件的 screen 坐标可能少算整个 PDF 窗口的偏移。
       // 用产生事件的文档而非接收监听的窗口定位，跨帧只保留数字。
@@ -190,18 +189,10 @@ var RCMotion = (() => {
       };
       queueAim();
     }
-    function nextBlink() {
-      blink = win.setTimeout(() => {
-        if (Date.now() - lastMove >= 3000 && (!ask || doc.activeElement !== ask))
-          play(state, eyes, [{ scale: "1 1" }, { scale: "1 .12" }, { scale: "1 1" }], 200, standard);
-        nextBlink();
-      }, 4000 + Math.random() * 4000);
-    }
     function pause() {
       active = false;
       state.mouse?.stop();
       state.mouse = null;
-      win.clearTimeout(blink);
       if (frame != null) win.cancelAnimationFrame(frame);
       pointer = frame = null;
       ask?.removeEventListener("focus", queueAim);
@@ -214,7 +205,7 @@ var RCMotion = (() => {
       const changed = !last || last.choice !== options.choice || last.colors.join() !== options.colors.join();
       if (changed) RCTheme.paintOrb(orb, options);
       const visible = state.mode === "rich" && !doc.hidden && orb.isConnected && orb.dataset.rcVisible === "1";
-      orb.dataset.rcFlow = visible && !["offline", "error"].includes(orb.dataset.state) ? "running" : "paused";
+      orb.dataset.rcFlow = visible && orb.dataset.state !== "offline" ? "running" : "paused";
       const run = visible && orb.dataset.state === "idle" && !orb.matches(".celebrate,.drawing,.connected");
       if (run === active && last?.follow === options.follow) return;
       pause();
@@ -226,7 +217,6 @@ var RCMotion = (() => {
         ask.addEventListener("blur", queueAim);
         if (doc.activeElement === ask) queueAim();
       }
-      nextBlink();
     }
     const onUnload = () => {
       RCTheme.detach(root);
@@ -297,61 +287,6 @@ var RCMotion = (() => {
     const s = active(el);
     if (s) play(s, el, [{ opacity: .78 }, { opacity: 1 }], 120, standard);
   }
-  // 反向操作从当前裁切位置接续。外壳 120 ms 达到全宽，右端按钮这时才淡入。
-  function foldDock(view, next) {
-    const s = active(view.dock);
-    if (!s || s.mode !== "rich") return;
-    const close = next === "typing";
-    const open = view.dock.dataset.state === "typing" && ["ask", "ready", "offline", "full"].includes(next);
-    const full = "inset(0 round 1.57em)";
-    const start = (open || close) && view.doc.defaultView.getComputedStyle(view.dock).clipPath;
-    for (const a of view._dockMotion || []) if (s.animations.has(a)) a.cancel();
-    if (!open && !close) return;
-    const from = { clipPath: start === "none" ? full : start, easing: standard };
-    const frames = close ? [from, { clipPath: "var(--rc-orb-clip)" }]
-      : [from, { clipPath: "inset(0 round 1.285em)", offset: .75 }, { clipPath: full }];
-    const group = view._dockMotion = [play(s, view.dock, frames, close ? 200 : 160, "linear")];
-    if (close) return;
-    const controls = next === "ask" ? view.compose.children : view.dockCheck.children;
-    for (const el of controls) {
-      if (el.hidden) continue;
-      const left = el === view.dockCheck._label;
-      group.push(play(s, el, [{ opacity: 0 }, { opacity: 1 }], left ? 100 : 80, standard, null,
-        { delay: left ? 60 : 120, fill: "backwards" }));
-    }
-  }
-  // 数字和右侧说明共用缓动，进度线只在新的头部范围内变亮。
-  function header(view, before, notesLeft, compact) {
-    const s = active(view.clock);
-    if (!s) return;
-    const after = view.clock.getBoundingClientRect();
-    const rich = s.mode === "rich";
-    if (rich && before.width && after.width) {
-      const transform = "translate(" + (before.left - after.left) + "px," + (before.top - after.top) + "px) scale(" + before.width / after.width + ")";
-      const shift = notesLeft - view.goalText.getBoundingClientRect().left;
-      play(s, view.clock, [{ transform }, { transform: "none" }], 200, standard);
-      play(s, view.goalText, [{ transform: "translateX(" + shift + "px)" }, { transform: "none" }], 200, standard);
-    }
-    play(s, view.track, [{ opacity: .4 }, { opacity: 1 }], rich ? 200 : 120, standard);
-    play(s, view.seg, [{ opacity: 0 }, { opacity: 1 }], rich && !compact ? 200 : 120, standard, null,
-      { delay: rich && compact ? 80 : 0, fill: "backwards" });
-  }
-  // 两段线从各自的外端伸缩，刻度和线头按同一缓动水平移动。
-  function progress(view, update) {
-    const s = active(view.track);
-    if (!s || s.mode !== "rich" || !view.bar.classList.contains("in-view")) return update();
-    const before = [view.line, view.overSeg, view.tickMark, view.dot].map(el => [el, el.getBoundingClientRect()]);
-    for (const [el] of before) for (const a of el.getAnimations()) if (s.animations.has(a)) a.cancel();
-    update();
-    for (const [el, from] of before) {
-      const to = el.getBoundingClientRect();
-      if (!from.width || !to.width || (from.width === to.width && from.left === to.left)) continue;
-      const transform = el === view.line || el === view.overSeg
-        ? "scaleX(" + from.width / to.width + ")" : "translateX(" + (from.left - to.left) + "px)";
-      play(s, el, [{ transform }, { transform: "none" }], 320, standard);
-    }
-  }
-
   // 先记下原位置，再改布局，最后传入原来的 getBoundingClientRect()。
   function flip(el, before) {
     const s = active(el);
@@ -428,57 +363,53 @@ var RCMotion = (() => {
     if (s.mode === "subtle") return fade(s, el);
     return play(s, el, [{ transform: "scale(.94)" }, { transform: "scale(1.14)" }, { transform: "none" }], 320, spring);
   }
-  // 连点时从当前可见的边界继续。题卡和竖条一起移动，新增正文从下沿展开。
+  // 换一问：每一问从原来的地方滑过去，题目的字跟着长大或缩小，新露出来的几行淡入。连点时从头接上
   function questions(view, update) {
     const s = active(view.list);
-    if (!s) return update();
-    const positions = [...view.list.children].map(el => [el, el.getBoundingClientRect()]);
-    for (const [el] of positions) {
-      for (const a of el.getAnimations()) if (s.animations.has(a)) a.cancel();
-      for (const a of el.querySelector(".rc-stripe")?.getAnimations() || []) if (s.animations.has(a)) a.cancel();
-    }
+    if (!s || s.mode === "subtle") return update();
+    const size = (el) => parseFloat(el.ownerDocument.defaultView.getComputedStyle(el).fontSize);
+    const inset = (title, box) => (title ? title.getBoundingClientRect().top - box.top : 0); // 题目离这一块的上沿多远：白卡里多一行“第 5 问”
+    const parts = [...view.list.children]; // 题目下面的“没懂的地方”“去第二遍”跟着一起移
+    for (let n = view.list.nextElementSibling; n && !n.classList.contains("rc-dock-wrap"); n = n.nextElementSibling) parts.push(n);
+    const rows = parts.map((el) => {
+      const title = el.parentNode === view.list ? el.querySelector(".rc-title") : null, rect = el.getBoundingClientRect();
+      const before = { el, title, rect, at: inset(title, rect), size: title && size(title), on: el.classList.contains("active") };
+      for (const a of [...el.getAnimations(), ...(title?.getAnimations() || [])]) if (s.animations.has(a)) a.cancel();
+      return before;
+    });
     update();
-    for (const [i, [el, rect]] of positions.entries()) {
-      if (!rect.height) continue;
-      const after = el.getBoundingClientRect();
-      const dy = rect.top - after.top;
-      const height = Math.max(0, Math.min(rect.height, (positions[i + 1]?.[1].top ?? rect.bottom) - rect.top));
-      const grow = after.height - height;
-      if (Math.abs(dy) < 1 && grow < 1) continue;
-      if (s.mode === "subtle") {
-        brighten(el);
-        continue;
-      }
-      const from = { transform: "translateY(" + dy + "px)" }, to = { transform: "none" };
-      if (grow >= 1) {
-        from.clipPath = "inset(0 0 " + grow + "px 0 round .86em)";
-        to.clipPath = "inset(0 round .86em)";
-        from.opacity = .84;
-        to.opacity = 1;
-        const stripe = el.querySelector(".rc-stripe");
-        if (stripe?.offsetHeight) {
-          const scale = Math.max(0, 1 - grow / stripe.offsetHeight);
-          play(s, stripe, [{ transform: "scaleY(" + scale + ")" }, { transform: "none" }], 200, enter);
-        }
-      }
-      play(s, el, [from, to], 200, enter);
-    }
+    const from = rows.find((b) => b.on && b.rect.height), to = rows.find((b) => !b.on && b.el.classList.contains("active"));
+    if (from && to && from !== to) stage(s, view.list, from.rect, to);
+    const boxes = rows.map((b) => { const box = b.el.getBoundingClientRect(); return { box, at: inset(b.title, box) }; }); // 先一次量完再动，量到的都是停下来的位置
+    rows.forEach((b, i) => {
+      const { box, at } = boxes[i], dy = b.rect.top - box.top;
+      if (b.rect.height && box.height && Math.abs(dy) >= 1) play(s, b.el, [{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], 320, standard);
+      if (!b.title) return;
+      const now = size(b.title);
+      if (now && b.size && now !== b.size) play(s, b.title, [{ transform: "translateY(" + (b.at - at) + "px) scale(" + b.size / now + ")" }, { transform: "none" }], 320, standard);
+      if (b.on || !b.el.classList.contains("active")) return;
+      for (const el of b.el.querySelectorAll(".rc-no, .rc-qs, .rc-figs, .rc-mine, .rc-answer, .rc-stitch, .rc-notes, .rc-chips, .rc-qfoot, .rc-hint, .rc-eg, .rc-srcbox, .rc-guess, .rc-topicline"))
+        if (el.offsetHeight) play(s, el, [{ opacity: 0 }, { opacity: 1 }], 200, standard, null, { delay: 110, fill: "backwards" });
+    });
   }
-  // 切换对话后，面板下方的内容从旧高度回到新位置。只裁切新增部分，不拉伸字和图。
-  function chatSwap(view, before) {
-    const s = active(view.chat);
-    if (!s) return;
-    if (s.mode === "subtle") return fade(s, view.chat);
-    const dy = before - view.checkRow.offsetHeight;
-    const from = { opacity: 0 }, to = { opacity: 1 };
-    if (dy < 0) {
-      from.clipPath = "inset(0 0 " + -dy + "px 0 round 1.14em)";
-      to.clipPath = "inset(0 round 1.14em)";
-    }
-    play(s, view.chat, [from, to], 200, enter);
-    if (!dy) return;
-    for (let el = view.checkRow.nextElementSibling; el && el !== view.dockWrap; el = el.nextElementSibling)
-      if (el.offsetHeight) play(s, el, [{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], 200, enter);
+  // 白卡从上一题滑到这一题。题目那一块自己也在移，所以从它的旧位置算起；滑的时候在别的题的字下面走
+  function stage(s, list, was, to) {
+    const now = to.el.getBoundingClientRect();
+    if (!now.height) return;
+    const top = was.top - (to.rect.height ? to.rect.top : now.top), bottom = now.height - top - was.height;
+    list.setAttribute("data-glide", "");
+    list._glide?.cancel();
+    const a = (list._glide = play(s, to.el, [{ top: top + "px", bottom: bottom + "px" }, { top: "0px", bottom: "0px" }], 320, standard, () => {
+      if (list._glide !== a) return;
+      list._glide = null;
+      list.removeAttribute("data-glide");
+    }, { pseudoElement: "::before" }));
   }
-  return { get, set, attach, detach, flip, roll, minute, brighten, header, progress, foldDock, burst, wipe, pulse, watch, watchOrb, rebindOrb, questions, chatSwap };
+  // 引线：从批改的词开始，一笔画到页边那条批注
+  function draw(path) {
+    const s = active(path);
+    if (!s || s.mode !== "rich") return;
+    return play(s, path, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], 420, standard, null, { delay: 160, fill: "backwards" });
+  }
+  return { get, set, attach, detach, flip, roll, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
 })();

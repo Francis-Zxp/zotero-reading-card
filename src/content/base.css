@@ -1,0 +1,250 @@
+/* 读论文提问卡 1.7 · 令牌和基础件（侧栏用；设置页有自己的 prefs.css）
+   黑字是我写的，衬线是论文说的，蓝铅笔是 AI 批的，橙色是我现在在写的地方，绿勾是核对过的。
+   尺寸都乘 --px：它等于 Zotero 当前字号的 1/13（Zotero 把字号写成 --zotero-font-size，单位 rem），调大界面字号时整张卡一起变大。
+   兼容 Zotero 7（Gecko 115）：不用 :has()、CSS 嵌套、@property。 */
+.rc {
+  --px: calc(var(--zotero-font-size, 1rem) / 13);
+  /* 字号五级、行高四级 */
+  --f1: calc(12 * var(--px)); --l1: calc(18 * var(--px));
+  --f2: calc(14 * var(--px)); --l2: calc(22 * var(--px));
+  --f3: calc(17 * var(--px)); --l3: calc(28 * var(--px));
+  --f4: calc(20 * var(--px));
+  --f5: calc(44 * var(--px)); --l5: calc(52 * var(--px));
+  /* 间距 */
+  --s1: calc(4 * var(--px)); --s2: calc(8 * var(--px)); --s3: calc(12 * var(--px));
+  --s4: calc(16 * var(--px)); --s6: calc(24 * var(--px)); --s8: calc(32 * var(--px));
+  --g: calc(24 * var(--px)); /* 左右边距，题号挂在里面 */
+  --pad: calc(16 * var(--px)); /* 正在写的那张卡，往字的两边各伸出这么多 */
+  --rc-r1: calc(4 * var(--px)); --rc-r2: calc(8 * var(--px));
+  /* 快慢 */
+  --d1: 120ms; --d2: 240ms; --d3: 420ms;
+  --rc-out: cubic-bezier(.16, 1, .3, 1);
+  --rc-move: cubic-bezier(.4, 0, .1, 1);
+  --rc-in: cubic-bezier(.5, 0, .9, .3);
+  --rc-spring: linear(0, .38 14%, .82 32%, 1.04 52%, 1.015 72%, 1);
+  /* 字体。论文说的话用衬线，只给西文；中文落回黑体 */
+  --rc-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --rc-disp: "Segoe UI Variable Display", "Segoe UI", -apple-system, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --rc-serif: "Sitka Heading", "Sitka Text", Sitka, Constantia, "Iowan Old Style", Georgia, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", serif;
+
+  color-scheme: light;
+  --rc-ground: #f3f4f6; --rc-stage: #ffffff; --rc-dock: #ffffff; --rc-pop: #ffffff;
+  --rc-ink: #1d2027; --rc-ink-2: #484c55; --rc-ink-3: #686c76;
+  --rc-line: rgba(20, 22, 28, .12); --rc-line-2: #888c95;
+  --rc-fill: rgba(20, 22, 28, .05); --rc-fill-2: rgba(20, 22, 28, .09);
+  --rc-rail: #cfd1d7;
+  --rc-accent: var(--rc-accent-light, #ea6a1f);
+  --rc-accent-t: var(--rc-accent-ink-light, #b94a0a);
+  --rc-ai: #1b5ac4; --rc-ai-soft: rgba(27, 90, 196, .13);
+  --rc-ok: #147a3b; --rc-err: #c22f2a;
+  --rc-pri: #14161a; --rc-on-pri: #ffffff;
+  --rc-lift: 0 0 0 1px rgba(20, 22, 28, .07), 0 16px 40px rgba(20, 22, 28, .14);
+  --rc-sheet: 0 -16px 40px -8px rgba(20, 22, 28, .10);
+  --rc-stage-lift: 0 0 0 1px rgba(20, 22, 28, .07), 0 1px 2px rgba(20, 22, 28, .05), 0 10px 28px -10px rgba(20, 22, 28, .18); /* 正在写的那张卡 */
+}
+@media (prefers-color-scheme: dark) {
+  .rc {
+    color-scheme: dark;
+    --rc-ground: #17181a; --rc-stage: #25262b; --rc-dock: #222327; --rc-pop: #2c2d32;
+    --rc-ink: #ecedf0; --rc-ink-2: #b8bcc5; --rc-ink-3: #969ba5;
+    --rc-line: rgba(255, 255, 255, .13); --rc-line-2: #7c818b;
+    --rc-fill: rgba(255, 255, 255, .07); --rc-fill-2: rgba(255, 255, 255, .12);
+    --rc-rail: #4a4c52;
+    --rc-accent: var(--rc-accent-dark, #ff8a3d);
+    --rc-accent-t: var(--rc-accent-ink-dark, #ff8a3d);
+    --rc-ai: #8ab4ff; --rc-ai-soft: rgba(138, 180, 255, .20);
+    --rc-ok: #57c98a; --rc-err: #ff8a80;
+    --rc-pri: #ecedf0; --rc-on-pri: #17181b;
+    --rc-lift: 0 0 0 1px rgba(255, 255, 255, .08), 0 16px 40px rgba(0, 0, 0, .5);
+    --rc-sheet: 0 -16px 40px -8px rgba(0, 0, 0, .45);
+    --rc-stage-lift: 0 0 0 1px rgba(255, 255, 255, .09), 0 12px 30px -10px rgba(0, 0, 0, .6);
+  }
+}
+.rc.narrow { --g: calc(20 * var(--px)); --pad: calc(14 * var(--px)); --f5: calc(40 * var(--px)); --l5: calc(48 * var(--px)); }
+
+/* ---- 归零。特异度停在一个类，后面的样式文件都压得住 ---- */
+.rc {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--rc-ground);
+  color: var(--rc-ink);
+  font: 400 var(--f2)/var(--l2) var(--rc-sans);
+  text-size-adjust: none;
+}
+.rc *, .rc *::before, .rc *::after { box-sizing: border-box; min-width: 0; }
+.rc [hidden] { display: none !important; }
+.rc :where(button, input, textarea) { /* Zotero 给所有按钮定了 28 px 高（Mac 上最高 25 px），这里放开 */
+  appearance: none;
+  flex-shrink: 1;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+}
+.rc :where(button, [role="button"]) { cursor: default; user-select: none; -moz-user-select: none; }
+.rc :where(h1, h2, h3, h4, p, blockquote, ul, ol, li, figure, small, dl, dt, dd) { margin: 0; padding: 0; font-weight: 400; font-size: inherit; list-style: none; }
+.rc :where(i, em) { font-style: normal; }
+.rc :where(b, strong) { font-weight: 600; }
+.rc :where(input, textarea) { caret-color: var(--rc-accent); }
+.rc :where(input, textarea):is(:hover, :focus, :focus-visible) { outline: 0; border: 0; box-shadow: none; background-image: none; }
+.rc :where(textarea) { display: block; width: 100%; resize: none; overflow: hidden; }
+.rc :where(input, textarea)::placeholder { color: var(--rc-ink-3); opacity: 1; }
+.rc :where(button, [role="button"], [tabindex]):focus-visible { border-radius: var(--rc-r1); }
+.rc.rc :where(button, [role="button"], [tabindex]):focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 2px; box-shadow: none; } /* 压过 Zotero 的蓝圈 */
+.rc :where(button):disabled { color: var(--rc-ink-3); }
+.rc-loading { padding: var(--s4) var(--g); color: var(--rc-ink-3); }
+
+/* ---- 图标 16 px，线宽 1.5 ---- */
+.rc-ico { display: block; flex: none; width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
+/* 只给读屏软件看的字 */
+.rc-sr, .rc-iconbtn > .rc-btn-t {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+.rc-phrase { display: inline-block; max-width: 100%; }
+.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); }
+.rc-grow { flex: 1 1 0; }
+
+/* ---- 三种按钮：黑的（整张卡只有坞右端那一个）、描边的、只有字的 ---- */
+.rc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  flex: none;
+  height: calc(32 * var(--px));
+  padding: 0 var(--s3);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--rc-line-2);
+  color: var(--rc-ink);
+  white-space: nowrap;
+}
+/* 看得见的可以矮，点得到的一律不少于 32 高（设计任务书硬规则） */
+.rc-btn::after { content: ""; position: absolute; inset: min(0px, (100% - 32 * var(--px)) / 2) 0; } /* 矮的按钮，点得到的也有 32 高 */
+.rc-btn.rc-iconbtn::after { inset: min(0px, (100% - 32 * var(--px)) / 2); }
+.rc-btn:hover:not(:disabled) { background: var(--rc-fill); }
+.rc-btn:focus-visible { border-radius: 999px; }
+.rc-btn:disabled { color: var(--rc-ink-3); }
+.rc-btn.rc-primary { height: calc(36 * var(--px)); padding: 0 var(--s4); background: var(--rc-pri); box-shadow: none; color: var(--rc-on-pri); font-weight: 600; }
+.rc-btn.rc-primary:disabled { background: none; box-shadow: inset 0 0 0 1px var(--rc-line-2); color: var(--rc-ink-3); opacity: 1; }
+.rc-btn.rc-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--rc-pri) 86%, var(--rc-ground)); }
+.rc-btn.rc-ghost { height: auto; min-height: calc(28 * var(--px)); padding: 0; border-radius: var(--rc-r1); box-shadow: none; color: var(--rc-ink-2); }
+.rc-btn.rc-ghost:hover:not(:disabled) { background: none; color: var(--rc-ink); }
+.rc-btn.rc-ghost > .rc-ico { color: var(--rc-ink-3); }
+.rc-btn.rc-ghost:hover:not(:disabled) > .rc-ico { color: inherit; }
+.rc-btn.rc-danger { color: var(--rc-err); }
+.rc-btn.done > .rc-ico { color: var(--rc-ok); }
+.rc-btn.rc-iconbtn { width: calc(32 * var(--px)); height: calc(32 * var(--px)); min-height: 0; padding: 0; border-radius: 50%; color: var(--rc-ink-2); }
+.rc-btn.rc-iconbtn > .rc-ico { color: inherit; }
+.rc-btn.rc-iconbtn:is(:hover:not(:disabled), [aria-expanded="true"], [aria-pressed="true"]) { background: var(--rc-fill); color: var(--rc-ink); }
+
+/* 论文里的页码：左边一个小三角，指着 PDF 那一侧 */
+.rc-pgl {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline; /* 页码和同一行的字坐在一条线上，三角自己居中 */
+  flex: none;
+  color: var(--rc-ink-2);
+  font: 400 var(--f1)/var(--l1) var(--rc-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rc-pgl::before {
+  content: "";
+  width: 0;
+  height: 0;
+  align-self: center;
+  margin-right: var(--s1);
+  border: solid transparent;
+  border-width: calc(3 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)) 0;
+  border-right-color: currentColor;
+  opacity: .72;
+}
+.rc-pgl::after { content: ""; position: absolute; inset: calc(-7 * var(--px)) calc(-6 * var(--px)); } /* 好点一点 */
+.rc-pgl:hover { color: var(--rc-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* ---- 菜单 ---- */
+.rc-menu {
+  position: absolute;
+  z-index: 20;
+  width: max-content;
+  min-width: calc(216 * var(--px));
+  max-width: calc(100% - 2 * var(--s2));
+  padding: var(--s2) 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: var(--rc-r2);
+  background: var(--rc-pop);
+  box-shadow: var(--rc-lift);
+  outline: 0;
+}
+.rc-menu .rc-mi {
+  display: flex;
+  justify-content: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  height: auto;
+  min-height: calc(32 * var(--px));
+  padding: calc(5 * var(--px)) var(--s4);
+  border-radius: 0;
+  color: var(--rc-ink);
+  text-align: start;
+  white-space: normal;
+}
+.rc.rc .rc-menu .rc-mi:is(:hover, :focus-visible):not(:disabled) { background: var(--rc-fill); outline: 0; border-radius: 0; }
+.rc-menu .rc-mi:is(:hover, :focus-visible):not(:disabled) small { color: var(--rc-ink-2); }
+.rc-menu .rc-mi:disabled { color: var(--rc-ink-3); }
+.rc-menu .rc-mi > .rc-btn-t { flex: 1 1 auto; }
+.rc-menu .rc-mi small { color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); }
+.rc-menu .rc-mi[aria-checked="true"] > .rc-ico { color: var(--rc-ink); }
+.rc-mi-rec > .rc-btn-t { font-weight: 600; }
+.rc-mi.ask { color: var(--rc-err); }
+.rc-mi-text { padding: var(--s1) var(--s4); color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); overflow-wrap: anywhere; }
+.rc-mi-sep { height: 1px; margin: var(--s2) var(--s4); background: var(--rc-line); }
+.rc-mi-sec { display: contents; }
+.rc-ico-blank { visibility: hidden; }
+.rc-aihub > .rc-aihub-chev { transform: rotate(-90deg); }
+
+/* ---- 文字切换：译 | 原、译文 | 双语 | 原文 | 原表 ---- */
+.rc-seg2 { display: inline-flex; flex-wrap: wrap; gap: 0 var(--s4); }
+.rc-seg2-b { position: relative; min-height: calc(28 * var(--px)); color: var(--rc-ink-3); white-space: nowrap; }
+.rc-seg2-b::before { content: ""; position: absolute; inset: calc(-2 * var(--px)) calc(-8 * var(--px)); }
+.rc-seg2-b::after { content: ""; position: absolute; inset: auto 0 calc(1 * var(--px)); height: calc(1.5 * var(--px)); background: currentColor; transform: scaleX(0); transition: transform var(--d2) var(--rc-out); }
+.rc-seg2-b:hover { color: var(--rc-ink-2); }
+.rc-seg2-b:is([aria-pressed="true"], [aria-checked="true"]) { color: var(--rc-ink); font-weight: 600; }
+.rc-seg2-b:is([aria-pressed="true"], [aria-checked="true"])::after { transform: none; }
+
+/* ---- 问一句再做（清零、清除） ---- */
+.rc-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin: var(--s3) var(--g) 0; }
+.rc-confirm .rc-ask { flex: 1 1 auto; }
+
+/* ---- 填东西的格子（连接 AI、贴回复） ---- */
+.rc-input, .rc-pastebox, .rc-rev-ta, .rc-topic-ta {
+  width: 100%;
+  min-height: calc(36 * var(--px));
+  padding: calc(7 * var(--px)) var(--s3);
+  border-radius: var(--rc-r2);
+  background: var(--rc-dock);
+  box-shadow: inset 0 0 0 1px var(--rc-line-2);
+}
+:is(.rc-input, .rc-pastebox, .rc-rev-ta, .rc-topic-ta):is(:hover, :focus, :focus-visible) { box-shadow: inset 0 0 0 1px var(--rc-ink); }
+.rc-pastebox, .rc-rev-ta { min-height: calc(96 * var(--px)); max-height: calc(240 * var(--px)); overflow: auto; font-size: var(--f2); line-height: var(--l2); }

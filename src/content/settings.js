@@ -24,7 +24,7 @@ var RCSet = {
     if (el._sig === sig) return;
     el._sig = sig;
     el.dataset.st = kind;
-    const k = { ok: "check", off: "ring", run: "arc", warn: "warn", err: "err", edit: "dot" }[kind] || "ring";
+    const k = { ok: "check", off: "ring", run: "arc", warn: "warn", err: "alert", edit: "dot" }[kind] || "ring";
     el.replaceChildren(this.icon(view, k, "rc-s-sti"), this.E(view, "span", { class: "rc-s-stt", text }));
   },
   host(base) {
@@ -109,7 +109,7 @@ var RCSet = {
       return;
     }
     const E = (...a) => this.E(view, ...a);
-    const k = { ok: "check", err: "err", run: "arc", warn: "warn" }[kind];
+    const k = { ok: "check", err: "alert", run: "arc", warn: "warn" }[kind];
     box.replaceChildren(
       k ? this.icon(view, k, "rc-s-resi") : E("span", { class: "rc-s-resi none" }),
       E("div", { class: "rc-s-rest" }, ...lines.map((l, i) => (typeof l === "string" ? E("div", { class: i ? "rc-s-res2" : "rc-s-res1", text: l }) : l)), extra || null)
@@ -182,7 +182,7 @@ var RCSet = {
     const refresh = () => this.paintAppearance(view);
     RCTheme.attach(host, refresh);
     RCMotion.attach(host, refresh);
-    RCMotion.watchOrb(host, view.s.orbPreview);
+    RCMotion.watchOrb(host, view.s.orbPreview, view.s.orbPreview.firstElementChild);
     const h1 = host.querySelector(":scope > h1");
     if (h1 && !h1.querySelector(".rc-s-logo")) {
       h1.classList.add("rc-s-h1");
@@ -281,13 +281,12 @@ var RCSet = {
       return b;
     };
     s.rText = mrow("text", "文字模型", "核对、导读、追问");
-    s.rVision = mrow("vision", "看图模型", "读图表、翻译图里的字");
+    s.rVision = mrow("vision", "看图模型", "读图、译图里的字");
     s.rTable = mrow("table", "核对数字", "可选");
     s.edText = this.edText(view);
     s.edVision = this.edVision(view);
     s.edTable = this.edTable(view);
-    s.eds = E("div", { class: "rc-s-eds", hidden: true }, s.edText, s.edVision, s.edTable);
-    s.group = E("div", { class: "rc-s-group rc-s-models" }, s.rText, s.rVision, s.rTable, s.eds);
+    s.group = E("div", { class: "rc-s-group rc-s-models" }, s.rText, s.edText, s.rVision, s.edVision, s.rTable, s.edTable);
     return this.sec(view, "rc-s-aisec", "AI 与模型", "API,密钥,key,接口,中转站,OpenAI,服务地址,模型,文字模型,看图模型,图表,翻译,翻译成,目标语言,语言,language,温度,最长回复,附加参数,更多设置,思考,关掉思考,另一个服务,带入,Translate,MinerU,令牌,token,表格,核对数字", s.group);
   },
   // 展开哪一个编辑区（同一时间只展开一个）；focus：要不要把光标放进第一格
@@ -300,7 +299,6 @@ var RCSet = {
       row.classList.toggle("on", on);
       RCView.hide(ed, !on);
     }
-    RCView.hide(s.eds, !role);
     this.paintRows(view);
     if (role === "vision") this.paintVisionMode(view);
     if (focus && role) {
@@ -331,7 +329,7 @@ var RCSet = {
     const vm = RCFig.vmodel();
     const vb = RCFig.vbase();
     RCView.txt(s.rVision._v1, vm || "选一个能看图的模型");
-    RCView.txt(s.rVision._v2, (vb ? this.host(vb) : "与文字模型共用服务") + " · 译成" + RCFig.langInfo().ui);
+    RCView.txt(s.rVision._v2, (vb ? this.host(vb) : "同一个服务") + " · 译成" + RCFig.langInfo().ui);
     if (s.run.vision) this.st(view, s.rVision._st, "run", "测试中");
     else if (!vm) this.st(view, s.rVision._st, "off", "未设置");
     else if (vb && (s.keyV === false || ReadingCard.pref("ai.vok", false) !== true)) this.st(view, s.rVision._st, "warn", "需要密钥");
@@ -1320,23 +1318,24 @@ var RCSet = {
     });
     // 研究题目
     s.tpVal = E("span", { class: "rc-s-rv rc-s-topicv" });
-    s.tpRow = this.row(view, { cls: "rc-s-topic", title: "我的研究题目", desc: "只给“连到我的题目”这一项用", right: E("span", { class: "rc-s-rr" }, s.tpVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openTopic(view, s.tpEd.hidden) });
+    s.tpRow = this.row(view, { cls: "rc-s-topic", title: "我的研究题目", desc: "“连到我的题目”和画框架图时用", right: E("span", { class: "rc-s-rr" }, s.tpVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openTopic(view, s.tpEd.hidden) });
     s.tpRow.setAttribute("aria-expanded", "false");
     s.tpIn = this.input(view, "rc-s-topicin", { type: "text", placeholder: "一句话，例如：背景噪声怎样影响长时间阅读" });
     s.tpEd = E(
       "div",
       { class: "rc-s-sub", hidden: true },
       s.tpIn,
-      E("div", { class: "rc-s-fh", text: "保存在这台电脑上，不写进笔记。只有用“连到我的题目”时，才会带进发给 AI 的内容。" }),
+      E("div", { class: "rc-s-fh", text: "保存在这台电脑上，不写进笔记。用“连到我的题目”和画框架图时，会一起发给 AI。" }),
       E(
         "div",
         { class: "rc-s-bar" },
         RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpclear", text: "清空", onclick: () => ((s.tpIn.value = ""), s.tpIn.focus()) }),
         E("span", { class: "rc-grow" }),
         RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpno", text: "取消", onclick: () => this.openTopic(view, false) }),
-        RCView.btn(view.doc, { kind: "primary", cls: "rc-s-tpyes", text: "保存", onclick: () => this.saveTopic(view) })
+        (s.tpYes = RCView.btn(view.doc, { kind: "primary", cls: "rc-s-tpyes", text: "保存", disabled: true, onclick: () => this.saveTopic(view) }))
       )
     );
+    s.tpIn.addEventListener("input", () => (s.tpYes.disabled = s.tpIn.value.trim() === ReadingCard.topic()));
     s.tpIn.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
@@ -1364,6 +1363,7 @@ var RCSet = {
     s.tpRow.classList.toggle("open", !!on);
     if (on) {
       s.tpIn.value = ReadingCard.topic();
+      s.tpYes.disabled = true; // 改了才亮
       view.doc.defaultView.setTimeout(() => !view.dead && s.tpIn.focus(), 60);
     }
   },
@@ -1458,19 +1458,20 @@ var RCSet = {
       E("div", { class: "rc-s-color-inputs" }, s.hue, s.hex, reset), s.hex._err);
     s.colorNote = E("div", { class: "rc-s-fh rc-s-color-note", role: "status", hidden: true });
     const picker = E("div", { class: "rc-s-colors" },
-      E("div", { class: "rc-s-color-title" }, E("span", { class: "rc-s-rt", text: "强调色" }), s.accentName, s.custom),
-      E("div", { class: "rc-s-palette" }, group("rc-s-chips", "强调色预设", s.swatches)),
+      E("div", { class: "rc-s-color-title" }, E("span", { class: "rc-s-rt", text: "强调色" }), s.accentName),
+      E("div", { class: "rc-s-palette" }, group("rc-s-chips", "强调色预设", s.swatches), s.custom),
       s.customEd, s.colorNote);
-    s.glowName = E("span", { class: "rc-s-rd" });
-    s.orbPreview = E("span", { class: "rc-s-preview-ball", "data-state": "idle", "aria-hidden": "true" },
-      E("i", { class: "rc-liquid" }), E("i", { class: "rc-eyes" }));
-    const preview = E("div", { class: "rc-s-preview" },
-      E("div", { class: "rc-s-preview-head" },
-        E("span", { class: "rc-s-preview-time" }, E("strong", { text: "16" }), E("span", { text: ":" }), "13"),
-        E("span", { class: "rc-s-preview-over", text: "超 1 分" })),
-      E("div", { class: "rc-s-preview-card" }, E("strong", { text: "3" }), "在哪里、谁、多少人、什么时候？"),
-      E("div", { class: "rc-s-preview-head" }, s.orbPreview, s.glowName));
-    const orbNames = { flow: "流光（默认）", auto: "跟着强调色", custom: "自己选颜色" };
+    // 换颜色、换小球时先在这里看：小球是活的，右边是正在写的那一问
+    s.orbPreview = E("span", { class: "rc-s-preview-ball", "data-state": "idle" }, RCView.orb(view.doc));
+    const preview = E("div", { class: "rc-s-preview", "aria-hidden": "true" },
+      s.orbPreview,
+      E("div", { class: "rc-s-preview-card" },
+        E("div", { class: "rc-s-preview-rail" }, E("i"), E("i"), E("i"), E("i")),
+        E("div", { class: "rc-s-preview-stage" },
+          E("b", { text: "第 3 问" }),
+          E("div", { class: "rc-s-preview-q", text: "在哪里、谁、多少人？" }),
+          E("div", { class: "rc-s-preview-a" }, "一间模拟咖啡馆，40 名大学生", E("i")))));
+    const orbNames = { flow: "默认", auto: "跟着强调色", custom: "自己选颜色" };
     s.orbs = Object.entries(orbNames).map(([id, name]) =>
       E("button", { class: "rc-s-orb", type: "button", role: "radio", "data-orb": id, text: name,
         onclick: () => ReadingCard.setPref("orb.color", id) }));
@@ -1485,7 +1486,7 @@ var RCSet = {
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
     return this.sec(view, "rc-s-appearance", "外观", "强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
-      E("div", { class: "rc-s-group" }, E("div", { class: "rc-s-color-row" }, picker, preview),
+      E("div", { class: "rc-s-group" }, preview, picker,
         this.row(view, { cls: "rc-s-orb-row", title: "AI 小球",
           right: E("div", { class: "rc-s-color-inputs" }, group("rc-s-chips", "AI 小球", s.orbs), s.orbCustom) }),
         this.row(view, { cls: "rc-s-orb-follow", title: "眼睛跟着鼠标", right: s.orbFollow }),
@@ -1515,7 +1516,6 @@ var RCSet = {
       s.orbCustom.style.setProperty(i ? "--rc-s-last" : "--rc-s-first", orb.pair[i]);
     });
     s.orbFollow._set(orb.follow);
-    RCView.txt(s.glowName, orb.choice === "flow" ? "流光" : s.orbs.find(b => b.dataset.orb === orb.choice).textContent);
     RCView.attr(s.custom, "aria-pressed", String(custom));
     RCView.attr(s.custom, "aria-expanded", String(!s.customEd.hidden));
     if (view.doc.activeElement !== s.hex) s.hex.value = hex;
@@ -1687,7 +1687,7 @@ Object.assign(RCView.ICONS, {
   ring: ["M8 2.75a5.25 5.25 0 1 0 0 10.5 5.25 5.25 0 1 0 0-10.5z"],
   arc: ["M8 2.75a5.25 5.25 0 0 1 5.25 5.25"],
   warn: ["M8 2.6l5.6 9.8H2.4zM8 6.6v2.6M8 11h.01"],
-  err: ["M8 2.75a5.25 5.25 0 1 0 0 10.5 5.25 5.25 0 1 0 0-10.5zM8 5.2v3.3M8 10.8h.01"],
+  alert: ["M8 2.75a5.25 5.25 0 1 0 0 10.5 5.25 5.25 0 1 0 0-10.5zM8 5.2v3.3M8 10.8h.01"],
   dot: ["M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z", 1],
   out: ["M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.5 2.5l-6 6"],
 });

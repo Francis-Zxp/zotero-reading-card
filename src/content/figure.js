@@ -787,6 +787,7 @@ Object.assign(RCFig, {
   offer(view, ann, ask, allowAuto = true) {
     if (view.dead) return;
     if (!this.ready()) return RCPane.open(RCAI.ready() ? "vmodel" : "base");
+    RCChat.bring(view);
     const src = { ann, page: ann.annotationPageLabel, label: this.annLabel(ann) };
     if (allowAuto && ReadingCard.pref("fig.autoRead", false) && !ReadingCard.pref("fig.needsConfirm", false)) return this.start(view, src, { ask });
     const E = (...a) => RCView.el(view.doc, ...a);
@@ -833,6 +834,8 @@ Object.assign(RCFig, {
       id: (RCChat._seq = (RCChat._seq || 0) + 1),
       itemID: item.id,
       task: "figure",
+      by: RCChat.who(view),
+      asker: RCChat.who(view),
       pending: o.question || "",
       title: "图表：" + label,
       model: this.vmodel(),
@@ -1093,7 +1096,7 @@ Object.assign(RCFig, {
     if (!src.attID || !Number.isInteger(src.position?.pageIndex)) return RCView.el(view.doc, "span", { text: src.label });
     return RCView.btn(view.doc, { cls: "rc-fig-source", kind: "ghost", text: src.label,
       title: src.row?.join(" | ") || "定位原图表",
-      onclick: () => RCChat.go({ att: Zotero.Items.get(src.attID) }, { position: src.position }) });
+      onclick: () => RCChat.go({ att: Zotero.Items.get(src.attID) }, { position: src.position }, view) });
   },
 
   /* ---- 框对准原文 ----
@@ -1577,7 +1580,7 @@ Object.assign(RCFig, {
       let s = "";
       if (!n) s = "MinerU 又读了一遍数字，每个都一样。";
       else {
-        const part = [fixed && `${fixed} 个已按原图改好（蓝字）`, chosen && `${chosen} 个你选过了`, left && `${left} 个还没定（浅黄底），点它看两种读法`].filter(Boolean);
+        const part = [fixed && `${fixed} 个已按原图改好（蓝字）`, chosen && `${chosen} 个你选过了`, left && `${left} 个还没定（蓝点线），点它看两种读法`].filter(Boolean);
         s = `${n} 个数两次读得不一样：${part.join("，")}。`;
       }
       if (F.cmp.only.length) s += ` 另有 ${F.cmp.only.length} 个数只有一边读到（行列可能没对齐）。`;
@@ -1741,7 +1744,8 @@ Object.assign(RCFig, {
     const att = Zotero.Items.get(reader.itemID);
     const item = att && (ReadingCard.target ? ReadingCard.target(att) : att.parentItem || att);
     const views = item ? [...((ReadingCard._views && ReadingCard._views.get(item.id)) || [])].filter((v) => !v.dead) : [];
-    const v = views.find((x) => x.body && x.body.closest && x.body.closest("#zotero-context-pane")) || views[0];
+    // 同一篇开在两个窗口：在哪个窗口点的，就读进哪个窗口的卡
+    const v = views.find((x) => (x.host?.tabID || x.host?.dataset?.tabId) === reader.tabID) || views.find((x) => x.body && x.body.closest && x.body.closest("#zotero-context-pane")) || views[0];
     if (!v) {
       Zotero.alert(null, "读论文提问卡", "先在阅读器右边打开这篇的提问卡，再点一次。");
       return;
@@ -1754,7 +1758,7 @@ Object.assign(RCFig, {
     const pdf = item && (await ReadingCard.pdfFor(item, view.body));
     if (view.dead) return;
     const ann = pdf && pdf.att ? this.lastImageAnn(pdf.att) : null;
-    if (!ann) return RCView.feed(view, "先用阅读器工具栏的“选择区域”框住一张图或表，再点“读图表”。也可以在框好的那一块上点右键，选“翻译这张图 / 表”。", false, true);
+    if (!ann) return RCView.feed(view, "先用阅读器工具栏的“选择区域”框住一张图或表，再点一次。也可以在框好的那一块上点右键，选“翻译这张图 / 表”。", false, true);
     return this.offer(view, ann, ask, allowAuto);
   },
 
@@ -1795,13 +1799,14 @@ Object.assign(RCFig, {
       });
       if (node.classList.contains("rc-figd")) copy.style.border = "1px solid currentColor";
       if (node.classList.contains("dim")) {
-        copy.style.outline = "1px dashed currentColor";
-        copy.style.outlineOffset = "-1px";
+        copy.style.textDecoration = "underline dotted 1px"; // 不画框：框线会从字和“?”中间穿过
+        copy.style.textUnderlineOffset = "2px";
+        copy.style.overflow = "visible";
         const q = doc.createElement("span");
         q.textContent = "?";
         // 阅读器没有侧栏的 .dim::after，圈线跟着 PDF 的字色走。
         Object.assign(q.style, {
-          flex: "none", marginLeft: "3px", width: "13px", height: "13px", boxSizing: "border-box",
+          position: "absolute", left: "calc(100% + 1px)", top: "50%", transform: "translateY(-50%)", backgroundColor: bg, width: "13px", height: "13px", boxSizing: "border-box",
           border: "1px solid currentColor", borderRadius: "50%", fontSize: "10px", lineHeight: "11px",
           textAlign: "center", writingMode: "horizontal-tb", pointerEvents: "none",
         });
@@ -2002,7 +2007,7 @@ Object.assign(RCFig, {
   paintHead(view, th) {
     const F = th.fig;
     const name = this.name(F.src, F.res);
-    RCView.txt(view.chatT, name + (F.src.page ? " · 第 " + F.src.page + " 页" : ""));
+    RCView.txt(view.chatT, name + (F.src.page ? " · p." + F.src.page : ""));
     const old = view.chat.querySelector(".rc-fig-tools");
     if (old?._thread === th.id) return;
     old?.remove();
@@ -2123,6 +2128,9 @@ Object.assign(RCFig, {
       else original?.remove(); // 图里有框时原文已经在对照列表中。
       kids.push(cap);
     }
+    // 译 | 原 贴着图的下沿：和图题一行；没有图题就和“原文对照”一行。抽屉头上只留题目、模型、放大和收起
+    const seg = tools.querySelector(".rc-seg2"), beside = seg && kids.at(-1)?.matches(".rc-fig-cap") && kids.pop();
+    if (beside) kids.push(E("div", { class: "rc-fig-row" }, beside, seg));
     if (R.table) kids.push(this.tableView(view, th, false, expand));
     if (R.quality && R.quality !== "clear") kids.push(E("div", { class: "rc-fig-q", text: "看图模型说这张图" + (R.quality === "blurry" ? "有点糊" : "分辨率低") + "，读出来的字要对照原图。" }));
     const ms = th.turns.find((t) => t.fig === "res").ms || 0;
@@ -2141,7 +2149,7 @@ Object.assign(RCFig, {
       if (F.details) RCMotion.wipe(detail);
     });
     paint();
-    kids.push(toggle, detail);
+    kids.push(seg && !beside ? E("div", { class: "rc-fig-row" }, toggle, seg) : toggle, detail);
     box.replaceChildren(...kids);
   },
   // 图题：译文为主，原文小字在下
@@ -2381,7 +2389,8 @@ Object.assign(RCFig, {
     const tbl = !!opt.table;
     const all = opt.labels || [...R.labels, ...(R.caption && R.caption.box ? [R.caption] : [])];
     const key = tbl ? "tui" : "ui";
-    const st = (F[key] = F[key] || { show: "zh", list: false });
+    const kept = (F[key] = F[key] || { show: "zh", list: false });
+    const st = big ? { ...kept } : kept; // 放大窗口自己切译文和原图，不牵动侧栏和 PDF 上的
     const box = E("div", { class: "rc-figv" + (big ? " rc-figv-big" : "") + (tbl ? " rc-figv-tbl" : "") });
     const img = E("img", { class: "rc-figv-img", alt: F.label, src: F.data, draggable: "false" });
     const ov = E("div", { class: "rc-figv-ov", "aria-hidden": "true" });
@@ -2709,6 +2718,9 @@ Object.assign(RCFig, {
         render: (doc) => {
           doc.title = th.title;
           const host = doc.getElementById("rc-big");
+          // 这个窗口有自己的根字号：跟着主窗口里提问卡的大小
+          const main = RCAI.win(), pane = main.document.getElementById("zotero-context-pane");
+          host.style.setProperty("--px", ((pane && parseFloat(main.getComputedStyle(pane).fontSize)) || 13) / 13 + "px");
           RCMotion.attach(host);
           doc.defaultView.addEventListener("unload", () => RCMotion.detach(host), { once: true });
           const view = { doc, timers: new Set(), dead: false, big: true };
@@ -2851,7 +2863,7 @@ Object.assign(RCFig, {
       act = F.mineru.kind === "mineru-token" ? RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-fix", text: "去设置", onclick: () => RCPane.open("mtoken") }) : RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", icon: "update", text: "再核对一次", title: why, onclick: () => this.checkNumbers(view, th) });
     } else {
       s = "数字是看图模型读的。";
-      act = RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", icon: "check", text: "用 MinerU 核对数字", title: why, onclick: () => this.checkNumbers(view, th) });
+      act = RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", text: "用 MinerU 核对数字", title: why, onclick: () => this.checkNumbers(view, th) });
     }
     RCView.txt(say, s);
     if (act) chkRow.append(act);
@@ -2942,111 +2954,7 @@ Object.assign(RCFig, {
   },
 });
 
-/* ---- Zotero 设置 → 读论文提问卡：图表助手一节（看图模型、MinerU 令牌） ---- */
 Object.assign(RCFig, {
-  paneSection(view) {
-    const doc = view.doc;
-    const E = (...a) => RCView.el(doc, ...a);
-    const B = (o) => RCView.btn(doc, o);
-    const field = (label, input, side) => E("div", { class: "rc-f" }, E("div", { class: "rc-f-top" }, E("span", { class: "rc-f-l", text: label }), side || null), input);
-    view.vModel = E("input", { class: "rc-input rc-v-model", type: "text", spellcheck: "false", autocomplete: "off", placeholder: "能看图的模型，例如 Gemini、GPT、Qwen-VL", "aria-label": "看图模型" });
-    view.vModel.value = this.vmodel();
-    view.vModels = E("div", { class: "rc-c-models", role: "listbox", "aria-label": "模型", hidden: true });
-    view.vList = B({ kind: "ghost", cls: "rc-c-list rc-v-list", icon: "list", text: "列表", title: "问这个服务有哪些模型", onclick: () => this.paneList(view) });
-    view.vStatusT = E("div", { class: "rc-c-status-t" });
-    view.vStatus = E("div", { class: "rc-c-status", role: "status", "aria-live": "polite", hidden: true }, view.vStatusT);
-    view.vYes = B({ kind: "primary", cls: "rc-v-yes", icon: "image", text: "测试看图并保存", onclick: () => this.paneTest(view) });
-    view.mToken = E("input", { class: "rc-input rc-c-key rc-m-token", type: "password", spellcheck: "false", autocomplete: "off", placeholder: "可选", "aria-label": "MinerU 令牌" });
-    view.mStatusT = E("div", { class: "rc-c-status-t" });
-    view.mStatus = E("div", { class: "rc-c-status", role: "status", "aria-live": "polite", hidden: true }, view.mStatusT);
-    view.mOff = B({ kind: "ghost", cls: "rc-m-off", text: "删掉令牌", hidden: true, onclick: () => this.paneToken(view, "", true) });
-    view.mYes = B({ cls: "rc-m-yes", icon: "check", text: "保存令牌", onclick: () => this.paneToken(view, view.mToken.value.trim()) });
-    const say = (el, t, text, kind) => {
-      RCView.txt(t, text);
-      RCView.hide(el, !text);
-      el.className = "rc-c-status" + (kind ? " " + kind : "");
-    };
-    view._vsay = (text, kind) => say(view.vStatus, view.vStatusT, text, kind);
-    view._msay = (text, kind) => say(view.mStatus, view.mStatusT, text, kind);
-    view.vModel.addEventListener("input", () => {
-      view.vYes.classList.add("rc-primary");
-      this.paneOpts(view);
-    });
-    view.vModel.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
-        e.preventDefault();
-        this.paneTest(view);
-      }
-    });
-    if (this.vmodel()) {
-      view.vYes.classList.remove("rc-primary");
-      view._vsay(`在用：${this.vmodel()}`, "ok");
-    }
-    if (typeof RCMinerU !== "undefined")
-      RCMinerU.token()
-        .then((t) => {
-          if (view.dead) return;
-          if (t) {
-            view.mToken.placeholder = "已保存（不改就留空）";
-            RCView.hide(view.mOff, false);
-          }
-        })
-        .catch(() => {});
-    return E(
-      "section",
-      { class: "rc-pref-sec" },
-      E("h2", { class: "rc-pref-t", text: "图表助手" }),
-      E("p", { class: "rc-pref-d", text: "在阅读器里用“选择区域”框住一张图或表，右键选“翻译这张图 / 表”：看图模型读出里面的字、翻译好，盖在图上原来的位置；表格上点“用 MinerU 核对数字”才再读一遍数字。用的是上面同一个服务和密钥。" }),
-      E(
-        "div",
-        { class: "rc-conn" },
-        field("看图模型", view.vModel, view.vList),
-        view.vModels,
-        view.vStatus,
-        E("div", { class: "rc-row rc-c-act" }, E("span", { class: "rc-grow" }), view.vYes)
-      ),
-      E(
-        "div",
-        { class: "rc-conn" },
-        field("MinerU 令牌（表格逐格核对，可选）", view.mToken),
-        E("div", { class: "rc-c-note rc-m-up", text: "填了以后，你框的表格图片会上传到 mineru.net。" }),
-        E("div", { class: "rc-c-note", text: "在 mineru.net 的“API 管理”里申请，免费，每天 1000 页。表格会让 MinerU 再读一遍，和看图模型逐格对照；读得不一样的格子，再请看图模型看图复核。令牌存在 Zotero 的密码库里（和它存其他登录信息的地方一样）。" }),
-        view.mStatus,
-        E("div", { class: "rc-row rc-c-act" }, view.mOff, E("span", { class: "rc-grow" }), view.mYes)
-      )
-    );
-  },
-  async paneList(view) {
-    const c = RCAI.cfg();
-    if (!c.ok) return view._vsay("先在上面连接好服务。", "err");
-    view._vsay("正在问有哪些模型…", "run");
-    try {
-      view._vmodels = await RCAI.models(c, await RCAI.key(c.base));
-      if (view.dead) return;
-      view._vsay(`有 ${view._vmodels.length} 个模型。输入几个字可以筛。`, "");
-      this.paneOpts(view, true);
-    } catch (e) {
-      if (!view.dead) view._vsay(e.message, "err");
-    }
-  },
-  paneOpts(view, open) {
-    const list = view._vmodels;
-    if (!list || !list.length) return RCView.hide(view.vModels, true);
-    if (!open && view.vModels.hidden) return;
-    const q = view.vModel.value.trim().toLowerCase();
-    const hit = list.filter((m) => !q || m.toLowerCase().includes(q)).slice(0, 60);
-    view.vModels.replaceChildren(
-      ...hit.map((m) =>
-        RCView.el(view.doc, "button", { type: "button", class: "rc-c-mopt", role: "option", text: m, onclick: () => {
-          view.vModel.value = m;
-          RCView.hide(view.vModels, true);
-          view.vYes.classList.add("rc-primary");
-          view.vModel.focus();
-        } })
-      )
-    );
-    RCView.hide(view.vModels, !hit.length);
-  },
   // 测试看图：画一张小图（一行横字、一行竖字），请模型读，读得出就存下模型名
   testImage(doc) {
     const c = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -3071,47 +2979,5 @@ Object.assign(RCFig, {
     g.lineTo(460, 180);
     g.stroke();
     return c.toDataURL("image/png");
-  },
-  async paneTest(view) {
-    const model = view.vModel.value.trim();
-    if (!RCAI.ready()) return view._vsay("先在上面连接好服务。", "err");
-    if (!model) return view._vsay("填上能看图的模型名，或者点“列表”选一个。", "err");
-    const seq = (view._vseq = (view._vseq || 0) + 1);
-    view.vYes.disabled = true;
-    view._vsay("正在发一张小图试试…", "run");
-    try {
-      const t0 = Date.now();
-      const r = await this.see(this.testImage(view.doc), this.PROMPT_READ, { model, max: 2048 });
-      if (view.dead || seq !== view._vseq) return;
-      const got = this.norm(this.json(r.text), 480, 240);
-      const texts = got.labels.map((x) => x.text).join(" ");
-      const ok = /reading/i.test(texts) || /noise/i.test(texts);
-      if (!ok) throw Object.assign(new Error("模型回了话，但没读出图里的字。它可能看不了图：换一个能看图的模型。"), { rcKind: "fig-see" });
-      RCAI.rememberModel("vmodel", model);
-      ReadingCard.setPref("ai.vmodel", model);
-      const vert = got.labels.some((x) => /noise/i.test(x.text) && (x.angle === 90 || x.angle === -90));
-      view._vsay(`看得到 · 读出 ${got.labels.length} 段字${vert ? "，竖着的字也认出来了" : ""} · ${((Date.now() - t0) / 1000).toFixed(1)} 秒。已保存。`, "ok");
-      view.vYes.classList.remove("rc-primary");
-    } catch (e) {
-      if (!view.dead && seq === view._vseq) view._vsay(e.message || String(e), "err");
-    } finally {
-      if (!view.dead) view.vYes.disabled = false;
-    }
-  },
-  async paneToken(view, t, del) {
-    if (typeof RCMinerU === "undefined") return view._msay("MinerU 的部分没读进来。", "err");
-    if (del) {
-      await RCMinerU.setToken("");
-      view.mToken.value = "";
-      view.mToken.placeholder = "可选";
-      RCView.hide(view.mOff, true);
-      return view._msay("令牌删掉了。表格只用看图模型读一遍。", "");
-    }
-    if (!t) return view._msay("填上令牌再保存。", "err");
-    await RCMinerU.setToken(t);
-    view.mToken.value = "";
-    view.mToken.placeholder = "已保存（不改就留空）";
-    RCView.hide(view.mOff, false);
-    view._msay("令牌存好了。下次读表格时会请 MinerU 再读一遍。", "ok");
   },
 });

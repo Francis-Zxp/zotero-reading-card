@@ -138,17 +138,20 @@ var RCTheme = (() => {
     }
     return { choice, colors, pair, follow: read("follow", true) !== false };
   }
-  function paintOrb(el, { colors, choice }) {
-    const put = (name, value) => el.style.setProperty("--rc-" + name, value);
-    colors.forEach((value, i) => put("orb-" + (i + 1), value));
-    put("orb-blue", choice === "flow" ? "#3868FF" : neighbour(colors[0], 9));
-    put("orb-magenta", choice === "flow" ? "#DA39F8" : neighbour(colors[2], -9));
-    // 眼睛紧邻固定的反差描边，任意自选色从它下面经过时都能看清。
-    for (const suffix of ["", "-dark"]) {
-      const darkInk = choice === "flow" ? !suffix : luminance(colors[1]) >= .19;
-      put("eye" + suffix, darkInk ? "#0B1220" : "#FFFFFF");
-      put("eye-edge" + suffix, darkInk ? "#FFFFFF" : "#20243D");
-    }
+  // 把颜色写到小球上。默认那套在 orb.css，不用写
+  function paintOrb(el, o = orbOptions()) {
+    const five = blob(o);
+    const put = (name, value) => value ? el.style.setProperty(name, value) : el.style.removeProperty(name);
+    for (let i = 0; i < 5; i++) put("--orb-" + (i + 1), five?.[i]);
+    put("--orb-eye", five && luminance(five[2]) >= .45 ? "#10142A" : ""); // 自己选的颜色很亮时，白眼睛看不见，换成深的
+  }
+  /* 1.7：小球换成一团会变形的光，要五个颜色（亮 → 主色 → 暖）。默认那套写在 orb.css；
+     跟随强调色、或自己选了两端颜色时，从那三个颜色推出来 */
+  function blob(o = orbOptions()) {
+    if (o.choice === "flow") return null;
+    const mix = (a, b, t) => pack(rgb(a).map((v, i) => (v + (rgb(b)[i] - v) * t) / 255));
+    const [a, b, c] = o.colors;
+    return [mix(a, "#FFFFFF", .22), mix(a, b, .35), b, c, mix(c, "#FFFFFF", .38)];
   }
   function compute(value) {
     const v = hex(value);
@@ -179,5 +182,5 @@ var RCTheme = (() => {
     observers.set(root, observer);
     paint();
   }
-  return { presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb };
+  return { presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb, blob };
 })();
