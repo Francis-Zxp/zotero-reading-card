@@ -39,17 +39,18 @@
 .rc.narrow .rc-main[data-act="check"] > .rc-ico { display: block; }
 .rc.narrow .rc-main[data-act="check"] > .rc-btn-t { display: none; }
 
-/* 发送键的白箭头始终用浅色背景那套深强调色垫底。 */
+/* 看得见的圆 28，和小球一样大；四周透明的 4 仍然点得到。
+   发送键的白箭头始终用浅色背景那套深强调色垫底。 */
 .rc .rc-dock-bar > .rc-btn.rc-iconbtn.rc-send {
-  width: var(--rc-round); height: var(--rc-round); padding: 0; border-radius: 50%;
-  background: var(--rc-fill-2); color: var(--rc-ink-2); box-shadow: none; overflow: visible;
+  width: var(--rc-round); height: var(--rc-round); padding: 4px; border-radius: 50%; /* 按得到的范围 36，看得见的圆 28 */
+  background: var(--rc-fill-2) content-box; color: var(--rc-ink-2); box-shadow: none; overflow: visible;
   transition: transform 160ms cubic-bezier(.2,0,0,1);
 }
-.rc-send::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; background: var(--rc-accent-ink-light, #b94a0a); transition: opacity 160ms; }
+.rc-send::before { content: ""; position: absolute; inset: 4px; border-radius: inherit; opacity: 0; background: var(--rc-accent-ink-light, #b94a0a); transition: opacity 160ms; }
 .rc .rc-dock-bar > .rc-btn.rc-iconbtn.rc-send[aria-disabled="false"] { color: white; }
 .rc-send[aria-disabled="false"]::before { opacity: 1; }
-.rc-send > .rc-ring { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); stroke: var(--rc-accent-t); stroke-width: 1.25; }
-.rc-send > .rc-ico { position: relative; width: calc(var(--rc-round) * .56); height: calc(var(--rc-round) * .56); }
+.rc-send > .rc-ring { inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); stroke: var(--rc-accent-t); stroke-width: 1.25; }
+.rc-send > .rc-ico { position: relative; width: 16px; height: 16px; }
 .rc-send > .rc-ico path:first-child { transform-origin: 8px 8px; transform: scale(.167, 1.16); }
 .rc-send .rc-wing { stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; transform-origin: 8px 3.25px; transform: rotate(45deg); }
 .rc-send .rc-wing:last-child { transform: rotate(135deg); }
@@ -180,8 +181,8 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-chat-tools > .rc-btn.rc-iconbtn:not(:hover) { background: none; }
 .rc-chat-h .rc-iconbtn > .rc-ico { width: 18px; height: 18px; }
 .rc-chat-t { min-width: min(4em, 30%); font-size: calc(15 * var(--px)); font-weight: 600; }
-.rc-chat-big path { transform-origin: 4px 4px; }
-.rc-chat-big[aria-pressed="true"] path { transform: translate(1px, 1px) rotate(180deg); }
+.rc-chat-big path { transform-origin: 4.25px 4.25px; }
+.rc-chat-big[aria-pressed="true"] path { transform: rotate(180deg); }
 .rc[data-rc-motion="rich"] .rc-chat-big path { transition: transform 260ms cubic-bezier(.32,.72,0,1); }
 .rc-chat-h .rc-btn.rc-conn-btn { flex: 0 1 auto; gap: 2px; min-width: 48px; height: 36px; min-height: 36px; padding: 0 4px 0 10px; border-radius: 999px; font-size: var(--f1); color: var(--rc-ink-2); }
 .rc-chat-tools > .rc-btn:hover:not(:disabled) { background: var(--rc-fill); }

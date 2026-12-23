@@ -23,7 +23,7 @@
   const label = (x, y, text, attr) => ({ tag: "text", attrs: { x, y, "font-size": "16", fill: "#5B616E", ...attr }, children: [text] });
   function sheet(svg, prefix) {
     const tree = S.tree(svg, prefix);
-    if (!tree) throw new Error("没有读到完整、安全的 SVG，请再画一次。");
+    if (!tree) throw new Error(String(svg || "").trim() ? "没有读到完整、安全的 SVG，请再画一次。" : "模型这次什么也没写，图没有动，请再画一次。");
     const [x, y, w, h] = tree.attrs.viewBox.split(/[,\s]+/).map(Number);
     let footer = mark;
     for (const part of [tree, ...tree.children.filter(n => n.tag === "g")]) {

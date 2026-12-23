@@ -270,7 +270,7 @@
     const inverse = svg.getScreenCTM().inverse(), texts = [], figures = [], issues = [];
     const style = el => win.getComputedStyle(el);
     const visible = el => !el.closest("defs,symbol,marker,clipPath") && style(el).display !== "none" && style(el).opacity !== "0";
-    const values = new Set(numbers(paperText).map(numberKey)), missing = new Set();
+    const values = new Set([...numbers(paperText).map(numberKey), ...(root.AtlasAsk?.spelled(paperText) || []).map(String)]), missing = new Set();
     for (const el of svg.querySelectorAll("text")) {
       if (!visible(el) || !el.textContent.trim()) continue;
       const m = inverse.multiply(el.getScreenCTM()), b = box(el, m);

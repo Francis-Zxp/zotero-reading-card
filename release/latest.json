@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.9.1",
- "file": "reading-card-1.9.1.xpi",
- "sha256": "2dc1a359a93f95f15cf1093e629d079879ebe7bf73237273c36a40c37bf9c56d",
- "size": 751155,
+ "version": "1.9.2",
+ "file": "reading-card-1.9.2.xpi",
+ "sha256": "ac8dcb883f46513451ec1eb5c73e03635b26a1f1be7720369fadbc2179a6136d",
+ "size": 764829,
  "minZotero": "7.0",
- "date": "2026-12-23T23:06:43+0900",
- "notes": "AI 对话重新排版，说一句就按颜色标 PDF，研究框架图有极简灰和插图两种画法，玻璃换成真折射",
+ "date": "2026-12-24T03:39:46+0900",
+ "notes": "加了「清理…」能撤销，论文图页直接选画图模型，图标和间距修整，修好几处标注和核对的毛病",
  "history": [
+  {
+   "version": "1.9.1",
+   "file": "reading-card-1.9.1.xpi",
+   "sha256": "2dc1a359a93f95f15cf1093e629d079879ebe7bf73237273c36a40c37bf9c56d",
+   "size": 751155
+  },
   {
    "version": "1.9.0",
    "file": "reading-card-1.9.0.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.6.3.xpi",
    "sha256": "de387cce25d18cbb73dd1bf89b48cc14ee97530cb75f53a84f58061ee952f607",
    "size": 397279
-  },
-  {
-   "version": "1.6.2",
-   "file": "reading-card-1.6.2.xpi",
-   "sha256": "6aaaccbb0d9915e3e2738a0aa4750186c66a284b4d030a080e806320b7f1bc45",
-   "size": 386983
   }
  ]
 }

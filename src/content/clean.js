@@ -1,0 +1,1157 @@
+/* 读论文提问卡 1.9.2：清理这一篇（清点、备份、清理、10 分钟内跨篇撤销）。
+   对外只留 RCClean；卡片弹层与坞上撤销条共用 ReadingCard 的数据、AI 对话、指正账本和论文图接口。 */
+var RCClean = {
+  TTL: 10 * 60 * 1000,
+  _undo: new Map(), // itemID -> { itemID, lib, key, at, file, label, picks, timer }
+  _busy: new Set(), // 防止同一条目在清/撤期间重入
+
+  dir() {
+    return PathUtils.join(ReadingCard.backupDir(), "cleaned");
+  },
+
+  // 备份留 90 天，过了自己清掉
+  async prune() {
+    try {
+      const old = Date.now() - 90 * 864e5;
+      for (const p of await IOUtils.getChildren(this.dir())) {
+        const at = Number(PathUtils.filename(p).split("_")[2]);
+        if (at > 0 && at < old) await IOUtils.remove(p, { ignoreAbsent: true });
+      }
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+
+  clone(v) {
+    return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  },
+
+  noteTags() {
+    const idx = typeof RCAir !== "undefined" && RCAir.INDEX_TAG ? RCAir.INDEX_TAG : "AI指正索引";
+    const names = typeof RCAtlas !== "undefined" && RCAtlas.NAMES ? Object.values(RCAtlas.NAMES) : ["结果总览图", "研究框架图"];
+    return new Set(["AI解答", idx, ...names, "框架图"]);
+  },
+
+  async flush(item) {
+    const views = [...(ReadingCard._views?.get(item.id) || [])].filter((v) => !v.dead);
+    for (const v of views) {
+      const act = v.doc?.activeElement;
+      if (act && (v.list?.contains(act) || v.dList?.contains(act))) {
+        v.composing = null;
+        try {
+          act.blur();
+        } catch (e) {}
+      }
+      RCView.settleAll?.(v, false);
+    }
+    try {
+      await ReadingCard.flush(item);
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+
+  fmtMin(ms) {
+    const m = RCData.minutes(ms);
+    if (m >= 60) return `${Math.floor(m / 60)} 小时${m % 60 ? " " + (m % 60) + " 分" : ""}`;
+    if (m >= 1) return `${m} 分`;
+    return "不到 1 分";
+  },
+
+  isAINote(item, n) {
+    if (!n || n.deleted || !n.isNote?.() || n.parentItemID !== item.id) return false;
+    // 提问卡自己的笔记和冲突副本必须留在条目下，不能放进回收站。
+    if (n.hasTag?.(ReadingCard.TAG) || ReadingCard.ownsNote?.(item, n)) return false;
+    const tags = this.noteTags();
+    for (const tag of tags) if (n.hasTag?.(tag)) return true;
+    return false;
+  },
+
+  serializeThread(th) {
+    if (!th) return null;
+    const fig = th.fig ? {
+      label: th.fig.label || "",
+      lang: th.fig.lang || null,
+      data: th.fig.data || "",
+      patchFile: th.fig.patchFile || "",
+      patchRev: th.fig.patchRev || "",
+      patchLine: th.fig.patchLine || "",
+      patchEmpty: th.fig.patchEmpty || "",
+      res: th.fig.res ? this.clone(th.fig.res) : null,
+      undo: th.fig.undo ? this.clone(th.fig.undo) : null,
+      choices: th.fig.choices ? this.clone(th.fig.choices) : null,
+      mode: th.fig.mode || "",
+      sel: th.fig.sel ?? -1,
+      src: th.fig.src ? { page: th.fig.src.page, pageIndex: th.fig.src.pageIndex, rect: th.fig.src.rect, annKey: th.fig.src.ann?.key || "", annLib: th.fig.src.ann?.libraryID || 0 } : null,
+    } : null;
+    return {
+      itemID: th.itemID,
+      task: th.task || "",
+      title: th.title || "",
+      cite: th.cite || "",
+      model: th.model || "",
+      host: th.host || "",
+      at: th.at || 0,
+      scope: th.scope || "",
+      questionCount: th.questionCount || 0,
+      attID: th.att?.id || 0,
+      status: th.status || "done",
+      saved: th.saved || 0,
+      noteID: th.noteID || 0,
+      noteSaved: th.noteSaved || 0,
+      noteErr: th.noteErr || "",
+      cleared: !!th.cleared,
+      lost: th.lost ? this.clone(th.lost) : null,
+      off: th.off ? this.clone(th.off) : null,
+      pending: th.pending || "",
+      unsent: th.unsent || "",
+      turns: this.clone(th.turns || []),
+      msgs: this.clone(th.msgs || []),
+      plan: th.plan ? this.clone(th.plan) : null,
+      fig,
+    };
+  },
+
+  restoreThread(raw) {
+    const th = this.clone(raw);
+    if (th.attID) th.att = Zotero.Items.get(th.attID) || null;
+    if (th.fig?.src?.annKey && th.fig.src.annLib) {
+      th.fig.src.ann = Zotero.Items.getByLibraryAndKey(th.fig.src.annLib, th.fig.src.annKey) || th.fig.src;
+    }
+    return th;
+  },
+
+  /* 清点这一篇里 7 类（拆成 9 行）有哪些、各有多少、是不是正忙着。只读，不改动任何数据。 */
+  async inspect(item) {
+    const card = await ReadingCard.load(item);
+    const d = card.data;
+    const now = Date.now();
+    const runPass = RCData.runningPass(d);
+    const regular = !!item.isRegularItem?.();
+
+    const atts = regular
+      ? (await ReadingCard.children(item, "attachments")).map((id) => Zotero.Items.get(id)).filter((a) => a && !a.deleted)
+      : item.isAttachment?.() && !item.deleted ? [item] : [];
+    const notes = regular
+      ? (await ReadingCard.children(item, "notes")).map((id) => Zotero.Items.get(id)).filter((n) => n && !n.deleted)
+      : [];
+
+    const rows = [];
+
+    // 1. 第一遍、第二遍、第三遍
+    for (const p of RC_PASSES) {
+      const n = p.n;
+      let qCount = 0;
+      const usedVals = new Set(Object.values(d.used || {}));
+      for (const k of p.fields) {
+        const f = d.f[k] || {};
+        const has =
+          (typeof f.mine === "string" && f.mine.trim()) ||
+          (typeof f.src === "string" && f.src.trim()) ||
+          (k === "q7" && Array.isArray(f.choice) && f.choice.length > 0) ||
+          !!d.ok[k] ||
+          RCData.isNA(d, k) ||
+          !!d.f.ai?.q?.[k]?.trim() ||
+          usedVals.has(k);
+        if (has) qCount++;
+      }
+      const ms = RCData.elapsed(d, n, now);
+      const gap = Number(d.t?.[n]?.gap) || 0;
+      if (qCount || ms > 0 || gap > 0) {
+        const tText = ms > 0 ? this.fmtMin(ms) : gap > 0 ? "未计入一段" : "";
+        rows.push({
+          id: "p" + n,
+          name: p.name,
+          meta: [qCount ? `${qCount} 问` : "", tText].filter(Boolean).join(" · "),
+          timing: runPass === n, // 表在走也能选，清之前替人停下
+          busy: false,
+        });
+      }
+    }
+
+    // 2. 只清用时
+    const total = RCData.total(d, now);
+    const totalGap = RCData.pendingGap(d);
+    if (total > 0 || totalGap > 0) {
+      rows.push({
+        id: "time",
+        name: "用时（字留着）",
+        meta: total > 0 ? this.fmtMin(total) : "有未计入用时",
+        timing: runPass > 0,
+        busy: false,
+      });
+    }
+
+    // 3. 没懂的地方
+    const doubtsCount = RCData.realDoubts(d).length;
+    if (doubtsCount > 0) {
+      rows.push({
+        id: "doubts",
+        name: "没懂的地方",
+        meta: `${doubtsCount} 条`,
+        busy: false,
+      });
+    }
+
+    // 4. AI 对话（包括内存对话与磁盘上的读图译文缓存）
+    const curThread = typeof RCChat !== "undefined" ? RCChat.thread(item.id) : null;
+    const histThreads = typeof RCChat !== "undefined" ? RCChat.history(item.id) : [];
+    const threads = [curThread, ...histThreads].filter((t) => t && t.turns?.length);
+    const airAtts = ReadingCard.airAtts(item);
+    const patchFiles = [];
+    const figAnnIDs = new Set();
+    for (const att of airAtts) {
+      let anns = [];
+      try {
+        anns = await ReadingCard.children(att, "annotations");
+      } catch (e) {}
+      for (const a of anns) {
+        if (!a || a.deleted) continue;
+        figAnnIDs.add(a.id);
+        const pf = PathUtils.join(ReadingCard.airDir("图表译文"), `${a.libraryID}_${a.key}.json`);
+        try {
+          if (await IOUtils.exists(pf)) patchFiles.push(pf);
+        } catch (e) {}
+      }
+    }
+    const orphanPatches = patchFiles.filter((pf) => !threads.some((t) => t.fig?.patchFile === pf));
+    const chatCount = threads.length + orphanPatches.length;
+    const chatBusy =
+      threads.some((t) => t.status === "run" || t.planning || t.drawing || t.marking) ||
+      (typeof RCChat !== "undefined" && !!RCChat._notes?.has(item.id));
+    if (chatCount > 0 || chatBusy) {
+      rows.push({
+        id: "chat",
+        name: "AI 对话",
+        meta: chatCount > 0 ? `${chatCount} 段` : "1 段",
+        busy: chatBusy,
+      });
+    }
+
+    // 5. AI 标进 PDF 的高亮（只认账本未改的 + 跨机同步来且带 AI指正 标签的；用户画的与改过的都不算）
+    const hlTargets = new Map();
+    const hlKeySetByAtt = new Map();
+    for (const att of airAtts) {
+      const L = await ReadingCard.airLedger(att);
+      const editedKeys = new Set();
+      const recordedKeys = new Set();
+      for (const b of L.batches || []) {
+        for (const a of b.anns || []) {
+          recordedKeys.add(a.key);
+          const it = Zotero.Items.getByLibraryAndKey(att.libraryID, a.key);
+          if (!it || it.deleted || !it.isAnnotation?.()) continue;
+          const untouched = !a.kept && it.parentItemID === att.id && ReadingCard.airHash(it, a.hash) === a.hash;
+          if (!untouched) editedKeys.add(a.key);
+          else if (!b.undone) hlTargets.set(`${att.libraryID}_${a.key}`, { att, it });
+        }
+      }
+      hlKeySetByAtt.set(att.id, { L, editedKeys, recordedKeys });
+      let anns = [];
+      try {
+        anns = await ReadingCard.children(att, "annotations");
+      } catch (e) {}
+      const airTag = typeof RCAir !== "undefined" ? RCAir.TAG : "AI指正";
+      for (const it of anns) {
+        if (!it || it.deleted || !it.isAnnotation?.()) continue;
+        if (!it.hasTag?.(airTag)) continue;
+        if (editedKeys.has(it.key)) continue;
+        if (!hlTargets.has(`${att.libraryID}_${it.key}`)) hlTargets.set(`${att.libraryID}_${it.key}`, { att, it });
+      }
+    }
+    const hlBusy = threads.some((t) => t.drawing || t.marking || t.planning);
+    if (hlTargets.size > 0 || hlBusy) {
+      rows.push({
+        id: "highlights",
+        name: "AI 标进 PDF 的高亮",
+        meta: `${hlTargets.size} 处`,
+        busy: hlBusy,
+      });
+    }
+
+    // 6. AI 写的子笔记（提问卡自己的笔记不在内）
+    const aiNotes = notes.filter((n) => this.isAINote(item, n));
+    const notesBusy = typeof RCChat !== "undefined" && !!RCChat._notes?.has(item.id);
+    if (aiNotes.length > 0 || notesBusy) {
+      rows.push({
+        id: "notes",
+        name: "AI 写的子笔记",
+        meta: `${aiNotes.length} 条`,
+        busy: notesBusy,
+      });
+    }
+
+    // 7. 论文图（结果总览图、研究框架图，连同存进条目的附件）
+    let atlasT = null;
+    let atlasJsonPath = "";
+    let atlasJsonExists = false;
+    let atlasAtts = [];
+    let atlasCount = 0;
+    let atlasBusy = false;
+    if (typeof RCAtlas !== "undefined" && regular) {
+      atlasT = RCAtlas.task(item);
+      await atlasT.ready;
+      const ov = atlasT.kind === "overview" ? atlasT : atlasT.peer;
+      const fr = atlasT.kind === "frame" ? atlasT : atlasT.peer;
+      atlasJsonPath = RCAtlas.file(atlasT);
+      try {
+        atlasJsonExists = await IOUtils.exists(atlasJsonPath);
+      } catch (e) {}
+      const refKeys = new Set([ov.fig?.att?.key, fr.fig?.att?.key].filter(Boolean));
+      atlasAtts = atts.filter((a) => ReadingCard.isAtlas(a) || refKeys.has(a.key));
+      const hasOv = !!(ov.fig?.data || atlasAtts.some((a) => a.hasTag?.("结果总览图") || a.hasTag?.("框架图") || a.key === ov.fig?.att?.key));
+      const hasFr = !!(fr.fig?.data || atlasAtts.some((a) => a.hasTag?.("研究框架图") || a.key === fr.fig?.att?.key));
+      atlasCount = (hasOv ? 1 : 0) + (hasFr ? 1 : 0);
+      if (!atlasCount && atlasJsonExists) atlasCount = 1;
+      atlasBusy = !!(atlasT.busy || atlasT.peer.busy || atlasT.saving || atlasT.reading || atlasT.peer.reading);
+    }
+    if (atlasCount > 0 || atlasAtts.length > 0 || atlasBusy) {
+      rows.push({
+        id: "atlas",
+        name: "论文图",
+        meta: `${atlasCount || 1} 张`,
+        busy: atlasBusy,
+      });
+    }
+
+    return {
+      item,
+      card,
+      rows,
+      detail: {
+        curThread,
+        histThreads,
+        patchFiles,
+        figAnnIDs,
+        hlTargets,
+        hlKeySetByAtt,
+        aiNotes,
+        atlasT,
+        atlasJsonPath,
+        atlasJsonExists,
+        atlasAtts,
+      },
+    };
+  },
+
+  /* 收集完整备份并在磁盘落盘后才执行清理；备份写不进去则中断，绝不删任何数据。 */
+  async run(view, pickIds) {
+    const item = Zotero.Items.get(view.itemID);
+    if (!item || !view.ctx.editable) return { ok: false, err: "这个文库只读，不能清理" };
+    if (this._busy.has(item.id)) return { ok: false, err: "正在清理中，请稍候" };
+    this._busy.add(item.id);
+    const done = []; // 动过手的几样：半路出错时，撤销条照样给
+    let undoInfo = null;
+    try {
+      await this.flush(item);
+      const info = await this.inspect(item);
+      const rowMap = new Map(info.rows.map((r) => [r.id, r]));
+      const chosen = (pickIds || []).filter((id) => {
+        const r = rowMap.get(id);
+        return r && !r.busy;
+      });
+      if (!chosen.length) return { ok: false, err: "没有可清理的项目" };
+      if (chosen.some((id) => rowMap.get(id).timing)) {
+        ReadingCard.timer(item, info.card, "toggle"); // 表停下，用时先记进卡里，备份里才有
+        await this.flush(item);
+      }
+
+      const now = Date.now(), back = [];
+      const d = info.card.data;
+      const pk = ReadingCard.pendKey(item);
+      const D = info.detail;
+
+      const patchSnapshots = [];
+      for (const pf of D.patchFiles) {
+        try {
+          if (await IOUtils.exists(pf)) patchSnapshots.push({ path: pf, text: await IOUtils.readUTF8(pf) });
+        } catch (e) {
+          return { ok: false, err: "读图记录备份读取失败，什么都没删" };
+        }
+      }
+
+      const hlAnns = [];
+      for (const { att, it } of D.hlTargets.values()) {
+        hlAnns.push({
+          attID: att.id,
+          attLib: att.libraryID,
+          attKey: att.key,
+          json: {
+            key: it.key,
+            type: it.annotationType,
+            color: it.annotationColor || "",
+            comment: it.annotationComment || "",
+            text: it.annotationText || "",
+            pageLabel: it.annotationPageLabel || "",
+            sortIndex: it.annotationSortIndex || "",
+            position: JSON.parse(it.annotationPosition || "null"),
+            tags: (it.getTags?.() || []).map((t) => ({ name: t.tag, type: t.type || 0 })),
+          },
+        });
+      }
+
+      const hlLedgers = [];
+      for (const att of ReadingCard.airAtts(item)) {
+        const entry = D.hlKeySetByAtt.get(att.id);
+        if (!entry) continue;
+        const p = ReadingCard.airLedgerPath(att);
+        let existed = false;
+        try {
+          existed = Zotero.File.pathToFile(p).exists();
+        } catch (e) {}
+        hlLedgers.push({
+          attID: att.id,
+          attLib: att.libraryID,
+          attKey: att.key,
+          existed,
+          ledger: this.clone(entry.L),
+        });
+      }
+
+      let atlasJsonText = null;
+      if (D.atlasJsonExists && D.atlasJsonPath) {
+        try {
+          atlasJsonText = await IOUtils.readUTF8(D.atlasJsonPath);
+        } catch (e) {
+          return { ok: false, err: "论文图备份读取失败，什么都没删" };
+        }
+      }
+
+      const snap = {
+        v: 1,
+        at: now,
+        lib: item.libraryID,
+        key: item.key,
+        itemID: item.id,
+        picks: chosen,
+        card: {
+          data: this.clone(d),
+          pending: ReadingCard._pending?.get(pk) ? this.clone(ReadingCard._pending.get(pk)) : null,
+        },
+        chat: {
+          cur: this.serializeThread(D.curThread),
+          hist: D.histThreads.filter((t) => t !== D.curThread).map((t) => this.serializeThread(t)),
+          drafts: typeof RCChat !== "undefined" ? this.clone((RCChat._drafts || []).filter((e) => e.id === item.id).map((e) => ({ id: e.id, text: e.text, at: e.th?.at || 0, task: e.th?.task || "" }))) : [],
+          figDrafts: typeof RCChat !== "undefined" ? this.clone((RCChat._figDrafts || []).filter((e) => D.figAnnIDs.has(Number(String(e.key).split(":")[1]))).map((e) => ({ key: e.key, text: e.text }))) : [],
+          patches: patchSnapshots,
+        },
+        highlights: {
+          anns: hlAnns,
+          ledgers: hlLedgers,
+        },
+        notes: D.aiNotes.map((n) => ({ id: n.id, key: n.key })),
+        atlas: {
+          jsonPath: D.atlasJsonPath,
+          jsonText: atlasJsonText,
+          atts: D.atlasAtts.map((a) => ({ id: a.id, key: a.key })),
+          mem: D.atlasT ? (() => {
+            const ov = D.atlasT.kind === "overview" ? D.atlasT : D.atlasT.peer;
+            const fr = D.atlasT.kind === "frame" ? D.atlasT : D.atlasT.peer;
+            return this.clone({
+              activeKind: D.atlasT.kind,
+              over: { fig: ov.fig, lessons: ov.lessons, undo: ov.undo, chosen: ov.chosen },
+              frame: { fig: fr.fig, lessons: fr.lessons, undo: fr.undo, chosen: fr.chosen },
+            });
+          })() : null,
+        },
+      };
+
+      const file = PathUtils.join(this.dir(), `${item.libraryID}_${item.key}_${now}_${Math.random().toString(36).slice(2, 6)}.json`);
+      try {
+        await IOUtils.makeDirectory(this.dir(), { createAncestors: true, ignoreExisting: true });
+        await IOUtils.writeUTF8(file, JSON.stringify(snap), { tmpPath: file + ".tmp" });
+      } catch (e) {
+        Zotero.logError(e);
+        this.notify(item.id, "备份没写进磁盘，什么都没删：" + (e?.message || e), true);
+        return { ok: false, err: "备份没写进磁盘，什么都没删" };
+      }
+
+      // 备份已落盘，再按勾选执行清理。
+      const pickSet = new Set(chosen);
+      undoInfo = { file, label: "一部分（半路出错）", picks: done, back };
+      const wiped = {}; // 哪几样是什么时候清的：别的电脑同步来更早的一份时，不把清掉的字带回来
+      done.push(...chosen.filter((id) => /^(p[123]|time|doubts)$/.test(id)));
+      let cardDirty = false;
+      const meta = RCData.meta(d);
+      const okSig = { ...meta.okSig };
+      const na = { ...meta.na };
+      let doneAt = meta.doneAt;
+      let clearedPasses = 0;
+
+      for (const n of [1, 2, 3]) {
+        if (!pickSet.has("p" + n)) continue;
+        clearedPasses++;
+        const fields = RC_PASSES[n - 1].fields;
+        for (const k of fields) {
+          // 保留 f[k] 空对象，否则 absentFields 会判定成旧版本缺题并在同步时合并回来。
+          d.f[k].src = "";
+          d.f[k].mine = "";
+          if (k === "q7") d.f.q7.choice = [];
+          delete d.ok[k];
+          delete okSig[k];
+          delete na[k];
+          if (d.f.ai?.q && k in d.f.ai.q) delete d.f.ai.q[k];
+          for (const [uk, uv] of Object.entries(d.used || {})) if (uv === k) delete d.used[uk];
+        }
+        d.t[n] = { acc: 0, gap: 0, since: 0 };
+        wiped["p" + n] = now;
+        doneAt = 0;
+        for (const v of ReadingCard._views?.get(item.id) || []) {
+          if (v.dead) continue;
+          if (v.moved && fields.includes(v.moved.k)) v.moved = null;
+          if (v.keepLong) for (const k of fields) delete v.keepLong[k];
+          v.settled = {};
+          v.wasFinished = false;
+        }
+        cardDirty = true;
+      }
+
+      if (clearedPasses) {
+        if (d.f.ai && typeof d.f.ai === "object") {
+          const allCleared = [1, 2, 3].every((n) => pickSet.has("p" + n));
+          if (allCleared) RCData.clearAI(d, now);
+          else d.f.ai.at = now;
+        }
+        RCData.setMeta(d, { okSig, na, doneAt }, now);
+        if (ReadingCard._pending?.has(pk)) ReadingCard.holdStop(item, info.card);
+      }
+
+      if (pickSet.has("time")) {
+        for (const n of [1, 2, 3]) d.t[n] = { acc: 0, gap: 0, since: 0 };
+        wiped.time = now;
+        if (ReadingCard._pending?.has(pk)) ReadingCard.holdStop(item, info.card);
+        cardDirty = true;
+      }
+
+      if (pickSet.has("doubts")) {
+        d.qs.length = 0;
+        wiped.doubts = now;
+        cardDirty = true;
+      }
+
+      if (cardDirty) {
+        RCData.setMeta(d, { wiped: { ...d.f.meta?.wiped, ...wiped } }, now);
+        d.updated = now;
+        ReadingCard.schedule(item, { structural: true });
+        await ReadingCard.flush(item);
+        ReadingCard.sync(item.id, null);
+        ReadingCard.beat();
+      }
+
+      if (pickSet.has("chat")) {
+        done.push("chat");
+        if (typeof RCFig !== "undefined" && RCFig._saving) {
+          try {
+            await RCFig._saving;
+          } catch (e) {}
+        }
+        if (typeof RCChat !== "undefined") {
+          RCChat.threads().delete(item.id);
+          ReadingCard._thHist?.delete(item.id);
+          if (Array.isArray(RCChat._drafts)) RCChat._drafts = RCChat._drafts.filter((e) => e.id !== item.id);
+          if (Array.isArray(RCChat._figDrafts)) RCChat._figDrafts = RCChat._figDrafts.filter((e) => !D.figAnnIDs.has(Number(String(e.key).split(":")[1])));
+          for (const v of ReadingCard._views?.get(item.id) || []) {
+            if (v.dead) continue;
+            if (v._submitFig) RCChat.tray(v, null);
+            v._prevAsk = "";
+            v._quote = null;
+            v._free = null;
+            if (v.ask) {
+              v.ask.value = "";
+              RCView.grow(v.ask);
+            }
+            if (RCChat.drawerOpen?.(v)) RCChat.closeChat(v);
+            if (v._pdf && typeof RCFig !== "undefined") RCFig.clearPDF(v);
+          }
+          RCChat.emit(item.id, true);
+        }
+        for (const p of patchSnapshots) await IOUtils.remove(p.path, { ignoreAbsent: true });
+      }
+
+      if (pickSet.has("highlights")) {
+        done.push("highlights");
+        const delIDs = [...D.hlTargets.values()].map((x) => x.it.id);
+        if (delIDs.length) await Zotero.Items.erase(delIDs);
+        for (const att of ReadingCard.airAtts(item)) {
+          const entry = D.hlKeySetByAtt.get(att.id);
+          if (!entry) continue;
+          const L = entry.L;
+          const edited = entry.editedKeys;
+          // 只留用户改动过的记录，避免清掉 AI 标注后账本还显示“可撤销/清除”。
+          L.batches = (L.batches || []).filter((b) => {
+            b.anns = (b.anns || []).filter((a) => edited.has(a.key));
+            return b.anns.length > 0;
+          });
+          await ReadingCard.airSaveLedger(att, L);
+        }
+        if (typeof RCChat !== "undefined" && !pickSet.has("chat")) {
+          RCChat.restart?.(item.id);
+          // 刚清掉的，黑按钮不马上又问“标进 PDF”；对话里还能再标
+          for (const th of [RCChat.thread(item.id), ...RCChat.history(item.id)]) if (th?.plan && !th.noDraw) { th.noDraw = true; back.push(() => { th.noDraw = false; }); }
+          RCChat.emit(item.id, true);
+        }
+        ReadingCard.airPaintMenus(item);
+        const hl = await ReadingCard.highlights(item);
+        for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.refreshHighlights(v, hl);
+      }
+
+      if (pickSet.has("notes")) {
+        done.push("notes");
+        for (const n of D.aiNotes) {
+          n.deleted = true;
+          await n.saveTx({ skipSelect: true });
+        }
+        if (typeof RCChat !== "undefined") {
+          for (const th of [RCChat.thread(item.id), ...RCChat.history(item.id)]) {
+            if (!th) continue;
+            const { noteID, saved } = th;
+            back.push(() => { if (!th.noteID) Object.assign(th, { noteID, saved }); });
+            th.noteID = 0;
+            th.saved = 0;
+          }
+          RCChat.emit(item.id, true);
+        }
+      }
+
+      if (pickSet.has("atlas") && D.atlasT) {
+        done.push("atlas");
+        for (const a of D.atlasAtts) {
+          a.deleted = true;
+          await a.saveTx({ skipSelect: true });
+        }
+        if (D.atlasJsonPath) await IOUtils.remove(D.atlasJsonPath, { ignoreAbsent: true });
+        if (typeof RCAtlas !== "undefined") {
+          RCAtlas.files?.delete(`${item.libraryID}_${item.key}.json`);
+          for (const t of [D.atlasT, D.atlasT.peer]) {
+            t.fig = null;
+            t.undo = [];
+            t.lessons = [];
+            t.err = "";
+            t.note = "";
+            t.just = false;
+            t.chosen = false;
+          }
+          RCAtlas.emit(D.atlasT);
+          RCAtlas.recount?.().catch((e) => Zotero.logError(e));
+        }
+      }
+
+      const names = chosen.map((id) => rowMap.get(id).name.replace("（字留着）", ""));
+      const label = chosen.length === info.rows.length ? "这一篇的全部内容" : names.length > 3 ? names.slice(0, 2).join("、") + "等 " + names.length + " 样" : names.join("、");
+      this.prune();
+      this.rememberUndo(item, { file, label, picks: chosen, back });
+      return { ok: true, file, label, picks: chosen };
+    } catch (e) {
+      Zotero.logError(e);
+      if (undoInfo && done.length) this.rememberUndo(item, undoInfo);
+      const err = undoInfo && done.length ? "清理到一半出错了，清掉的点“撤销”能拿回来" : "没有清理成";
+      this.notify(item.id, err + "：" + (e?.message || e), true);
+      return { ok: false, err };
+    } finally {
+      this._busy.delete(item.id);
+      this.paintAll(item.id); // 收尾以后再画一次，“撤销”才按得动
+    }
+  },
+
+  rememberUndo(item, info) {
+    const prev = this._undo.get(item.id);
+    if (prev?.timer) RC_TIMER.clearTimeout(prev.timer);
+    const rec = {
+      itemID: item.id,
+      lib: item.libraryID,
+      key: item.key,
+      at: Date.now(),
+      file: info.file,
+      label: info.label,
+      picks: info.picks,
+      back: info.back || [], // 内存里的对话跟着改过的几处，撤销时改回去
+      timer: RC_TIMER.setTimeout(() => {
+        if (this._undo.get(item.id) === rec) {
+          this._undo.delete(item.id);
+          this.paintAll(item.id);
+        }
+      }, this.TTL),
+    };
+    this._undo.set(item.id, rec);
+    for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.hideFeed?.(v);
+    this.paintAll(item.id);
+  },
+
+  dismissUndo(itemID) {
+    const rec = this._undo.get(itemID);
+    if (!rec) return;
+    if (rec.timer) RC_TIMER.clearTimeout(rec.timer);
+    this._undo.delete(itemID);
+    this.paintAll(itemID);
+  },
+
+  /* 撤销从磁盘备份文件读回，严格只还原当时勾中的类别，未清过的部分保持原样。 */
+  async undo(itemID) {
+    const rec = this._undo.get(itemID);
+    if (!rec) return { ok: false, err: "没有可撤销的清理记录" };
+    if (Date.now() - rec.at > this.TTL) {
+      this.dismissUndo(itemID);
+      return { ok: false, err: "已经超过 10 分钟，不能再从提示条撤销" };
+    }
+    const item = Zotero.Items.get(itemID) || Zotero.Items.getByLibraryAndKey(rec.lib, rec.key);
+    if (!item || item.deleted) return { ok: false, err: "这篇文献已经不在了" };
+    if (Zotero.Libraries.get(item.libraryID)?.editable === false) return { ok: false, err: "这个文库只读，无法撤销" };
+    if (this._busy.has(item.id)) return { ok: false, err: "正在处理中，请稍候" };
+    this._busy.add(item.id);
+    this.paintAll(item.id);
+    try {
+      let snap;
+      try {
+        snap = JSON.parse(await IOUtils.readUTF8(rec.file));
+      } catch (e) {
+        Zotero.logError(e);
+        this.notify(item.id, "备份读不出来，没能撤销：" + (e?.message || e), true);
+        return { ok: false, err: "备份读不出来，没能撤销" };
+      }
+
+      const pickSet = new Set(rec.picks || snap.picks);
+      const card = await ReadingCard.load(item);
+      const d = card.data;
+      const old = snap.card?.data;
+      const now = Date.now();
+      let cardDirty = false;
+      let kept = 0; // 清完以后又写了字的几问：新写的留着，旧的还在备份里
+
+      if (old) {
+        const meta = RCData.meta(d);
+        const oldMeta = RCData.meta({ f: { meta: old.f?.meta } });
+        const okSig = { ...meta.okSig };
+        const na = { ...meta.na };
+        let doneAt = meta.doneAt;
+        let restoredPasses = 0;
+        const freshAI = RCData.hasAI(d) ? this.clone(d.f.ai) : null;
+
+        for (const n of [1, 2, 3]) {
+          if (!pickSet.has("p" + n)) continue;
+          restoredPasses++;
+          const fields = RC_PASSES[n - 1].fields;
+          for (const k of fields) {
+            if (d.f[k].src?.trim() || d.f[k].mine?.trim() || (k === "q7" && d.f.q7.choice?.length)) {
+              kept++;
+              continue;
+            }
+            d.f[k].src = old.f?.[k]?.src || "";
+            d.f[k].mine = old.f?.[k]?.mine || "";
+            if (k === "q7") d.f.q7.choice = [...(old.f?.q7?.choice || [])];
+            if (old.ok?.[k]) d.ok[k] = true;
+            else delete d.ok[k];
+            if (oldMeta.okSig[k]) okSig[k] = oldMeta.okSig[k];
+            else delete okSig[k];
+            if (oldMeta.na[k]) na[k] = true;
+            else delete na[k];
+            if (old.f?.ai?.q?.[k]) {
+              if (!d.f.ai || typeof d.f.ai !== "object") d.f.ai = { at: now, note: "", q: {} };
+              d.f.ai.q = d.f.ai.q || {};
+              d.f.ai.q[k] = old.f.ai.q[k];
+            }
+            for (const [uk, uv] of Object.entries(old.used || {})) if (uv === k) d.used[uk] = uv;
+          }
+          this.addTime(d, old, n);
+          doneAt = kept ? 0 : oldMeta.doneAt || doneAt;
+          cardDirty = true;
+        }
+
+        if (restoredPasses) {
+          if (old.f?.ai && [1, 2, 3].every((n) => pickSet.has("p" + n))) {
+            // 清完以后又存过新终稿：新的留着，只补它没写的几问
+            const fresh = freshAI ? d.f.ai : null;
+            d.f.ai = this.clone(old.f.ai);
+            if (fresh) d.f.ai = { ...d.f.ai, ...fresh, at: now, note: freshAI.note || d.f.ai.note || "", q: { ...d.f.ai.q, ...freshAI.q } };
+          }
+          else if (d.f.ai) d.f.ai.at = now;
+          RCData.setMeta(d, { okSig, na, doneAt }, now);
+        }
+
+        if (pickSet.has("time")) {
+          for (const n of [1, 2, 3]) if (!pickSet.has("p" + n)) this.addTime(d, old, n);
+          cardDirty = true;
+        }
+
+        // 停着的计时文件跟着卡上的数走，下次启动不会拿清零后的数盖回来
+        if ((pickSet.has("time") || restoredPasses) && ReadingCard._pending?.has(ReadingCard.pendKey(item))) ReadingCard.holdStop(item, card);
+
+        if (pickSet.has("doubts")) {
+          const was = this.clone(old.qs || []), ids = new Set(was.map((q) => q.id));
+          d.qs.splice(0, d.qs.length, ...was, ...d.qs.filter((q) => !ids.has(q.id)));
+          cardDirty = true;
+        }
+
+        if (cardDirty) {
+          const m = d.f.meta;
+          if (m?.wiped) {
+            for (const id of pickSet) delete m.wiped[id];
+            if (!Object.keys(m.wiped).length) delete m.wiped;
+            // 清之前卡上没有这一格，就不留一个空的
+            if (!old.f?.meta && Object.entries(m).every(([k, v]) => k === "at" || !v || (typeof v === "object" && !Object.keys(v).length))) delete d.f.meta;
+          }
+          d.updated = now;
+          for (const v of ReadingCard._views?.get(item.id) || []) {
+            if (v.dead) continue;
+            v.settled = {};
+          }
+          ReadingCard.schedule(item, { structural: true });
+          await ReadingCard.flush(item);
+          ReadingCard.sync(item.id, null);
+          ReadingCard.beat();
+        }
+      }
+
+      if (pickSet.has("chat") && snap.chat) {
+        for (const p of snap.chat.patches || []) {
+          await IOUtils.makeDirectory(ReadingCard.airDir("图表译文"), { createAncestors: true, ignoreExisting: true });
+          await IOUtils.writeUTF8(p.path, p.text, { tmpPath: p.path + ".tmp" });
+        }
+        if (typeof RCChat !== "undefined") {
+          const hist = (snap.chat.hist || []).map((t) => this.restoreThread(t));
+          const cur = snap.chat.cur ? this.restoreThread(snap.chat.cur) : null;
+          // 清完以后新问的排在前面
+          const fresh = [RCChat.thread(item.id), ...RCChat.history(item.id)].filter((t, i, a) => t?.turns?.length && a.indexOf(t) === i);
+          const all = [...fresh, cur, ...hist].filter(Boolean);
+          if (all.length) {
+            // 先清后按时间反序压入，才能保持历史列表顺序一致。
+            RCChat.threads().delete(item.id);
+            for (const t of all.reverse()) RCChat.threads().set(item.id, t);
+          }
+          if (snap.chat.drafts?.length) {
+            RCChat._drafts = RCChat._drafts || [];
+            for (const dr of snap.chat.drafts) {
+              const targetTh = all.find((t) => t.at === dr.at && t.task === dr.task) || cur || null;
+              RCChat._drafts.push({ id: item.id, th: targetTh, who: 0, text: dr.text });
+            }
+          }
+          if (snap.chat.figDrafts?.length) {
+            RCChat._figDrafts = RCChat._figDrafts || [];
+            for (const dr of snap.chat.figDrafts) RCChat._figDrafts.push({ key: dr.key, who: 0, text: dr.text });
+          }
+          RCChat.emit(item.id, true);
+        }
+      }
+
+      if (pickSet.has("highlights") && snap.highlights) {
+        const keyMap = new Map();
+        const renderAttIDs = new Set();
+        const byAtt = new Map();
+        for (const a of snap.highlights.anns || []) {
+          const att = Zotero.Items.get(a.attID) || Zotero.Items.getByLibraryAndKey(a.attLib, a.attKey);
+          if (!att || att.deleted) continue;
+          if (!byAtt.has(att.id)) byAtt.set(att.id, { att, list: [] });
+          byAtt.get(att.id).list.push(a);
+        }
+        for (const { att, list } of byAtt.values()) {
+          const queue = new Zotero.Notifier.Queue();
+          try {
+            for (const a of list) {
+              const json = this.clone(a.json);
+              let saved = null;
+              try {
+                saved = await Zotero.Annotations.saveFromJSON(att, json, { notifierQueue: queue });
+              } catch (e) {
+                // 如果 Zotero 拒绝复用刚 erase 掉的旧 key，退回新 key 并更新恢复的账本映射。
+                json.key = Zotero.DataObjectUtilities.generateKey();
+                saved = await Zotero.Annotations.saveFromJSON(att, json, { notifierQueue: queue });
+              }
+              if (saved) {
+                keyMap.set(a.json.key, saved.key);
+                if (json.type === "image") renderAttIDs.add(att.id);
+              }
+            }
+          } finally {
+            try {
+              await Zotero.Notifier.commit(queue);
+            } catch (e) {}
+          }
+        }
+        for (const id of renderAttIDs) {
+          Zotero.PDFWorker?.renderAttachmentAnnotations?.(id).catch((e) => Zotero.logError(e));
+        }
+        for (const recL of snap.highlights.ledgers || []) {
+          const att = Zotero.Items.get(recL.attID) || Zotero.Items.getByLibraryAndKey(recL.attLib, recL.attKey);
+          if (!att) continue;
+          const L = this.clone(recL.ledger), now = await ReadingCard.airLedger(att).catch(() => null);
+          if (keyMap.size) {
+            for (const b of L.batches || []) {
+              for (const a of b.anns || []) if (keyMap.has(a.key)) a.key = keyMap.get(a.key);
+              for (const t of b.tints || []) if (keyMap.has(t.key)) t.key = keyMap.get(t.key);
+            }
+          }
+          // 清完以后又标了新的一批：接在后面，菜单里照样能撤
+          const had = new Set((L.batches || []).flatMap((b) => (b.anns || []).map((a) => a.key)));
+          const later = (now?.batches || []).filter((b) => (b.anns || []).some((a) => !had.has(a.key)));
+          if (later.length) L.batches = [...(L.batches || []), ...later];
+          ReadingCard._airL = ReadingCard._airL || new Map();
+          ReadingCard._airL.set(`${att.libraryID}_${att.key}`, L);
+          if ((recL.existed || later.length) && L.batches?.length) {
+            await ReadingCard.mkdir(ReadingCard.airDir("AI指正"));
+            await Zotero.File.putContentsAsync(ReadingCard.airLedgerPath(att), JSON.stringify(L, null, 1));
+          } else {
+            await Zotero.File.removeIfExists(ReadingCard.airLedgerPath(att));
+          }
+        }
+        ReadingCard.airPaintMenus(item);
+        const hl = await ReadingCard.highlights(item);
+        for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.refreshHighlights(v, hl);
+      }
+
+      if (pickSet.has("notes") && snap.notes?.length) {
+        for (const nRef of snap.notes) {
+          const n = Zotero.Items.get(nRef.id) || Zotero.Items.getByLibraryAndKey(item.libraryID, nRef.key);
+          if (n) {
+            n.deleted = false;
+            await n.saveTx({ skipSelect: true });
+          }
+        }
+        // 对话连着哪条笔记：没清对话的由 rec.back 改回去，清了的跟着备份里那一段回来。清完新问的不碰
+        if (typeof RCChat !== "undefined") RCChat.emit(item.id, true);
+      }
+
+      if (pickSet.has("atlas") && snap.atlas) {
+        for (const aRef of snap.atlas.atts || []) {
+          const a = Zotero.Items.get(aRef.id) || Zotero.Items.getByLibraryAndKey(item.libraryID, aRef.key);
+          if (a) {
+            a.deleted = false;
+            await a.saveTx({ skipSelect: true });
+          }
+        }
+        // 清完以后又画了新图：新图留着，旧图的附件照样从回收站拿回来
+        const T0 = typeof RCAtlas !== "undefined" ? RCAtlas.task(item) : null;
+        const redrawn = !!(T0?.fig?.data || T0?.peer?.fig?.data);
+        if (!redrawn && snap.atlas.jsonText != null && snap.atlas.jsonPath && typeof RCAtlas !== "undefined") {
+          await IOUtils.makeDirectory(RCAtlas.dir(), { createAncestors: true, ignoreExisting: true });
+          await IOUtils.writeUTF8(snap.atlas.jsonPath, snap.atlas.jsonText, { tmpPath: snap.atlas.jsonPath + ".tmp" });
+          if (RCAtlas.files) RCAtlas.files.set(`${item.libraryID}_${item.key}.json`, JSON.parse(snap.atlas.jsonText));
+        }
+        if (!redrawn && typeof RCAtlas !== "undefined" && snap.atlas.mem) {
+          let T = RCAtlas.task(item);
+          const m = snap.atlas.mem;
+          const ov = T.kind === "overview" ? T : T.peer;
+          const fr = T.kind === "frame" ? T : T.peer;
+          if (T.kind !== m.activeKind) T = T.peer;
+          RCAtlas.tasks.set(item.id, T);
+          Object.assign(ov, { fig: this.clone(m.over.fig), lessons: this.clone(m.over.lessons || []), undo: this.clone(m.over.undo || []), chosen: !!m.over.chosen, err: "", note: "" });
+          Object.assign(fr, { fig: this.clone(m.frame.fig), lessons: this.clone(m.frame.lessons || []), undo: this.clone(m.frame.undo || []), chosen: !!m.frame.chosen, err: "", note: "" });
+          RCAtlas.emit(T);
+          RCAtlas.recount?.().catch((e) => Zotero.logError(e));
+        }
+      }
+
+      for (const f of rec.back) f();
+      if (rec.back.length && typeof RCChat !== "undefined") RCChat.emit(item.id, true);
+      this.dismissUndo(item.id);
+      for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.status?.(v, kept ? `已恢复。有 ${kept} 问你后来又写了，留着新写的` : "已恢复：" + rec.label);
+      return { ok: true };
+    } finally {
+      this._busy.delete(item.id);
+      this.paintAll(item.id); // 收尾以后再画一次，“撤销”才按得动
+    }
+  },
+
+  // 清完以后又读了一会儿：两段加起来
+  addTime(d, old, n) {
+    const o = old.t?.[n] || {}, t = d.t[n];
+    d.t[n] = { ...t, acc: (o.acc || 0) + (t.acc || 0), gap: (o.gap || 0) + (t.gap || 0) };
+  },
+
+  notify(itemID, text, err) {
+    for (const v of ReadingCard._views?.get(itemID) || []) {
+      if (!v.dead) RCView.feed?.(v, text, false, !!err);
+    }
+  },
+
+  /* ---------- 卡片内「清理这一篇」弹层（320–560 px 通用） ---------- */
+  async open(view, mouse) {
+    if (!view || view.dead || !view.ctx.editable) return;
+    const item = Zotero.Items.get(view.itemID);
+    if (!item) return;
+    const info = await this.inspect(item);
+    if (view.dead) return;
+    const doc = view.doc;
+    if (!view.cleanmenu) {
+      view.cleanmenu = RCView.el(doc, "div", {
+        class: "rc-menu rc-clean",
+        role: "dialog",
+        "aria-label": "清理这一篇",
+        tabindex: "-1",
+        hidden: true,
+      });
+      view.root.append(view.cleanmenu);
+    }
+    this.renderPanel(view, info);
+    RCView.openMenu(view, view.cleanmenu, view.moreBtn, mouse);
+    if (!mouse) {
+      const first = view.cleanmenu.querySelector("button:not(:disabled)");
+      first?.focus({ preventScroll: true });
+    }
+  },
+
+  /* 面板开着时计时/AI/画图状态变了，就地更新每一行的可点状态与文字。 */
+  async refresh(view) {
+    if (!view || view.dead || !view.cleanmenu || view.cleanmenu.hidden || view._cleanBusy || view._cleanReading) return;
+    const item = Zotero.Items.get(view.itemID);
+    if (!item) return;
+    const selected = new Set([...view.cleanmenu.querySelectorAll('.rc-clean-row[aria-checked="true"]')].map((b) => b.dataset.id));
+    view._cleanReading = true;
+    let info;
+    try {
+      info = await this.inspect(item);
+    } finally {
+      view._cleanReading = false;
+    }
+    if (view.dead || view.cleanmenu.hidden) return;
+    // 数的这一小会儿里又点了几下的，以现在的为准
+    selected.clear();
+    for (const b of view.cleanmenu.querySelectorAll('.rc-clean-row[aria-checked="true"]')) selected.add(b.dataset.id);
+    const sig = JSON.stringify([info.rows.map((r) => [r.id, r.timing ? 1 : r.meta, r.busy]), !!view.ctx.editable]);
+    if (view.cleanmenu._sig === sig) return;
+    this.renderPanel(view, info, selected);
+  },
+
+  renderPanel(view, info, prevSelected) {
+    const doc = view.doc;
+    const E = (...a) => RCView.el(doc, ...a);
+    const m = view.cleanmenu;
+    const rows = info.rows || [];
+    const sig = JSON.stringify([rows.map((r) => [r.id, r.timing ? 1 : r.meta, r.busy]), !!view.ctx.editable]);
+    m._sig = sig;
+
+    const checked = new Set();
+    if (prevSelected) {
+      for (const r of rows) if (!r.busy && prevSelected.has(r.id)) checked.add(r.id);
+    }
+
+    const rowBtns = [];
+    const allBtn = RCView.btn(doc, { kind: "ghost", cls: "rc-clean-all", text: "全选", disabled: !rows.some((r) => !r.busy) });
+    const goBtn = RCView.btn(doc, { kind: "primary", cls: "rc-clean-go", text: "选要清理的", disabled: true });
+    const closeBtn = RCView.btn(doc, { kind: "ghost", cls: "rc-clean-cancel", text: "取消", onclick: () => RCView.closeMenu(view, true) });
+
+    const syncUI = () => {
+      const selectable = rowBtns.filter((b) => !b.disabled);
+      const n = rowBtns.filter((b) => b.getAttribute("aria-checked") === "true").length;
+      const allOn = selectable.length > 0 && n === selectable.length;
+      RCView.attr(allBtn, "aria-pressed", String(allOn));
+      RCView.txt(allBtn._label, allOn ? "全不选" : "全选");
+      RCView.txt(goBtn._label, n > 0 ? `清理 ${n} 样` : "选要清理的");
+      goBtn.disabled = n === 0 || !!view._cleanBusy;
+    };
+
+    allBtn.addEventListener("click", () => {
+      const selectable = rowBtns.filter((b) => !b.disabled);
+      if (!selectable.length) return;
+      const want = selectable.some((b) => b.getAttribute("aria-checked") !== "true");
+      for (const b of selectable) this.setChecked(b, want);
+      syncUI();
+    });
+
+    for (const r of rows) {
+      const b = RCView.mi(view, {
+        role: "checkbox",
+        cls: "rc-clean-row" + (r.busy ? " busy" : ""),
+        icon: "blank",
+        text: r.name,
+        disabled: r.busy,
+      });
+      b.tabIndex = 0;
+      b.dataset.id = r.id;
+      const blank = b.querySelector(".rc-ico-blank");
+      const box = E("span", { class: "rc-clean-box", "aria-hidden": "true" }, RCView.icon(doc, "check", "rc-clean-ck"));
+      if (blank) blank.replaceWith(box);
+      else b.prepend(box);
+      b.append(E("small", { class: "rc-clean-meta", text: r.busy ? "AI 正忙，等一下" : r.timing ? "正在计时" : r.meta }));
+      this.setChecked(b, !r.busy && checked.has(r.id));
+      b.addEventListener("click", () => {
+        if (b.disabled) return;
+        this.setChecked(b, b.getAttribute("aria-checked") !== "true");
+        syncUI();
+      });
+      rowBtns.push(b);
+    }
+
+    goBtn.addEventListener("click", async () => {
+      const picks = rowBtns.filter((b) => b.getAttribute("aria-checked") === "true").map((b) => b.dataset.id);
+      if (!picks.length || view._cleanBusy) return;
+      view._cleanBusy = true;
+      goBtn.disabled = true;
+      RCView.closeMenu(view);
+      try {
+        const r = await this.run(view, picks);
+        if (r && !r.ok && r.err && !view.dead) this.notify(view.itemID, r.err, true);
+      } finally {
+        view._cleanBusy = false;
+      }
+    });
+
+    const mine = rowBtns.filter((b) => /^(p[123]|doubts|time)$/.test(b.dataset.id));
+    m.replaceChildren(
+      E("div", { class: "rc-clean-h" }, E("b", { class: "rc-clean-t", text: "清理这一篇" }), allBtn),
+      rows.length
+        ? E("div", { class: "rc-clean-list" }, ...[["我写的", mine], ["AI 做的", rowBtns.filter((b) => !mine.includes(b))]].filter(([, list]) => list.length).flatMap(([t, list]) => [
+            E("div", { class: "rc-clean-g", text: t }), ...list]))
+        : E("div", { class: "rc-clean-empty", text: "这一篇还没有写过或生成过内容。" }),
+      E("div", { class: "rc-clean-f" }, closeBtn, goBtn)
+    );
+    syncUI();
+  },
+
+  setChecked(btn, on) {
+    RCView.attr(btn, "aria-checked", String(!!on));
+    btn.classList.toggle("on", !!on);
+  },
+
+  /* ---------- 坞上方「已清理：…… · 撤销」提示条 ---------- */
+  paintAll(itemID) {
+    for (const v of ReadingCard._views?.get(itemID) || []) {
+      if (!v.dead) this.paintBar(v);
+    }
+  },
+
+  paintBar(view) {
+    if (!view || view.dead) return;
+    const rec = this._undo.get(view.itemID);
+    const active = !!(rec && Date.now() - rec.at <= this.TTL);
+    if (!active) {
+      if (view.cleanBar) RCView.hide(view.cleanBar, true);
+      return;
+    }
+    if (!view.cleanBar) {
+      const doc = view.doc;
+      const E = (...a) => RCView.el(doc, ...a);
+      view.cleanBarT = E("span", { class: "rc-clean-bar-t" });
+      view.cleanBarUndo = RCView.btn(doc, {
+        kind: "ghost",
+        cls: "rc-clean-undo",
+        icon: "undo",
+        text: "撤销",
+        onclick: () => this.undo(view.itemID),
+      });
+      view.cleanBarX = RCView.btn(doc, {
+        kind: "ghost",
+        cls: "rc-clean-x rc-iconbtn",
+        icon: "close",
+        text: "收起",
+        onclick: () => this.dismissUndo(view.itemID),
+      });
+      view.cleanBar = E(
+        "div",
+        { class: "rc-clean-bar", role: "status", hidden: true },
+        view.cleanBarT,
+        E("span", { class: "rc-clean-bar-act" }, view.cleanBarUndo, view.cleanBarX)
+      );
+      if (view.dockBase) view.dockBase.prepend(view.cleanBar);
+      else view.root?.append(view.cleanBar);
+    }
+    RCView.txt(view.cleanBarT, `已清理：${rec.label}`);
+    if (view.cleanBarUndo) view.cleanBarUndo.disabled = !view.ctx.editable || this._busy.has(view.itemID);
+    RCView.hide(view.cleanBar, false);
+  },
+
+  shutdown() {
+    for (const rec of this._undo.values()) {
+      if (rec.timer) RC_TIMER.clearTimeout(rec.timer);
+    }
+    this._undo.clear();
+    this._busy.clear();
+  },
+};

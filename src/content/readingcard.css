@@ -1,10 +1,11 @@
-@import url("base.css?v=1.9.1");
-@import url("orb.css?v=1.9.1");
-@import url("dock.css?v=1.9.1");
-@import url("mark.css?v=1.9.1");
-@import url("figure.css?v=1.9.1");
-@import url("motion.css?v=1.9.1");
-@import url("lens.css?v=1.9.1");
+@import url("base.css?v=1.9.2");
+@import url("orb.css?v=1.9.2");
+@import url("dock.css?v=1.9.2");
+@import url("mark.css?v=1.9.2");
+@import url("figure.css?v=1.9.2");
+@import url("motion.css?v=1.9.2");
+@import url("lens.css?v=1.9.2");
+@import url("clean.css?v=1.9.2");
 /* 读论文提问卡 1.8 · 侧栏的页面：最上面一行、页眉、题目、没懂的地方、收获卡、悬停小窗、“Aa”。
    令牌和按钮在 base.css，坞、对话、批注在 dock.css，读图读表在 figure.css，动效在 motion.css，设置页在 prefs.css。
    一页只有两条左边线：记号（题号的圆圈、没懂的地方的圆圈）在 --g，字在 --g + --col。 */
@@ -27,7 +28,8 @@
 }
 
 /* ===== 最上面一行：哪一篇、哪一类 …… 四个工具。跟着页面滚走 ===== */
-.rc-top { position: relative; z-index: 7; flex: none; padding: calc(6 * var(--px)) var(--g) 0; }
+/* 下面留 10：标签下沿到分段条 14，和分段条到进度线一样宽。论文名收着、展开都是这个距离。 */
+.rc-top { position: relative; z-index: 7; flex: none; padding: calc(6 * var(--px)) var(--g) calc(10 * var(--px)); }
 .rc-top-row { display: flex; align-items: center; gap: var(--s2); height: calc(40 * var(--px)); }
 .rc-citation { container: rc-citation / inline-size; display: flex; align-items: center; gap: var(--s2); flex: 1; }
 .rc-titlebtn { position: relative; display: flex; align-items: center; flex: 0 1 auto; gap: calc(5 * var(--px)); height: calc(32 * var(--px)); font-weight: 600; white-space: nowrap; }
@@ -65,10 +67,10 @@
 .rc-atlasbtn[data-has]::before, .rc-atlasbtn[data-busy]::before { content: ""; position: absolute; top: calc(6 * var(--px)); right: calc(6 * var(--px)); z-index: 1; width: calc(7 * var(--px)); height: calc(7 * var(--px)); border-radius: 50%; background: var(--rc-ok); box-shadow: 0 0 0 calc(1.5 * var(--px)) var(--rc-ground); }
 .rc-atlasbtn[data-busy]::before { background: var(--rc-ai); }
 [data-rc-motion="rich"] .rc-atlasbtn[data-busy][data-rc-visible="1"]::before { animation: rc-breathe .9s ease-in-out infinite alternate; }
-.rc-ptitle { padding: var(--s1) 0 var(--s2); font: 400 var(--f4)/var(--l4) var(--rc-serif); font-variant-numeric: lining-nums; overflow-wrap: anywhere; text-wrap: pretty; user-select: text; -moz-user-select: text; }
+.rc-ptitle { padding: var(--s1) 0 0; font: 400 var(--f4)/var(--l4) var(--rc-serif); font-variant-numeric: lining-nums; overflow-wrap: anywhere; text-wrap: pretty; user-select: text; -moz-user-select: text; }
 /* 只有没存上、有新版本才露出来 */
 .rc-savedrow { display: flex; align-items: center; gap: var(--s2); font-size: var(--f1); line-height: var(--l1); }
-.rc-savedrow > * { margin-bottom: var(--s2); }
+.rc-savedrow > * { margin-top: var(--s1); }
 .rc-savedrow > .rc-sr { margin: -1px !important; }
 .rc-saved-t.err { color: var(--rc-err); }
 .rc-btn.rc-retry { color: var(--rc-ink); font-size: var(--f1); text-decoration: underline; text-underline-offset: 3px; }

@@ -214,3 +214,29 @@
 }
 .at.still *, .at.still *::before, .at.still *::after { animation-play-state: paused !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .at *, .at *::before, .at *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* 就地选模型弹框 */
+.at-menu.at-model { display: flex; flex-direction: column; width: min(360px, calc(100% - 16px)); max-height: min(460px, calc(100% - 104px)); padding: 0; overflow: hidden; }
+.at-mdl-head { padding: 8px 8px 6px; border-bottom: 1px solid var(--line); }
+.at-mdl-find { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px; border-radius: 9px; background: var(--fill); color: var(--ink-3); }
+.at-mdl-find:focus-within { box-shadow: inset 0 0 0 1.5px var(--line-2); background: var(--surface); color: var(--ink); }
+.at-mdl-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; -moz-user-select: text; user-select: text; }
+.at .at-mdl-find input:focus-visible, .at .at-mdl-manual input:focus-visible { outline: 0; }
+.at-mdl-find input::placeholder { color: var(--ink-3); opacity: 1; }
+.at-mdl-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px; display: grid; align-content: start; gap: 1px; scrollbar-width: thin; }
+.at-mdl-grp { padding: 8px 10px 3px; font-size: var(--fs-s); font-weight: 600; color: var(--ink-3); }
+.at-mdl-grp:first-child { padding-top: 4px; }
+.at-mdl-opt.act { background: var(--fill); }
+.at-mdl-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.at-menu button.at-mdl-more { display: flex; justify-content: flex-start; min-height: 30px; padding: 2px 10px; font-size: var(--fs-s); color: var(--ink-3); }
+.at-menu button.at-mdl-more:hover { color: var(--ink); background: var(--fill); }
+.at-mdl-say, .at-mdl-empty { padding: 8px 10px; font-size: var(--fs-s); color: var(--ink-3); }
+.at-mdl-err { padding: 6px 10px 4px; font-size: var(--fs-s); color: var(--err); }
+.at-mdl-manual { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px; }
+.at-mdl-manual input { flex: 1; min-width: 0; height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-s); -moz-user-select: text; user-select: text; }
+.at-mdl-manual input:focus { outline: 0; border-color: var(--ink-2); }
+.at-menu .at-mdl-manual button.b { display: inline-flex; min-height: 32px; padding: 0 10px; font-size: var(--fs-s); font-weight: 600; }
+.at-mdl-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: var(--fs-s); color: var(--ink-3); }
+.at-mdl-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-menu button.at-mdl-conn { display: inline-flex; flex: none; min-height: 26px; padding: 0 6px; margin: 0 -6px 0 0; border-radius: 6px; font-size: var(--fs-s); color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.at-menu button.at-mdl-conn:hover { background: var(--fill); color: var(--ink); }

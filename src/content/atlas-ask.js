@@ -198,12 +198,42 @@ ${JSON.stringify(EX)}
     }).filter((q) => Number.isFinite(q.v));
   };
   const nums = (s) => numbers(clean(s));
+  // 英文论文爱把人数写成词，图上写 40，原文是 Forty undergraduate students
+  const UNIT = Object.fromEntries("two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((w, i) => [w, i + 2]));
+  const TENS = Object.fromEntries("twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((w, i) => [w, i * 10 + 20]));
+  const SCALE = { thousand: 1e3, million: 1e6, billion: 1e9 };
+  // “三分之二”“第二十一”不是个数
+  const PART = /^(?:hal(?:f|ves)|(?:third|quarter|fourth|fifth|sixth|seventh|eighth|ninth|tenth|hundredth|thousandth|millionth)s?)$/, ORDER = /^(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)$/;
+  function spelled(text) {
+    const s = String(text || "").toLowerCase(), out = [], words = [...s.matchAll(/[a-z]+/g)].map((m) => ({ w: m[0], at: m.index, end: m.index + m[0].length }));
+    const join = (i) => (words[i] && words[i - 1] ? s.slice(words[i - 1].end, words[i].at) : "|"), near = (i) => /^(?:\s+|\s?-\s?)$/.test(join(i));
+    const val = (w) => (Object.hasOwn(UNIT, w) ? UNIT[w] : Object.hasOwn(TENS, w) ? TENS[w] : w === "one" ? 1 : 0), big = (w) => w === "hundred" || Object.hasOwn(SCALE, w || "");
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i].w, article = /^an?$/.test(w) && near(i + 1) && big(words[i + 1]?.w);
+      if (!val(w) && !article) continue;
+      let sum = 0, cur = val(w) || 1, last = cur, j = i + 1, lead = 0;
+      for (; near(j); j++) {
+        let x = words[j].w;
+        if (x === "and" && last >= 100 && near(j + 1) && val(words[j + 1].w)) x = words[++j].w;
+        if (x === "hundred" && cur && cur < 100) { cur *= 100; last = 100; }
+        else if (Object.hasOwn(SCALE, x) && cur && (!sum || SCALE[x] < lead)) { if (!sum && SCALE[x] > 1e3) out.push(cur); sum += cur * SCALE[x]; cur = 0; last = lead = SCALE[x]; } // 图上常写 2 million，两种写法都认
+        else if (val(x) && near(j + 1) && (last === 100 && words[j + 1].w === "hundred" || lead && SCALE[words[j + 1].w] >= lead)) { j -= words[j - 1].w === "and" ? 1 : 0; break; } // 后面是另一个数
+        else if (val(x) && (last >= 100 || last >= 20 && last % 10 === 0 && val(x) < 10)) { cur += val(x); last = val(x); }
+        else break;
+      }
+      const tail = words[j]?.w || "", hy = /-/.test(join(j));
+      if (!(near(j) && (PART.test(tail) || hy && ORDER.test(tail))) && sum + cur > 1) out.push(sum + cur);
+      i = j - 1;
+    }
+    return out.filter((n) => n > 1);
+  }
   const INDEX = new WeakMap(); // 同一份全文只整理一遍
   function index(pages) {
     if (INDEX.has(pages)) return INDEX.get(pages);
     const ix = pages.map((p, i) => {
       const t = clean(p.text), set = new Set(), dec = [], list = numbers(t);
       for (const q of list) { set.add(String(q.v)); if (q.d > 1) dec.push(q.v); }
+      for (const n of spelled(t)) set.add(String(n));
       return { i, label: String(p.label == null ? i + 1 : p.label), t, set, dec, list, ...mapped(t) };
     });
     INDEX.set(pages, ix); return ix;
@@ -476,5 +506,5 @@ ${JSON.stringify(EX)}
     return out;
   }
 
-  root.AtlasAsk = { VER, SYS, build, rules, partial, parse, mend, check, found, nums, id, flat, clean, isQuote, compare, EX };
+  root.AtlasAsk = { VER, SYS, build, rules, partial, parse, mend, check, found, nums, spelled, id, flat, clean, isQuote, compare, EX };
 })(typeof window !== "undefined" ? window : globalThis);

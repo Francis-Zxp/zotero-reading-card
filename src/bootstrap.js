@@ -43,7 +43,7 @@ async function startup({ id, version, rootURI }, reason) {
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
   // 论文图和大标签页共用同一份按需加载的脚本列表，atlas-core.js 在最前面
-  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js"])
+  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js", "clean.js"])
     try {
       rcLoad(rootURI + "content/" + f);
     } catch (e) {
@@ -119,6 +119,7 @@ async function shutdown(data, reason) {
     }
     ReadingCard = undefined;
   }
+  if (typeof RCClean !== "undefined") RCClean = undefined;
   if (rcUpd()) RCUpdater = undefined;
   if (chromeHandle) {
     chromeHandle.destruct();

@@ -109,6 +109,8 @@ var RCAI = {
     const was = this.cfg();
     if (this.norm(was.base) !== this.norm(c.base) && was.base) {
       this.rememberModel("model", "");
+      for (const k of ["atlas.model", "atlas.artModel", "atlas.modelBase", "atlas.artModelBase"]) ReadingCard.setPref(k, "");
+      if (typeof RCAtlas !== "undefined") RCAtlas._modelCache?.invalidate();
       this.bump();
       this.tbump();
       if (typeof RCFig !== "undefined" && !RCFig.vbase()) {
@@ -929,14 +931,14 @@ var RCChat = {
       ReadingCard.setPref("sheet", view.dockWrap.classList.contains("half") ? "full" : "half");
       this.sizeDrawer(view);
     } });
-    // 四个角各自转向。打断时由 CSS 从当前角度接上。
+    // 右上、左下两支箭头，中间空开。各自原地转半圈就从铺满变成放低，打断时由 CSS 从当前角度接上。
     const corners = RCView.icon(doc, "expand");
     corners.replaceChildren();
-    for (let i = 0; i < 4; i++) {
+    for (const i of [1, 3]) {
       const g = doc.createElementNS(RC_SVG_NS, "g");
       g.setAttribute("transform", "rotate(" + i * 90 + " 8 8)");
       const p = RCView.icon(doc, "expand").firstChild;
-      p.setAttribute("d", "M2 5V2h3M2 2l4 4");
+      p.setAttribute("d", "M2.25 5.75v-3.5h3.5M2.25 2.25l4 4");
       g.append(p);
       corners.append(g);
     }
@@ -2026,11 +2028,13 @@ var RCChat = {
   readCites(th, turn, raw) {
     const at = raw.search(/(?:```\s*(?:json)?\s*)?\{\s*"schema"\s*:\s*"rc-ai-cite\//i);
     if (at < 0) return raw;
-    const v = RCAir.json(RCAir.balanced(raw, raw.indexOf("{", at))).v;
+    const from = raw.indexOf("{", at), own = RCAir.balanced(raw, from) || "", v = RCAir.json(own).v;
     if (v?.schema === "rc-ai-cite/1" && Array.isArray(v.items)) {
       turn.cites = this.verifyCites(th.pages, v.items);
     }
-    return raw.slice(0, at).trimEnd();
+    // 有的模型把出处写在批注清单前面：只拿走出处这一段，后面的留着
+    const rest = own && raw.startsWith(own, from) ? raw.slice(from + own.length).replace(raw[at] === "`" ? /^\s*```[ \t]*/ : /^/, "").trim() : "";
+    return [raw.slice(0, at).trimEnd(), rest].filter(Boolean).join("\n\n");
   },
   verifyCites(pages, items) {
     return items.map(x => {
@@ -2158,7 +2162,7 @@ var RCChat = {
         };
         th.review = readReview(body);
         if (!th.review) {
-          const extra = await supplement("根据刚才的核对回答和论文原文补齐逐条清单。只输出一个 ```json 代码块，按上面的 rc-ai-review/1 格式照抄 batch，items 逐项给出 id、q、type、issue、fix、page 和 quote。页码用页标签，原句逐字照抄，证据不足写待核实。不要重复正文。");
+          const extra = await supplement("根据刚才的核对回答和论文原文补齐逐条清单。只输出一个 ```json 代码块，按上面的 rc-ai-review/1 格式照抄 batch，items 逐项给出 id、q、type、issue、fix、page 和 quote，读错的一条还要给 swap。页码用页标签，原句逐字照抄，证据不足写待核实。不要重复正文。");
           th.review = readReview(extra);
         }
         turn.noReview = !th.review;

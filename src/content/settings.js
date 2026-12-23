@@ -816,6 +816,10 @@ var RCSet = {
       if (view.dead || seq !== p.seq || busy()) return;
       p.list = list;
       p.base = this.norm(src.base);
+      if ((role === "text" || view.s.vmode !== "sep") && p.base === this.norm(RCAI.cfg().base) && typeof RCAtlas !== "undefined") {
+        RCAtlas.seedModels(src.base, list);
+        this.paintCard(view);
+      }
       p.btn.disabled = false;
       return p.show();
     };
@@ -1365,9 +1369,15 @@ var RCSet = {
     s.atlasKinds = kinds;
     const atlasRow = this.row(view, { cls: "rc-s-atlas", title: "默认先画哪一种", desc: "每篇第一次打开论文图时用", right: kinds });
     const artTitle = "画插图用哪个模型";
-    s.artModel = E("select", { class: "rc-s-rv", "aria-label": artTitle, onchange: () => ReadingCard.setPref("atlas.artModel", s.artModel.value) });
-    const artRow = this.row(view, { title: artTitle, right: s.artModel,
+    s.artModel = E("select", { class: "rc-s-rv", "aria-label": artTitle, onchange: () => {
+      const v = s.artModel.value;
+      ReadingCard.setPref("atlas.artModel", v);
+      ReadingCard.setPref("atlas.artModelBase", v && RCAI.ready() ? this.norm(RCAI.cfg().base) : "");
+    } });
+    s.artPick = RCView.btn(view.doc, { cls: "rc-iconbtn rc-s-pick", icon: "list", text: "获取模型列表", title: "获取模型列表", onclick: () => this.fetchArtModels(view) });
+    s.artRow = this.row(view, { title: artTitle, right: E("span", { class: "rc-s-rr" }, s.artModel, s.artPick),
       desc: "插图要强一点的模型，比如 Claude Sonnet、Claude Opus、GPT 的大模型。名字里带 flash、mini、lite 的更适合极简灰。" });
+    const artRow = s.artRow;
     // 画图参考
     s.gdDot = E("i", { class: "rc-live", "data-live": "off" });
     s.gdVal = E("span", { class: "rc-s-rv" });
@@ -1450,6 +1460,23 @@ var RCSet = {
     this.openTopic(view, false);
     this.paintCard(view);
   },
+  async fetchArtModels(view) {
+    const s = view.s;
+    if (s.run.art || typeof RCAtlas === "undefined") return;
+    s.run.art = true;
+    s.artPick.disabled = true;
+    RCView.txt(s.artRow._d, "正在获取模型列表…");
+    try {
+      const r = await RCAtlas.fetchModels(true);
+      if (view.dead) return;
+      s.run.art = false; // 先放下“正在获取”，重画时说明文字才换得回来
+      this.paintCard(view);
+      if (!r.ok) RCView.txt(s.artRow._d, r.error);
+    } finally {
+      s.run.art = false;
+      if (!view.dead) s.artPick.disabled = false;
+    }
+  },
   paintCard(view) {
     const s = view.s;
     if (!s.tgRow) return;
@@ -1469,9 +1496,28 @@ var RCSet = {
     s.tpVal.classList.toggle("none", !tp);
     RCView.attr(s.tpVal, "title", tp || null);
     const kind = ReadingCard.pref("atlas.kind", "overview");
-    const models = RCAI.modelChoices("model"), art = ReadingCard.pref("atlas.artModel", "");
-    s.artModel.replaceChildren(...["", ...models].map(value => this.E(view, "option", { value, text: value || "跟随文字模型" })));
-    s.artModel.value = models.includes(art) ? art : "";
+    const base = RCAI.ready() ? this.norm(RCAI.cfg().base) : "";
+    const cached = typeof RCAtlas !== "undefined" ? RCAtlas.cachedModels(base) : null;
+    const art = typeof RCAtlas !== "undefined" ? RCAtlas.rawModel(true) : String(ReadingCard.pref("atlas.artModel", "") || "");
+    const choices = RCAI.modelChoices("model");
+    const opt = (value, text) => this.E(view, "option", { value, text });
+    const follow = opt("", "跟随文字模型");
+    if (typeof AtlasModel !== "undefined") {
+      const org = AtlasModel.organize({ models: cached, known: choices, current: art, art: true, limit: Infinity });
+      const nodes = [follow];
+      for (const g of org.groups) {
+        const opts = g.items.map((it) => opt(it.id, it.hint ? `${it.id}（${it.hint}）` : it.id));
+        if (org.groups.length > 1) nodes.push(this.E(view, "optgroup", { label: g.name }, ...opts));
+        else nodes.push(...opts);
+      }
+      s.artModel.replaceChildren(...nodes);
+    } else {
+      const models = [...new Set([art, ...choices].filter(Boolean))];
+      s.artModel.replaceChildren(follow, ...models.map((v) => opt(v, v)));
+    }
+    s.artModel.value = art;
+    if (s.artPick) RCView.hide(s.artPick, !RCAI.ready());
+    if (s.artRow && !s.run?.art) RCView.txt(s.artRow._d, "插图要强一点的模型，比如 Claude Sonnet、Claude Opus、GPT 的大模型。名字里带 flash、mini、lite 的更适合极简灰。");
     for (const b of s.atlasKinds.querySelectorAll(".rc-seg2-b")) {
       b.setAttribute("aria-checked", String(b.dataset.kind === kind));
       b.tabIndex = b.dataset.kind === kind ? 0 : -1;

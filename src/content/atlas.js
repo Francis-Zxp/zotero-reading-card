@@ -7,7 +7,7 @@ var RCAtlas = {
   SCHEMA: "rc-atlas/1",
   TAG: "框架图",
   NAMES: { overview: "结果总览图", frame: "研究框架图" },
-  PURE: ["atlas-core.js", "atlas-figure.js", "atlas-scenes.js", "atlas-path.js", "atlas-spec.js", "atlas-ask.js", "atlas-audit.js"],
+  PURE: ["atlas-core.js", "atlas-figure.js", "atlas-scenes.js", "atlas-path.js", "atlas-spec.js", "atlas-ask.js", "atlas-audit.js", "atlas-model.js"],
   MAX: 12000, // 一张图的数据约 4000–6000 token，先思考的模型还要多一些
   tasks: new Map(), // itemID → 这篇的图
   pages: new Map(), // 主窗口 → 大标签页
@@ -25,7 +25,7 @@ var RCAtlas = {
       t = 0;
       for (const P of this.pages.values()) this.ping(P);
     };
-    this._prefs = ["ai.", "orb.", "motion", "atlas.guide", "atlas.artModel", "atlas.look"].map((k) => "extensions.zotero.readingcard." + k);
+    this._prefs = ["ai.", "orb.", "motion", "atlas.guide", "atlas.model", "atlas.artModel", "atlas.look"].map((k) => "extensions.zotero.readingcard." + k);
     this._obs = { observe: () => { if (!t && this.pages.size) t = RC_TIMER.setTimeout(paint, 60); } };
     for (const k of this._prefs) Services.prefs.addObserver(k, this._obs);
   },
@@ -197,9 +197,55 @@ var RCAtlas = {
   who(item) {
     return ReadingCard.cite(item) || item.getField("title").slice(0, 24);
   },
+  rawModel(art = false) {
+    if (!RCAI.ready()) return "";
+    const mine = String(ReadingCard.pref(art ? "atlas.artModel" : "atlas.model", "") || "").trim();
+    const sb = String(ReadingCard.pref(art ? "atlas.artModelBase" : "atlas.modelBase", "") || "").trim();
+    if (!mine) return "";
+    // 换了服务地址后旧选择作废
+    return sb && sb !== RCAI.norm(RCAI.cfg().base) ? "" : mine;
+  },
   model(art = false) {
-    const list = RCAI.modelChoices("model"), mine = String(ReadingCard.pref(art ? "atlas.artModel" : "atlas.model", "") || "");
-    return list.includes(mine) ? mine : list[0] || "";
+    if (!RCAI.ready()) return "";
+    this.need();
+    const c = RCAI.cfg();
+    return AtlasModel.resolve({
+      ready: true,
+      textModel: c.model,
+      base: RCAI.norm(c.base),
+      savedModel: ReadingCard.pref(art ? "atlas.artModel" : "atlas.model", ""),
+      savedBase: ReadingCard.pref(art ? "atlas.artModelBase" : "atlas.modelBase", ""),
+    });
+  },
+  modelCache() {
+    this.need();
+    return (this._modelCache ||= AtlasModel.createCache({
+      fetch: async (base) => {
+        const rev = RCAI.trev();
+        const key = await RCAI.key(base).catch(() => "");
+        if (!key) throw RCAI.err("nokey");
+        const list = await RCAI.models({ base }, key);
+        if (RCAI.trev() !== rev) throw Object.assign(new Error("连接设置刚换过，请再试一次。"), { rcKind: "conn" });
+        return list;
+      },
+    }));
+  },
+  cachedModels(base = RCAI.ready() ? RCAI.norm(RCAI.cfg().base) : "") {
+    return (base && this._modelCache?.peek(base, RCAI.trev())?.list) || null; // 没拉过就不为这一下去读那几个文件
+  },
+  seedModels(base, list) {
+    const n = RCAI.norm(base);
+    if (n && Array.isArray(list)) this.modelCache().seed(n, list, RCAI.trev());
+  },
+  async fetchModels(force = false) {
+    if (!RCAI.ready()) return { ok: false, error: "还没连上模型，可以直接填模型名。", base: "" };
+    const base = RCAI.norm(RCAI.cfg().base), rev = RCAI.trev();
+    const r = await this.modelCache().get(base, { force, rev });
+    if (r.ok && typeof RCPane !== "undefined") {
+      const v = RCPane.live();
+      if (v && typeof RCSet !== "undefined") RCSet.paintCard(v);
+    }
+    return { ...r, base };
   },
   look() {
     return ReadingCard.pref("atlas.look", "") === "art" ? "art" : "plain";
@@ -1353,8 +1399,11 @@ var RCAtlas = {
       library: () => this.library(),
       ideas: () => this.ideas(),
       copyIdeas: (w) => this.copyIdeas(w),
+      models: (force) => this.fetchModels(force),
       setModel: (m, art) => {
-        ReadingCard.setPref(art ? "atlas.artModel" : "atlas.model", m);
+        const v = String(m || "").trim(), base = v && RCAI.ready() ? RCAI.norm(RCAI.cfg().base) : "";
+        ReadingCard.setPref(art ? "atlas.artModel" : "atlas.model", v);
+        ReadingCard.setPref(art ? "atlas.artModelBase" : "atlas.modelBase", base);
         this.ping(P);
       },
       settings: () => RCPane.open("model"),
@@ -1394,7 +1443,9 @@ var RCAtlas = {
       lang: String(ReadingCard.pref("atlas.lang", "zh")),
       look: this.look(), artModel: this.model(true),
       busy: T.busy, steps: this.STEPS[T.kind], err: T.err, note: T.note, saving: !!T.saving, justDrawn: T.just, canUndo: !!T.undo.length && !T.busy,
-      can: RCAI.ready(), model: this.model(), models: RCAI.modelChoices("model"), editable: this.editable(item), count: this.count || {},
+      can: RCAI.ready(), textModel: RCAI.ready() ? RCAI.cfg().model : "", rawModel: this.rawModel(),
+      base: RCAI.ready() ? RCAI.norm(RCAI.cfg().base) : "", cachedModels: this.cachedModels(), rev: RCAI.trev(),
+      model: this.model(), models: RCAI.modelChoices("model"), editable: this.editable(item), count: this.count || {},
       still: typeof RCMotion !== "undefined" && RCMotion.get() === "off", orb: RCTheme.blob(orb), follow: orb.follow,
     };
   },

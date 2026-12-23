@@ -1,0 +1,235 @@
+/* 清理这一篇（面板与坞上方 10 分钟撤销条）。只用 base.css 已有的变量，不新增颜色。 */
+
+.rc-menu.rc-clean {
+  width: min(calc(344 * var(--px)), calc(100% - 2 * var(--s2)));
+  padding: var(--s3);
+  border-radius: calc(14 * var(--px));
+  background: var(--rc-pop);
+  color: var(--rc-ink);
+  box-shadow: var(--rc-lift);
+  backdrop-filter: var(--rc-blur);
+}
+
+.rc.rc .rc-menu.rc-clean:focus-visible {
+  outline: 0;
+  box-shadow: var(--rc-lift);
+}
+
+.rc-clean-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 0 0 var(--s2);
+}
+
+.rc-clean-t {
+  font-size: var(--f3);
+  font-weight: 600;
+  line-height: var(--l3);
+  color: var(--rc-ink);
+}
+
+.rc-btn.rc-clean-all {
+  min-height: max(32px, calc(32 * var(--px)));
+  padding: 0 var(--s2);
+  font-size: var(--f1);
+  color: var(--rc-ink-2);
+}
+
+.rc-btn.rc-clean-all:hover:not(:disabled) {
+  background: var(--rc-fill);
+  color: var(--rc-ink);
+}
+
+.rc-clean-list {
+  display: grid;
+  gap: 0;
+  margin: 0 0 var(--s2);
+}
+
+.rc-clean-g {
+  padding: var(--s2) var(--s2) var(--s1);
+  color: var(--rc-ink-3);
+  font-size: var(--f1);
+  line-height: var(--l1);
+}
+
+.rc-menu.rc-clean .rc-clean-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: max(32px, calc(36 * var(--px)));
+  padding: calc(6 * var(--px)) var(--s2);
+  border-radius: var(--rc-r1);
+  color: var(--rc-ink);
+  text-align: start;
+}
+
+.rc-menu.rc-clean .rc-clean-row:hover:not(:disabled) {
+  background: var(--rc-fill);
+}
+
+.rc-clean-box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
+  min-width: 16px;
+  min-height: 16px;
+  border-radius: calc(4 * var(--px));
+  box-shadow: inset 0 0 0 1.5px var(--rc-line-2);
+  color: var(--rc-on-pri);
+  transition: background-color var(--d1), box-shadow var(--d1);
+}
+
+.rc-clean-ck {
+  width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  min-width: 12px;
+  min-height: 12px;
+  opacity: 0;
+}
+
+.rc-clean-row[aria-checked="true"] .rc-clean-box {
+  background: var(--rc-pri);
+  box-shadow: none;
+}
+
+.rc-clean-row[aria-checked="true"] .rc-clean-ck {
+  opacity: 1;
+}
+
+.rc-clean-row:disabled .rc-clean-box {
+  box-shadow: inset 0 0 0 1.5px var(--rc-line);
+}
+
+.rc-clean-meta {
+  flex: none;
+  margin-left: auto;
+  color: var(--rc-ink-3);
+  font-size: var(--f1);
+  line-height: var(--l1);
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-clean-row.busy .rc-clean-meta {
+  color: var(--rc-accent-t);
+}
+
+.rc-clean-empty {
+  padding: var(--s4) var(--s2);
+  color: var(--rc-ink-3);
+  font-size: var(--f1);
+  line-height: var(--l1);
+  text-align: center;
+}
+
+.rc-clean-f {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  padding-top: var(--s1);
+}
+
+.rc-btn.rc-clean-cancel,
+.rc-btn.rc-clean-go {
+  min-height: max(32px, calc(34 * var(--px)));
+  padding: 0 var(--s3);
+}
+.rc-btn.rc-primary.rc-clean-go:disabled { background: var(--rc-fill); box-shadow: none; }
+
+/* 坞上方撤销条：位置与外观跟 .rc-feed 一致，但不随 15 秒反馈自动消失 */
+.rc-clean-bar {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: calc(100% + var(--s2));
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--rc-r2);
+  background: var(--rc-pop);
+  color: var(--rc-ink);
+  box-shadow: var(--rc-lift);
+  pointer-events: auto;
+}
+
+.rc[data-rc-look="glass"] .rc-clean-bar {
+  backdrop-filter: var(--rc-blur);
+}
+
+.rc[data-rc-look="glass"] .rc-clean-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.25px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--rc-bevel);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.rc-clean-bar-t {
+  flex: 1 1 calc(150 * var(--px));
+  padding: calc(3 * var(--px)) 0;
+  color: var(--rc-ink);
+}
+
+.rc-clean-bar-act {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
+}
+
+.rc-btn.rc-clean-undo {
+  min-height: 32px;
+  padding: 0 var(--s2);
+  color: var(--rc-accent-t);
+  font-weight: 600;
+}
+
+.rc-btn.rc-clean-undo:hover:not(:disabled) {
+  background: var(--rc-fill);
+}
+
+.rc-clean-bar .rc-clean-x {
+  margin-right: calc(-4 * var(--px));
+}
+
+/* 动效：严格对齐 motion.js / motion.css，减少动态时只留淡入淡出 */
+.rc[data-rc-motion="rich"] .rc-clean-bar {
+  animation: rc-ai-rise 220ms var(--rc-out) backwards;
+}
+
+.rc[data-rc-motion="subtle"] .rc-clean-bar {
+  animation: rc-ai-fade 120ms ease-out;
+}
+
+.rc[data-rc-motion="subtle"] .rc-clean-box {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-clean-box {
+    transition: none !important;
+  }
+  .rc:not([data-rc-motion="off"]) .rc-clean-bar {
+    animation: rc-ai-fade 120ms ease-out !important;
+  }
+}
+
+/* 面板开着时，黑按钮只留面板里的“清理”，底下那个退成描边 */
+.rc.rc.rc:has(.rc-menu.rc-clean:not([hidden])) .rc-btn.rc-main {
+  background: transparent;
+  color: var(--rc-ink);
+  box-shadow: inset 0 0 0 1px var(--rc-line-2);
+}

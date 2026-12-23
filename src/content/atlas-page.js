@@ -232,7 +232,7 @@
   function mount(el, host) {
     const doc = el.ownerDocument, win = doc.defaultView, S = root.AtlasSpec, F = root.AtlasFigure;
     let view = "fig", lang = "", pick = "", editing = null, open = false, res = null, size = null, shown = new Set(), menu = "", filt = "全部", word = "", dead = false, tick = 0;
-    let active, more = false, preview = null, type = "", frameFilter = "";
+    let active, more = false, preview = null, type = "", frameFilter = "", mdl = null, mdlSeq = 0;
     const cards = new Map();
     const minis = new Map();
     el.classList.add("at");
@@ -287,8 +287,83 @@
     }
 
     /* 两个小菜单：导出、选模型 */
+    function placeModelMenu(m, s) {
+      if (s.fig) return void (m.style.transform = "translateX(-50%)");
+      const b = $(".at-start .mdl");
+      if (!b) return;
+      const a = b.getBoundingClientRect(), o = el.getBoundingClientRect();
+      m.style.left = px(Math.max(8, Math.min(a.left - o.left - 10, o.width - m.offsetWidth - 8))) + "px";
+      const h = m.offsetHeight, below = a.bottom - o.top + 6, above = a.top - o.top - h - 6; // 下面放不下就开在上面，不盖住按钮
+      m.style.top = px(below + h + 8 <= o.height || above < 8 ? Math.max(8, Math.min(below, o.height - h - 8)) : above) + "px";
+    }
+    function syncActiveOption(m) {
+      const box = $(".at-mdl-body", m), input = $(".at-mdl-find input", m);
+      if (!box || !mdl) return;
+      const opts = $$("[data-m]", box);
+      opts.forEach((o, i) => o.classList.toggle("act", i === mdl.act));
+      const cur = opts[mdl.act];
+      if (input) {
+        if (cur) input.setAttribute("aria-activedescendant", cur.id);
+        else input.removeAttribute("aria-activedescendant");
+      }
+      cur?.scrollIntoView({ block: "nearest" });
+    }
+    function paintModelMenu(m, s, fromSearch = false) {
+      if (!mdl) return;
+      const box = $(".at-mdl-body", m), foot = $(".at-mdl-foot span", m);
+      const manualNow = $(".at-mdl-manual input", m)?.value;
+      if (manualNow !== undefined) mdl.manual = manualNow;
+      const textModel = s.textModel ?? s.models?.[0] ?? s.model ?? "";
+      if (foot) foot.textContent = `只改画图用的，问答和核对还用 ${textModel || "当前文字模型"}`;
+      const art = mdl.art, current = modelFor(s, art), q = mdl.query.trim().toLowerCase(), hits = [];
+      const followPinned = s.rawModel !== undefined ? !s.rawModel : current === textModel;
+      let html = "";
+      if (mdl.fetching) html += `<p class="at-mdl-say">${mdl.list?.length || s.models?.length ? "正在获取更多模型…" : "正在获取模型列表…"}</p>`;
+      if (mdl.error) {
+        html += `<p class="at-mdl-err">${esc(mdl.error)}</p><div class="at-mdl-manual"><input type="text" placeholder="直接填模型名，按回车确定" value="${esc(mdl.manual || "")}" autocomplete="off" spellcheck="false"/><button class="b soft" data-do="applyModel">使用</button></div>`;
+      }
+      const followText = `跟文字模型一样（现在是 ${textModel || "未设置"}）`;
+      if (!art && (!q || followText.toLowerCase().includes(q) || "跟随文字模型".includes(q))) {
+        const id = `at-mo-${hits.length}`;
+        hits.push("");
+        html += `<button data-m="" id="${id}" role="option" aria-selected="${followPinned}" class="at-mdl-opt${followPinned ? " cur" : ""}"><span>${esc(followText)}</span><span class="at-mdl-meta">${followPinned ? ic.ok : ""}</span></button>`;
+      }
+      const M = root.AtlasModel;
+      const org = M ? M.organize({ models: mdl.list, known: [current, ...(s.models || [])], current, art, query: mdl.query, expanded: mdl.expanded })
+        : { groups: [{ name: "", visible: [...new Set([current, ...(s.models || [])].filter(Boolean))].filter((k) => !q || k.toLowerCase().includes(q)).map((id) => ({ id, hint: "" })), more: 0 }] };
+      for (const g of org.groups) {
+        if (g.name) html += `<div class="at-mdl-grp">${esc(g.name)}</div>`;
+        for (const it of g.visible) {
+          const id = `at-mo-${hits.length}`, checked = art ? it.id === current : (s.rawModel !== undefined ? !!s.rawModel && it.id === current : it.id === current);
+          hits.push(it.id);
+          html += `<button data-m="${esc(it.id)}" id="${id}" role="option" aria-selected="${checked}" class="at-mdl-opt${checked ? " cur" : ""}"><span>${esc(it.id)}</span><span class="at-mdl-meta">${it.hint ? `<small>${esc(it.hint)}</small>` : ""}${checked ? ic.ok : ""}</span></button>`;
+        }
+        if (g.more > 0) html += `<button class="at-mdl-more" data-more="${esc(g.name)}">还有 ${g.more} 个</button>`;
+      }
+      if (!hits.length && !mdl.fetching && !mdl.error) html += '<p class="at-mdl-empty">没有找到这个名字的模型</p>';
+      mdl.hits = hits;
+      if (fromSearch) mdl.act = q && hits.length ? 0 : -1;
+      else if (mdl.act >= hits.length) mdl.act = hits.length - 1;
+      // 一样的内容不重画：正在填的名字、输入法和滚动位置都不动
+      const sig = html.replace(/(<div class="at-mdl-manual"><input[^>]*? value=")[^"]*/, "$1");
+      // 搜的时候面板保持原来那么高：列表变短，搜索框也不在手底下挪位置
+      if (!q) m.style.minHeight = m._tall = "";
+      else if (!m._tall) m.style.minHeight = m._tall = m.offsetHeight + "px";
+      if (m._sig !== sig) { m._sig = sig; put(box, html); }
+      syncActiveOption(m);
+      if (!s.fig) placeModelMenu(m, s);
+    }
     function popup(s) {
       if (menu === "pics" && view === "fig" && $(".at-pics", el)) return; // 正在挑图：后台有更新、整页重画，小窗留着
+      if (menu === "model" && s.can === false) { menu = ""; mdl = null; } // 在设置里断开了
+      if (menu === "model" && view === "fig" && !s.busy) {
+        const cur = $(".at-menu.at-model", el), art = isArt(s), svc = s.base || "";
+        // 后台刷新时不毁掉已打开的搜索框和滚动位置
+        if (cur && mdl && mdl.art === art && mdl.base === svc && !(mdl.error && mdl.rev !== s.rev)) { // 密钥改好了就重新取
+          if (!mdl.list && s.cachedModels?.length) mdl.list = s.cachedModels;
+          return paintModelMenu(cur, s);
+        }
+      }
       const checked = menu === "out" && $('[data-field="caption"]')?.checked;
       $(".at-menu")?.remove();
       if (view !== "fig" || !menu) return;
@@ -301,27 +376,76 @@
         if (caption && checked) $("input", m).checked = true;
       }
       if (menu === "model" && !s.busy) {
-        const list = s.models || [], model = modelFor(s);
-        m = make("at-menu" + (s.fig ? " up" : " start"), list.map((k) => `<button data-m="${esc(k)}" class="${k === model ? "cur" : ""}"><span>${esc(k)}</span>${k === model ? ic.ok : "<small></small>"}</button>`).join("") +
-          `<hr/><button data-do="settings"><span>添加别的模型…</span><small></small></button>`);
+        const seq = ++mdlSeq, art = isArt(s);
+        mdl = { seq, art, base: s.base || "", rev: s.rev, query: "", act: -1, expanded: new Set(), list: s.cachedModels || null, fetching: false, error: "", manual: "", hits: [] };
+        m = make("at-menu at-model" + (s.fig ? " up" : " start"),
+          `<div class="at-mdl-head"><label class="at-mdl-find">${ic.find}<input type="text" placeholder="搜索模型" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true"/></label></div>` +
+          '<div class="at-mdl-body" role="listbox"></div>' +
+          '<div class="at-mdl-foot"><span></span><button class="at-mdl-conn" data-do="settings">连接设置</button></div>');
+        m.addEventListener("input", (e) => {
+          if (e.target.closest(".at-mdl-find") && mdl) {
+            mdl.query = e.target.value;
+            paintModelMenu(m, st(), true);
+          } else if (e.target.closest(".at-mdl-manual") && mdl) mdl.manual = e.target.value;
+        });
+        m.addEventListener("keydown", (e) => {
+          if (e.isComposing || e.keyCode === 229 || !mdl) return;
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            return shut(true);
+          }
+          if (e.target.closest(".at-mdl-find input")) {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const n = mdl.hits.length;
+              if (!n) return;
+              mdl.act = e.key === "ArrowDown" ? (mdl.act + 1) % n : mdl.act <= 0 ? n - 1 : mdl.act - 1;
+              syncActiveOption(m);
+            } else if (e.key === "Enter" && mdl.act >= 0 && mdl.act < mdl.hits.length) {
+              e.preventDefault();
+              e.stopPropagation();
+              const val = mdl.hits[mdl.act], kind = mdl.art;
+              shut(true);
+              host.setModel(val, kind);
+            }
+          } else if (e.target.closest(".at-mdl-manual input") && e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            act.applyModel();
+          }
+        });
       }
       if (!m) return;
-      const b = menu === "model" && !s.fig && $(".at-start .mdl");
-      if (b) {
-        const a = b.getBoundingClientRect(), o = el.getBoundingClientRect();
-        el.append(m);
-        m.style.left = px(Math.max(8, Math.min(a.left - o.left - 10, o.width - m.offsetWidth - 8))) + "px";
-        m.style.top = px(Math.max(8, Math.min(a.bottom - o.top + 6, o.height - m.offsetHeight - 8))) + "px";
-      } else (menu === "model" ? $(".at-main") : el).append(m);
-      if (menu === "model" && s.fig) m.style.transform = "translateX(-50%)";
+      (menu === "model" && !s.fig ? el : menu === "model" ? $(".at-main") : el).append(m);
+      if (menu === "model") {
+        paintModelMenu(m, s);
+        placeModelMenu(m, s);
+        $(".at-mdl-find input", m)?.focus({ preventScroll: true });
+        if (!mdl.list && host.models) {
+          const seq = mdl.seq;
+          mdl.fetching = true;
+          paintModelMenu(m, s);
+          host.models().then((r) => {
+            if (dead || menu !== "model" || !m.isConnected || !mdl || mdl.seq !== seq) return;
+            mdl.fetching = false;
+            if (r?.ok) { mdl.list = r.list; mdl.error = ""; mdl.base = r.base || mdl.base; }
+            else mdl.error = r?.error || "没拿到模型列表，可以直接填模型名。";
+            paintModelMenu(m, st());
+          });
+        }
+      }
       const base = menu === "model" && s.fig ? "translateX(-50%) " : "";
       anim(m, [{ opacity: 0, transform: base + "scale(.97) translateY(4px)" }, { opacity: 1, transform: base || "none" }], { duration: 180, easing: "cubic-bezier(.05,.7,.1,1)" });
     }
-    const shut = () => {
+    const shut = (refocus = false) => {
       if (!menu) return false;
+      const was = menu;
       if (menu === "pics") $(".at-pics", el)?.remove();
       menu = "";
+      mdl = null;
       bar();
+      if (refocus && was === "model") ($(".at-start .mdl") || $(".at-dock .mdl"))?.focus({ preventScroll: true });
       return true;
     };
 
@@ -334,7 +458,7 @@
         <div class="at-guide"></div>
         ${frame ? `<label>哪一种<select data-field="type">${types("让 AI 选", type)}</select></label>` : ""}
         <label>图上文字<select data-field="lang">${options(LANG, lang)}</select></label>
-        <label>模型<select data-field="model">${options(s.models.map(m => [m, m]), modelFor(s, art))}</select></label>
+        <label>模型<select data-field="model">${options([...new Set([modelFor(s, art), ...(s.cachedModels || []), ...(s.models || [])].filter(Boolean))].map(m => [m, m]), modelFor(s, art))}</select></label>
         ${caution(art, s.artModel)}<p>${before(s)}</p><div class="row">${frame ? count(art) : ""}<button class="b text" data-do="close">关闭</button>
         ${s.can ? `<button class="b solid" data-do="draw"${!s.fig && !s.item.pdf ? ' disabled="disabled"' : ""}>${s.fig ? "重画" : "开始画"}</button>` : '<button class="b solid" data-do="settings">去连接模型</button>'}</div>`);
       $(".at-main").append(form);
@@ -806,7 +930,7 @@
       el.classList.toggle("dark", s.dark === undefined ? dusk.matches : !!s.dark);
       el.classList.toggle("still", !!s.still);
       ["1", "2", "3", "4", "5"].forEach((n, i) => (s.orb && s.orb[i] ? el.style.setProperty("--orb-" + n, s.orb[i]) : el.style.removeProperty("--orb-" + n)));
-      if (s.busy) { pick = menu = ""; open = more = false; active = undefined; side.scrollTop = 0; $(".at-tip", stage)?.remove(); }
+      if (s.busy) { pick = menu = ""; mdl = null; open = more = false; active = undefined; side.scrollTop = 0; $(".at-tip", stage)?.remove(); }
       bar();
       if (view === "fig") {
         paper();
@@ -890,6 +1014,13 @@
       },
       accept: (b) => resolve(b, false),
       correct: (b) => resolve(b, true),
+      applyModel: () => {
+        const input = $(".at-mdl-manual input", el), val = input?.value.trim();
+        if (!val) return input?.focus();
+        const kind = mdl ? mdl.art : isArt(st());
+        shut(true);
+        host.setModel(val, kind);
+      },
       settings: () => (shut(), host.settings()), dismiss: () => host.dismiss(), page: (b) => host.openPDF(b.dataset.n, "", null, b.dataset.from), edit: (b) => edit(b.dataset.p),
       undo: () => {
         pick = "";
@@ -922,7 +1053,9 @@
         bar();
       },
       model: () => {
-        menu = menu === "model" ? "" : "model";
+        if (menu === "model") return shut(true);
+        menu = "model";
+        mdl = null;
         bar();
       },
       fold: () => {
@@ -962,9 +1095,23 @@
         $(".at-tip", stage)?.remove();
         return host.addPic(pc.dataset.pic, at);
       }
+      const moreBtn = hit("[data-more]");
+      if (moreBtn && mdl) {
+        mdl.expanded.add(moreBtn.dataset.more);
+        const box = $(".at-menu.at-model", el);
+        if (box) {
+          paintModelMenu(box, st());
+          $(".at-mdl-find input", box)?.focus({ preventScroll: true });
+        }
+        return;
+      }
       const m = hit("[data-m]");
-      if (m) return shut(), host.setModel(m.dataset.m, isArt(st()));
-      if (hit(".at-options, .at-with-caption, .at-tip select")) return;
+      if (m) {
+        const kind = mdl ? mdl.art : isArt(st());
+        shut();
+        return host.setModel(m.dataset.m, kind);
+      }
+      if (hit(".at-options, .at-model, .at-with-caption, .at-tip select")) return;
       shut();
       const v = hit("[data-v]");
       if (v) return go(v.dataset.v);
@@ -1013,11 +1160,11 @@
       if (g && res && !st().busy) edit(g.getAttribute("data-p"));
     };
     const onKey = (e) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229) return;
       const t = e.target;
       if (e.key === "Escape") {
         if (preview) act.current();
-        else if (!shut() && pick) choose("");
+        else if (!shut(true) && pick) choose("");
       } else if (e.key === "Enter" && t.closest?.(".at-dock input")) act.revise();
     };
     // 在这一页里打的字、按的删除键不传给 Zotero 主窗口（那边会当成快捷键，删掉选中的条目）；Ctrl+W、Ctrl+Tab 这些照常

@@ -436,7 +436,9 @@ var RCData = {
       out[part] = m;
     }
     const done = [H.doneAt, T.doneAt].filter((x) => x > 0);
-    out.doneAt = done.length ? Math.min(...done) : 0;
+    // 清理把这个时刻清成 0 以后，别的电脑上没变过的旧值不能再带回来
+    const wiped = (mine, other, wins) => !mine.doneAt && B.doneAt > 0 && (other.doneAt === B.doneAt || wins);
+    out.doneAt = wiped(H, T, !thereWins) || wiped(T, H, thereWins) ? 0 : done.length ? Math.min(...done) : 0;
     out.at = Math.max(H.at, T.at);
     if (!same(out, raw(d))) d.f.meta = out;
   },
@@ -448,19 +450,23 @@ var RCData = {
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const names = { src: "原文", mine: "我的话", choice: "类型" };
     const conflicts = [];
+    // 这边清理过、那份又比清理还早：空着是清出来的，不补回去
+    const cut = d.f.meta?.wiped || {}, stale = (part) => Number(cut[part]) > 0 && (Number(fresh.updated) || 0) <= Number(cut[part]);
+    const staleField = (k) => RC_PASSES.some((p, i) => p.fields.includes(k) && stale("p" + (i + 1))), all3 = [1, 2, 3].every((n) => stale("p" + n));
     for (const k of Object.keys(RC_FIELDS)) {
       if (absent.includes(k) || !fresh.f[k]) continue;
+      const gone = staleField(k);
       for (const sub of k === "q7" ? ["src", "mine", "choice"] : ["src", "mine"]) {
         const here = d.f[k][sub];
         const there = fresh.f[k][sub];
         if (same(here, there) || empty(there)) continue;
-        if (empty(here)) d.f[k][sub] = clone(there);
+        if (empty(here)) { if (!gone) d.f[k][sub] = clone(there); }
         else conflicts.push(RCData.fieldName(k) + names[sub]);
       }
       if (fresh.ok && fresh.ok[k] && !d.ok[k] && d.f[k].mine === fresh.f[k].mine) d.ok[k] = true; // 答案一样，那边核对过就算核对过
     }
     if (!absent.includes("ai") && RCData.hasAI(fresh)) {
-      if (!RCData.hasAI(d)) d.f.ai = clone(fresh.f.ai);
+      if (!RCData.hasAI(d)) { if (!all3) d.f.ai = clone(fresh.f.ai); }
       else if (RCData.aiSig(d.f.ai) !== RCData.aiSig(fresh.f.ai)) conflicts.push("AI 终稿");
     }
     if (!absent.includes("meta") && fresh.f.meta) {
@@ -470,13 +476,14 @@ var RCData = {
       m.na = { ...T.na, ...H.na };
       m.okSig = { ...T.okSig, ...H.okSig };
       const done = [H.doneAt, T.doneAt].filter((x) => x > 0);
-      m.doneAt = done.length ? Math.min(...done) : 0;
+      m.doneAt = !H.doneAt && [1, 2, 3].some((n) => stale("p" + n)) ? 0 : done.length ? Math.min(...done) : 0;
       m.at = Math.max(H.at, T.at);
       d.f.meta = m;
     }
     for (const k of Object.keys(fresh.f || {})) if (!RC_FIELDS[k] && k !== "ai" && k !== "meta" && !d.f[k]) d.f[k] = clone(fresh.f[k]); // 以后的版本加的问题
     if (!absent.includes("t") && !absent.includes("t-text")) {
       for (const n of [1, 2, 3]) {
+        if (stale("time") || stale("p" + n)) continue;
         d.t[n].acc = Math.max(Number(d.t[n].acc) || 0, Number(fresh.t[n].acc) || 0);
         d.t[n].gap = Math.max(Number(d.t[n].gap) || 0, Number(fresh.t[n].gap) || 0);
       }
@@ -486,7 +493,7 @@ var RCData = {
       const key = (q) => [String(q.text || "").trim(), String(q.src || "").trim(), String(q.page || "").trim()].join("\u0001");
       for (const f of fresh.qs || []) {
         const q = text ? d.qs.find((x) => key(x) === key(f)) : d.qs.find((x) => x.id === f.id);
-        if (!q) d.qs.push({ ...f });
+        if (!q) { if (!stale("doubts")) d.qs.push({ ...f }); }
         else if (!text && key(q) !== key(f)) conflicts.push("没懂的地方“" + (q.text.trim() || q.src.trim() || "一条").slice(0, 12) + "”");
         else if (f.done && !q.done && key(q) === key(f)) q.done = true;
       }
@@ -1937,8 +1944,25 @@ var RCAir = {
     if (!uniqueCell && !whole && best.score < total * .5) return { ok: false, missing: true, why: "这几个字的前后文对不上" };
     // 表里相邻两格拼不成一个数。留出正常空格，拒绝跨行和大间隔。
     const original = ix.s.slice(best.at, best.end);
+    // 正文里“(45 dB, 65 dB)”的逗号是标点：两端对齐的论文把它后面撑得很宽，也会在那里换行
+    // 表格里两格之间也隔得开。同一行里只认两种：不到一个半字高，或者这一行的字距本来就都这么宽
+    const box = i => P.chars[ix.map[i][1]], gapAt = i => box(i).x0 - box(i - 1).x1, tall = i => box(i).y1 - box(i).y0;
+    const level = (i, j) => Math.abs(box(i).y0 + box(i).y1 - box(j).y0 - box(j).y1) < tall(i); // 隔得远的两格会被分成两“行”，按高低看是不是同一行
+    const spread = i => {
+      if (!level(i, i - 1) || gapAt(i) < 1.5 * tall(i)) return true;
+      const gaps = []; let words = 1, plain = 0, w = "";
+      const count = () => { if (/\p{L}{2}/u.test(w)) plain++; w = ""; };
+      for (let j = best.at; j < best.end; j++) {
+        if (!level(i, j)) continue;
+        if (j > best.at && level(i, j - 1) && gapAt(j) > .15 * tall(j)) { gaps.push(gapAt(j)); words++; count(); }
+        w += ix.s[j];
+      }
+      count(); gaps.sort((p, q) => p - q);
+      return gaps.length >= 4 && plain * 2 >= words && gapAt(i) <= 1.35 * gaps[gaps.length >> 1];
+    };
+    const punct = i => prose && /[.,]/.test(ix.s[i - 1]) && spread(i) && (!/\d/.test(ix.s[i - 2] || "") || new RegExp(`${ix.s[i - 2]}\\s*[${ix.s[i - 1]}]\\s+[^\\p{L}\\s]`, "u").test(x.quote));
     for (let i = best.at + 1; i < best.end; i++) {
-      if (/[+±.\d,%‰-]{2}/.test(ix.s.slice(i - 1, i + 1)) && !close(i)) return { ok: false, why: "数字跨行或相隔太远" };
+      if (/[+±.\d,%‰-]{2}/.test(ix.s.slice(i - 1, i + 1)) && !close(i) && !punct(i)) return { ok: false, why: "数字跨行或相隔太远" };
     }
     const h = RCAir.hit(ix, best.at, original.length);
     const cis = h.by[h.start];
@@ -2898,7 +2922,7 @@ var RCView = {
     view.atlasBtn = B({ kind: "ghost", cls: "rc-atlasbtn rc-iconbtn", icon: "atlas", text: "论文图", onclick: () => RCView.openAtlas(view) });
     view.lookBtn = E("button", { type: "button", class: "rc-btn rc-ghost rc-iconbtn rc-lookbtn", "aria-label": "字和背景", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => RCView.lookMenu(view, e.detail > 0) }, E("span", { class: "rc-aa", "aria-hidden": "true", text: "Aa" }), E("span", { class: "rc-btn-t", text: "字和背景" }));
     view.focusBtn = B({ kind: "ghost", cls: "rc-focus rc-iconbtn", icon: "focus", text: "专注", title: "只看提问卡：把摘要、信息这些栏先藏起来。再点一下恢复", onclick: () => ctx.toggleFocus && ctx.toggleFocus() });
-    view.moreBtn = B({ kind: "ghost", cls: "rc-more rc-iconbtn", icon: "more", text: "更多", title: "更多：全篇用时、清零、导出、使用说明", onclick: (e) => RCView.toggleMenu(view, view.menu, view.moreBtn, e.detail > 0) });
+    view.moreBtn = B({ kind: "ghost", cls: "rc-more rc-iconbtn", icon: "more", text: "更多", title: "更多：全篇用时、清理、导出、使用说明", onclick: (e) => RCView.toggleMenu(view, view.menu, view.moreBtn, e.detail > 0) });
     view.moreBtn.setAttribute("aria-haspopup", "menu");
     view.moreBtn.setAttribute("aria-expanded", "false");
     view.ptitleT = E("span", { class: "rc-ptitle-t" });
@@ -2967,7 +2991,7 @@ var RCView = {
       fn();
     };
     view.total = E("div", { class: "rc-total rc-mi-text", role: "none" });
-    view.resetBtn = MI({ cls: "rc-reset", icon: "reset", text: "清零这一遍…", title: "把这一遍的用时归零（先问一句）", onclick: act(() => RCView.askReset(view)) });
+    view.cleanBtn = MI({ cls: "rc-clean", icon: "trash", text: "清理…", title: "挑几样清掉，十分钟内能撤销", onclick: (e) => { RCView.closeMenu(view); if (typeof RCClean !== "undefined") RCClean.open(view, e.detail > 0); } });
     view.headBtn = MI({ cls: "rc-copyhead", icon: "copy", text: "复制表头", title: "第一次用：先把表头粘进表格第一行", onclick: act(() => { ctx.copyHead(); RCView.status(view, "已复制表头，粘进表格第一行"); }) });
     const exportAll = async () => {
       if (view.exportBtn.disabled) return;
@@ -3002,7 +3026,7 @@ var RCView = {
       view.total,
       view.menuPlay,
       view.menuFocus,
-      view.resetBtn,
+      view.cleanBtn,
       E("div", { class: "rc-mi-sep", role: "separator" }),
       view.menuMine,
       E("div", { class: "rc-mi-sep", role: "separator" }),
@@ -3026,15 +3050,11 @@ var RCView = {
     root.append(view.menu, view.qmenu, view.aimenu, view.typemenu, view.lookmenu);
     RCView.bindTips(view, root);
 
-    // 清零：先问一句，只清问的时候那一遍（1.4：放进 ⋯ 菜单，确认还在吸顶头下面）
-    view.resetAsk = E("span", { class: "rc-ask" });
-    view.resetNo = B({ kind: "ghost", cls: "rc-reset-no", text: "取消", onclick: () => RCView.cancelReset(view) });
-    view.resetYes = B({ cls: "rc-reset-yes rc-danger", text: "清零", onclick: () => RCView.doReset(view) });
-    view.resetBox = E("div", { class: "rc-confirm", hidden: true }, view.resetAsk, E("span", { class: "rc-row" }, view.resetNo, view.resetYes));
     // 吸顶栏和坞在纸面外，折射时只取下方的内容。
     const paper = view.paper = E("div", { class: "rc-paper" });
     root.append(paper);
-    paper.append(view.resetBox);
+    view.topicSpot = E("i", { hidden: true }); // 研究题目的小框平时待的地方
+    paper.append(view.topicSpot);
 
     // 我的研究题目：一个小框，从 ⋯ 菜单打开时在吸顶头下面，从第 7 问上方那一行打开时就在那一行下面。只存在这台电脑的设置里
     view.topicTa = E("textarea", { class: "rc-topic-ta", rows: 2, placeholder: "例：背景噪声怎样影响长时间阅读", "aria-label": "我的研究题目" });
@@ -3237,6 +3257,7 @@ var RCView = {
     RCView.paintTarget(view);
     RCView.paintAtlas(view);
     RCView.tick(view); // 之后每秒由走表器重画（ReadingCard.tickAll），不靠窗口自己的定时器：窗口在后台时会被放慢
+    if (typeof RCClean !== "undefined") RCClean.paintBar(view);
     // 侧栏拉宽拉窄、收起再打开，文字会重新折行，格子的高度要跟着重量。
     // 1.4：宽度 0（侧栏收起）也记下来，再展开时一定重量一次（ui F1）
     let width = -1, unit = 1;
@@ -3721,7 +3742,7 @@ var RCView = {
       RCView.showBelowBar(view, box);
       return;
     }
-    const at = near || view.resetBox;
+    const at = near || view.topicSpot;
     if (at.nextSibling !== box) at.after(box);
     view.topicNear = !!near; // 从第 7 问上方那一行打开的：换遍、重画时跟着第 7 问走
     view.topicTa.value = (view.ctx.topic && view.ctx.topic()) || "";
@@ -3915,10 +3936,10 @@ var RCView = {
     const at = view.atlasBtn.hidden ? null : RCAtlas.glance(view.itemID);
     if (at?.has) {
       const name = at.kind === "frame" ? "研究框架图" : "结果总览图";
-      const shot = E("span", { class: "rc-hv-shot" }, RCView.icon(doc, "atlas"));
+      const shot = at.att ? E("span", { class: "rc-hv-shot" }, RCView.icon(doc, "atlas")) : null; // 还没存进 Zotero 就没有图片，不摆空框
       kids.push(E("button", { type: "button", class: "rc-hv-atlas", title: "打开这篇的" + name, onclick: () => RCView.openAtlas(view, at.kind) }, shot,
         E("span", { class: "rc-hv-atlas-b" }, E("b", { text: name }), E("small", { text: at.title || "点开看" }), RCView.icon(doc, "arrow"))));
-      if (at.att) RCView.atlasShot(view, at, shot);
+      if (shot) RCView.atlasShot(view, at, shot);
     }
     const pair = [g && ck ? kv("读前我猜", g) : null, ck ? kv("读完发现", ck) : null].filter(Boolean);
     if (pair.length) kids.push(E("div", { class: "rc-hv-gc" + (pair.length > 1 && Math.max(Array.from(g).length, Array.from(ck).length) <= 60 ? "" : " one") }, ...pair));
@@ -4044,6 +4065,7 @@ var RCView = {
     RCView.renderDoubts(view);
     RCView.paintTitle(view);
     RCView.tick(view);
+    if (typeof RCClean !== "undefined") RCClean.paintBar(view);
   },
 
   guessText(d) {
@@ -4259,7 +4281,6 @@ var RCView = {
     const d = view.ctx.data;
     if (d.pass === n) return;
     if (view._submitFig) RCChat.tray(view, null);
-    RCView.cancelReset(view); // 清零的确认只对当时那一遍有效
     const run = RCData.runningPass(d);
     d.pass = n;
     d.active = "";
@@ -4299,7 +4320,7 @@ var RCView = {
     // 研究题目的小框：问题块要重画。挂在第 7 问上面时先挪回吸顶头下面（不收起、不重建，写了一半的字留着）；
     // 从第 7 问上方那一行打开的，画完再跟到新的第 7 问上面（这一遍没有第 7 问，就开着留在吸顶头下面）
     const topicFocus = view.doc.activeElement === view.topicTa;
-    if (view.topicBox && view.list.contains(view.topicBox)) view.resetBox.after(view.topicBox);
+    if (view.topicBox && view.list.contains(view.topicBox)) view.topicSpot.after(view.topicBox);
     view.excerptRO?.disconnect();
     if (!pass.fields.includes(view.readKey)) RCView.closeReader(view);
     if (view.composing && view.list.contains(view.composing)) view.composing = null;
@@ -4529,7 +4550,7 @@ var RCView = {
         if (e.relatedTarget && block.contains(e.relatedTarget) && !e.target.matches(".rc-mine")) return;
         RCView.later(view, () => {
           if (!view.doc.activeElement?.matches?.(".rc-mine")) view.list.classList.remove("writing");
-          if (view.doc.activeElement === areas.mine) return;
+          if (view.doc.activeElement === areas.mine || view.blocks[k]?.block !== block) return; // 这一下之前换到了别的一遍，这一问已经不在卡上
           RCView.paintStitch(view, k);
           RCView.paintEditing(view, k);
           RCView.paintOnb(view);
@@ -4766,6 +4787,7 @@ var RCView = {
   /* 排好的字：按句读断行，数字不拆开；AI 的批改直接画在字上（RCChat.marksOn 给出划哪几个字、补什么） */
   paintAnswer(view, k) {
     const b = view.blocks[k];
+    if (!b) return; // AI 答完时人已经翻到别的一遍，这一问不在卡上
     const mine = view.ctx.data.f[k].mine;
     const marks = typeof RCChat === "undefined" || !view.chat ? [] : RCChat.marksOn(view, k);
     const plain = b.block.classList.contains("active") && !marks.length; // 点进去就要写的那一问，和输入框一样自然折行，切换时字不跳
@@ -5269,7 +5291,8 @@ var RCView = {
     const { dockTop, fixed } = RCView.placeMenu(view, menu, anchor);
     anchor.setAttribute("aria-expanded", "true");
     const onKey = (e) => {
-      const list = menu === view.lookmenu ? [] : RCView.items(menu);
+      const panel = menu.getAttribute("role") === "dialog"; // 面板里有勾选框和按钮，Tab 在里面走
+      const list = panel ? [] : RCView.items(menu);
       const i = list.indexOf(doc.activeElement);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -5284,7 +5307,7 @@ var RCView = {
         e.preventDefault();
         e.stopPropagation();
         RCView.closeMenu(view, true);
-      } else if (e.key === "Tab" && menu !== view.lookmenu) RCView.closeMenu(view);
+      } else if (e.key === "Tab" && !panel) RCView.closeMenu(view);
     };
     const onDown = (e) => {
       if (menu.contains(e.target) || anchor.contains(e.target)) return;
@@ -5800,11 +5823,9 @@ var RCView = {
     // ⋯ 菜单里：全篇用时、清零能不能点
     const total = RCData.total(d, now);
     RCView.txt(view.total, total ? `全篇用时 ${RCView.say(total)}` : "全篇还没有计时");
-    // 清零的确认只对问的时候那一遍、那个用时有效：表又走了、换了遍、用时变了，都作废（K23）
-    const rf = view.resetFor;
-    if (rf && !view.resetBox.hidden && (run || d.pass !== rf.pass || (d.t[rf.n]?.acc || 0) !== rf.acc)) RCView.cancelReset(view);
-    if (view.resetBtn.disabled !== (!!run || !ms || !ctx.editable)) view.resetBtn.disabled = !!run || !ms || !ctx.editable;
-    RCView.attr(view.resetBtn, "title", run ? "先暂停，再清零" : !ms ? "这一遍还没有用时" : `把${P.name}的用时归零（先问一句）`);
+    if (view.cleanBtn.disabled !== !ctx.editable) view.cleanBtn.disabled = !ctx.editable;
+    RCView.attr(view.cleanBtn, "title", ctx.editable ? "挑几样清掉，十分钟内能撤销" : "这个文库只读，不能清理");
+    if (view.cleanmenu && !view.cleanmenu.hidden) RCClean.refresh(view);
     const f = ctx.focus ? ctx.focus() : { can: false, on: false };
     RCView.hide(view.focusBtn, !f.can);
     RCView.hide(view.menuFocus, !f.can);
@@ -5840,37 +5861,6 @@ var RCView = {
     if (run && over && view.under === run) view.overSeen[run] = now;
     view.under = run && !over ? run : 0;
     RCView.reminder(view);
-  },
-
-  /* ---- 清零：⋯ 菜单里点，吸顶头下面那一行确认，只清点“清零”时的那一遍 ---- */
-  askReset(view) {
-    const d = view.ctx.data;
-    const n = RCData.runningPass(d) || d.pass;
-    const ms = RCData.elapsed(d, n, Date.now());
-    if (!ms) return;
-    view.resetFor = { n, pass: d.pass, acc: d.t[n].acc };
-    view.resetAsk.textContent = `清掉${RC_PASSES[n - 1].name}的 ${RCView.short(ms) || "不到 1 分"}？`;
-    view.resetBox.hidden = false;
-    RCView.cancel(view, view._resetT);
-    view._resetT = RCView.later(view, () => RCView.cancelReset(view), 8000);
-    view.resetNo.focus({ preventScroll: true });
-    RCView.showBelowBar(view, view.resetBox); // 1.4.0：滚到下面时，确认行在吸顶头下面看得见
-  },
-  cancelReset(view) {
-    if (!view.resetBox || view.resetBox.hidden) return;
-    RCView.cancel(view, view._resetT);
-    view.resetFor = null;
-    view.resetBox.hidden = true;
-    RCView.tick(view);
-  },
-  doReset(view) {
-    const rf = view.resetFor;
-    const d = view.ctx.data;
-    const same = rf && !RCData.runningPass(d) && d.pass === rf.pass && (d.t[rf.n]?.acc || 0) === rf.acc;
-    RCView.cancelReset(view);
-    if (!rf) return;
-    if (!same) return RCView.status(view, "用时刚变过，这次没清零。要清的话再点一次", true);
-    view.ctx.timer("reset", rf.n);
   },
 
   /* ---- 没懂的地方 ---- */
@@ -6733,6 +6723,7 @@ var ReadingCard = {
     this._alive = false;
     if (typeof RCChat !== "undefined") RCChat.shutdown();
     if (typeof RCAtlas !== "undefined") RCAtlas.shutdown();
+    if (typeof RCClean !== "undefined") RCClean.shutdown();
     if (this._clock) RC_TIMER.clearInterval(this._clock);
     this._clock = 0;
     // 1.4：排着的存盘、重试的定时器也取消（flushAll 已经存过了），停用以后不再动

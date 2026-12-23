@@ -109,7 +109,7 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 
 ### 需要什么
 
-- **Zotero 7 到 11**。1.9.1 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
+- **Zotero 7 到 11**。1.9.2 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
 - **插件界面为中文**。不接 AI 也可以读论文、填卡和导出。
 
 ## 自动更新
@@ -162,7 +162,7 @@ You close a paper and realize you can’t explain what the authors found. **Read
 
 ### Installation
 
-Works with **Zotero 7 to 11** (1.9.1 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
+Works with **Zotero 7 to 11** (1.9.2 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
 
 1. Download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest).
 2. In Zotero, go to **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, select the downloaded file and confirm.
