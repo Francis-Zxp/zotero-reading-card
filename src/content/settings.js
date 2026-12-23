@@ -183,6 +183,7 @@ var RCSet = {
     RCTheme.attach(host, refresh);
     RCTheme.attach(view.s.show, refresh, true);
     RCMotion.attach(host, refresh);
+    RCMotion.watch(view.s.show.querySelector(".rc-s-preview-a i"));
     RCMotion.watchOrb(host, view.s.orbPreview, view.s.orbPreview.firstElementChild);
     const h1 = host.querySelector(":scope > h1");
     if (h1 && !h1.querySelector(".rc-s-logo")) {
@@ -1040,6 +1041,7 @@ var RCSet = {
     s.segSep.setAttribute("aria-pressed", String(sep));
     s.segShared.setAttribute("aria-checked", String(!sep));
     s.segSep.setAttribute("aria-checked", String(sep));
+    RCMotion.segment(s.segShared.parentNode, sep ? s.segSep : s.segShared);
     RCView.hide(s.vSep, !sep);
     const c = RCAI.cfg();
     let keyGone = c.ok && s.keyText === false;
@@ -1319,14 +1321,14 @@ var RCSet = {
     });
     // 研究题目
     s.tpVal = E("span", { class: "rc-s-rv rc-s-topicv" });
-    s.tpRow = this.row(view, { cls: "rc-s-topic", title: "我的研究题目", desc: "“连到我的题目”和画框架图时用", right: E("span", { class: "rc-s-rr" }, s.tpVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openTopic(view, s.tpEd.hidden) });
+    s.tpRow = this.row(view, { cls: "rc-s-topic", title: "我的研究题目", desc: "“连到我的题目”和画论文图时用", right: E("span", { class: "rc-s-rr" }, s.tpVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openTopic(view, s.tpEd.hidden) });
     s.tpRow.setAttribute("aria-expanded", "false");
     s.tpIn = this.input(view, "rc-s-topicin", { type: "text", placeholder: "一句话，例如：背景噪声怎样影响长时间阅读" });
     s.tpEd = E(
       "div",
       { class: "rc-s-sub", hidden: true },
       s.tpIn,
-      E("div", { class: "rc-s-fh", text: "保存在这台电脑上，不写进笔记。用“连到我的题目”和画框架图时，会一起发给 AI。" }),
+      E("div", { class: "rc-s-fh", text: "保存在这台电脑上，不写进笔记。用“连到我的题目”和画论文图时，会一起发给 AI。" }),
       E(
         "div",
         { class: "rc-s-bar" },
@@ -1346,16 +1348,30 @@ var RCSet = {
         this.openTopic(view, false);
       }
     });
-    // 画图参考：画框架图时照着哪份技能挑重点。圆点：绿色读得到，红色一闪一闪是文件不见了
+    const kinds = E("div", { class: "rc-seg2", role: "radiogroup", "aria-label": "默认先画哪一种", onkeydown: (e) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const next = [...kinds.querySelectorAll(".rc-seg2-b")].find((b) => b !== e.target);
+      next.focus();
+      next.click();
+    } });
+    for (const [kind, text] of [["overview", "结果总览图"], ["frame", "研究框架图"]])
+      kinds.append(E("button", { type: "button", class: "rc-seg2-b", role: "radio", "data-kind": kind, text, onclick: () => {
+        ReadingCard.setPref("atlas.kind", kind);
+        this.paintCard(view);
+      } }));
+    s.atlasKinds = kinds;
+    const atlasRow = this.row(view, { cls: "rc-s-atlas", title: "默认先画哪一种", desc: "每篇第一次打开论文图时用", right: kinds });
+    // 画图参考
     s.gdDot = E("i", { class: "rc-live", "data-live": "off" });
     s.gdVal = E("span", { class: "rc-s-rv" });
-    s.gdRow = this.row(view, { cls: "rc-s-guide", title: "画图参考", desc: "画框架图时，照这份技能的方法挑重点", right: E("span", { class: "rc-s-rr" }, s.gdDot, s.gdVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openGuide(view, s.gdList.hidden) });
+    s.gdRow = this.row(view, { cls: "rc-s-guide", title: "画图参考", desc: "画论文图时，照这份技能的方法挑重点", right: E("span", { class: "rc-s-rr" }, s.gdDot, s.gdVal, this.icon(view, "chevron", "rc-s-chev")), click: () => this.openGuide(view, s.gdList.hidden) });
     s.gdRow.setAttribute("aria-expanded", "false");
     s.gdList = E("div", { class: "rc-s-radios rc-s-guides", role: "radiogroup", "aria-label": "画图参考", hidden: true });
     // AI 终稿
     s.aiSw = this.toggle(view, "显示 AI 终稿", ReadingCard._showAI !== false, (v) => ReadingCard.setShowAI(v));
     s.aiRow = this.row(view, { cls: "rc-s-showai", title: "显示 AI 终稿", desc: "在每一问下面显示 AI 写的蓝色终稿。关上只是藏起来，内容都在。", right: s.aiSw });
-    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字,框架图,画图参考,技能,skill,SkillHub", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, s.gdRow, s.gdList, s.aiRow));
+    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字,论文图,结果总览图,研究框架图,画图参考,技能,skill,SkillHub", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, atlasRow, s.gdRow, s.gdList, s.aiRow));
   },
   openTarget(view, on) {
     const s = view.s;
@@ -1410,7 +1426,7 @@ var RCSet = {
     RCView.txt(s.gdVal, g ? g.name : "不用");
     s.gdVal.classList.toggle("none", !g);
     s.gdRow._d.title = g?.ok && g.files ? "只读这几份：" + g.files.join("、") : "";
-    RCView.txt(s.gdRow._d, !g ? "画框架图时，照一份技能的方法挑重点" : g.ok ? `读得到，${RCGuide.when(g.at)}。画图前现读，技能更新了自动跟上` : g.thin ? "这份技能里没有讲构图的内容，画图时不带它" : "找不到这份技能的文件了，画图时先不带它。点开重新选");
+    RCView.txt(s.gdRow._d, !g ? "画论文图时，照一份技能的方法挑重点" : g.ok ? `读得到，${RCGuide.when(g.at)}。画图前现读，技能更新了自动跟上` : g.thin ? "这份技能里没有讲构图的内容。点开重新选或选“不用”" : "找不到这份技能的文件了。点开重新选或选“不用”");
   },
   openTopic(view, on) {
     const s = view.s;
@@ -1446,6 +1462,12 @@ var RCSet = {
     RCView.txt(s.tpVal, tp || "未填写");
     s.tpVal.classList.toggle("none", !tp);
     s.tpVal.title = tp || "";
+    const kind = ReadingCard.pref("atlas.kind", "overview");
+    for (const b of s.atlasKinds.querySelectorAll(".rc-seg2-b")) {
+      b.setAttribute("aria-checked", String(b.dataset.kind === kind));
+      b.tabIndex = b.dataset.kind === kind ? 0 : -1;
+      if (b.dataset.kind === kind) RCMotion.segment(s.atlasKinds, b);
+    }
     s.aiSw._set(ReadingCard._showAI !== false);
     this.paintGuide(view);
   },
@@ -1564,7 +1586,7 @@ var RCSet = {
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,羊皮纸,夜灯,玻璃,毛玻璃,自选颜色,护眼,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
+    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,米白,羊皮纸,护眼绿,夜灯,玻璃,毛玻璃,自选颜色,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
       E("div", { class: "rc-s-group" }, s.show,
         block("rc-s-lookb", "背景", s.lookNote, s.lookTiles, s.lookEd),
         block("rc-s-faceb", "字体", s.faceNote, s.faceTiles, s.faceEd),
@@ -1633,9 +1655,10 @@ var RCSet = {
   // 背景、字体、大小：重画格子，焦点留在原来那一格
   paintLook(view) {
     const s = view.s, { doc } = view, o = RCTheme.dressed(), E = (...a) => this.E(view, ...a);
+    RCView.attr(s.sec3.parentNode, "data-rc-glass", o.look === "glass");
     const keep = doc.activeElement, sel = !keep || !s.sec3?.contains(keep) ? "" : keep.dataset.look ? `[data-look="${keep.dataset.look}"]` : keep.dataset.face ? `[data-face="${keep.dataset.face}"]` : keep.classList.contains("rc-s-morefont") ? ".rc-s-morefont" : "";
     s.lookTiles.replaceChildren(...RCView.lookTiles(doc, o, (id) => RCTheme.setLook(id, id === "custom" ? o.color : "")));
-    RCView.txt(s.lookNote, { zotero: "和旁边的论文同一个底色，深浅跟着 Zotero", almond: "暖白的杏仁色，看久了不刺眼", parchment: "旧纸的颜色，存在感更强", night: "一直是深的，晚上读用", glass: "底是几团光，卡片和下面的坞是磨砂玻璃", custom: "只借这个颜色的色相，字的清楚程度自动调好" }[o.look]);
+    RCView.txt(s.lookNote, { zotero: "和旁边的论文同一个底色，深浅跟着 Zotero", almond: "Anthropic 品牌用的米白，卡片是纯白", parchment: "旧纸的颜色，比以前淡了一半", sage: "和一项阅读实验里用的浅绿一样（Li 等，2025）", night: "一直是深的，晚上读用", glass: "浅灰或深灰的底，浮在上面的按钮和坞是液态玻璃", custom: "只借这个颜色的色相，字的清楚程度自动调好" }[o.look]);
     RCView.hide(s.lookEd, o.look !== "custom");
     for (const b of s.papers) {
       RCView.attr(b, "aria-checked", String(b.dataset.paper === o.color));
@@ -1685,6 +1708,7 @@ var RCSet = {
     for (const b of s.motions) {
       selected(b, b.dataset.motion === motion);
       RCView.attr(b, "aria-pressed", String(b.dataset.motion === motion));
+      if (b.dataset.motion === motion) RCMotion.segment(b.parentNode, b);
     }
     const reduced = view.doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches;
     RCView.txt(s.motionRow._d, reduced ? "系统已开启减少动态效果，当前动效已关闭。" :
@@ -1828,9 +1852,10 @@ var RCSet = {
     if (!f) return;
     if (f === "look") return void view.doc.defaultView.setTimeout(() => !view.dead && s.sec3?.scrollIntoView({ block: "start", behavior: "smooth" }), 150);
     const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table" }[f] || "text";
-    this.openEd(view, role, false);
+    if (f === "guide") this.openGuide(view, true);
+    else this.openEd(view, role, false);
     if (f === "extra" || f === "temp") this.adv(view, true);
-    const el = { key: s.key, base: s.base, model: s.model, extra: s.extra, temp: s.temp, vmodel: s.vModel, mtoken: s.mToken }[f] || s.model;
+    const el = { key: s.key, base: s.base, model: s.model, extra: s.extra, temp: s.temp, vmodel: s.vModel, mtoken: s.mToken, guide: s.gdRow }[f] || s.model;
     view.doc.defaultView.setTimeout(() => {
       if (view.dead) return;
       el.focus();

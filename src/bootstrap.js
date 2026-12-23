@@ -29,6 +29,11 @@ async function startup({ id, version, rootURI }, reason) {
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
   for (const file of ["theme.js", "motion.js", "readingcard.js"]) rcLoad(rootURI + "content/" + file);
+  try {
+    rcLoad(rootURI + "content/tables.js");
+  } catch (e) {
+    Zotero.logError(e);
+  }
   // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
   try {
     rcLoad(rootURI + "content/ai.js");
@@ -37,7 +42,7 @@ async function startup({ id, version, rootURI }, reason) {
     Zotero.logError(e);
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
-  // 1.7：框架图（atlas.js）。同样读不进来也不影响别的
+  // 论文图和大标签页共用同一份按需加载的脚本列表，atlas-core.js 在最前面
   for (const f of ["mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js"])
     try {
       rcLoad(rootURI + "content/" + f);
@@ -46,7 +51,10 @@ async function startup({ id, version, rootURI }, reason) {
     }
   try {
     if (typeof RCFig !== "undefined") RCFig.register(id);
-    if (typeof RCAtlas !== "undefined") RCAtlas.register({ rootURI, version });
+    if (typeof RCAtlas !== "undefined") {
+      RCAtlas.PURE.push("atlas-frame.js", "atlas-frame-ask.js", "atlas-frame-flow.js", "atlas-frame-panel.js");
+      RCAtlas.register({ rootURI, version });
+    }
   } catch (e) {
     Zotero.logError(e);
   }

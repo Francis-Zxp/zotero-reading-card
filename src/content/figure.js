@@ -719,6 +719,41 @@ var RCFig = {
     return out;
   },
 
+  // 只在本机用原页核对。框里没有表号时，也得有且只有一张表的大半数字落在框里。
+  pdfMatches(F, pt) {
+    const T = F.res.table;
+    const label = [T.title?.text, F.src.ann.annotationComment, F.label].join(" ").normalize("NFKC")
+      .match(/(?:\btable|\btab\.|表|표)\s*(?:[a-z]?\d+(?:[.-]\d+)*(?![a-z0-9])|[ivxlcdm]+\b)/i)?.[0].replace(/^tab\./i, "Table");
+    const tables = label ? [RCTables.one(pt.page, label)] : RCTables.find(pt.page);
+    const here = tables.filter(t => {
+      if (!t) return false;
+      const lines = new Set(t.lines);
+      const digits = pt.page.chars.filter(c => lines.has(c.line) && /\d/.test(c.c));
+      return digits.filter(pt.inside).length > digits.length / 2;
+    });
+    if (here.length !== 1 || !here[0].sure) return;
+    const { rows, head } = here[0];
+    if (!head || head !== T.head || rows.length !== T.grid.length) return;
+    // 看图结果展开了合并格，按原表只保留左上角。表头、行名必须对齐，数值不舍入、不省略尾零。
+    const grid = T.grid.map(row => row.slice());
+    for (const { r, c, rs, cs } of T.spans) {
+      for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) if (i !== r || j !== c) grid[i][j] = "";
+    }
+    const norm = s => s.trim().replace(/[−\u0001]/g, "-").replace(/\s+/g, " ").replace(/\s*([,;*\[\]()])\s*/g, "$1");
+    const same = new Set();
+    for (const [i, row] of grid.entries()) {
+      if (row.length !== rows[i].length) return;
+      const first = row.findIndex(s => s.trim());
+      if (first !== rows[i].findIndex(s => s.trim())) return;
+      for (const [j, s] of row.entries()) {
+        const ref = rows[i][j], ok = !T.ill[i][j] && norm(s) === norm(ref);
+        if (!ok && (i < head || j === first || (s && !this.isNum(s)) || (ref && !this.isNum(ref)))) return;
+        if (i >= head && ok && this.isNum(s) && (!T.zh[i][j] || T.zh[i][j] === s)) same.add(i + "," + j);
+      }
+    }
+    return same;
+  },
+
   /* ---- 表格核对：A = MinerU，B = 看图模型。对齐、逐格比较；“对不上”的格子（differ）请看图模型裁决。
      1.6：只比数字格。文字格不比（看图模型读字本来更准；把日文表格再读一遍日文没有意义），记成 text ---- */
   compare(mineruHtml, B) {
@@ -918,13 +953,15 @@ Object.assign(RCFig, {
     const cached = await this.readPatch(F);
     check();
     if (cached) {
+      const pt = cached.res.table ? await textP : null;
+      check();
       F.res = cached.res;
       F.undo = cached.undo;
       F.patchLine = cached.line;
       F.patchRev = cached.rev;
       if (F.undo && F.res.labels.some(x => !x.box && this.wants(x))) F.details = true;
       th.saved = 2; // 重开时不把同一份结果再追加进笔记。
-      return this.finishRead(th, ai);
+      return this.finishRead(th, ai, pt);
     }
     // 文字层一般很快；后台要打开 PDF 时最多等 6 秒（等不到就请模型把表格格子的框也给上）
     const t0 = await Promise.race([textP, Zotero.Promise.delay(6000).then(() => undefined)]);
@@ -983,10 +1020,13 @@ Object.assign(RCFig, {
     }
     check();
     F.res = res; // 对齐后才画，首次显示就能用“原表”
-    this.finishRead(th, ai);
+    this.finishRead(th, ai, pt);
   },
-  finishRead(th, ai) {
+  finishRead(th, ai, pt) {
     const F = th.fig;
+    if (pt?.page && F.res.table && typeof RCTables !== "undefined") {
+      try { F.pdfSame = this.pdfMatches(F, pt); } catch (e) { Zotero.logError(e); }
+    }
     const summary = this.summary(th);
     ai.text = summary.md;
     ai.noteHTML = summary.html;
@@ -1310,7 +1350,7 @@ Object.assign(RCFig, {
 
   /* ---- 框对准原文 ----
      PDF 的文字层：这一块“选择区域”在第几页、范围多大，从阅读器的 pdf.js 取这一页的字（和“导入 AI 指正”用的一样），只留落在框里的、横排的字。
-     PDF 没开时在后台打开、用完关掉（ReadingCard.airReader / airUnopen）。返回 { rect: [x0, y0, x1, y1]（PDF 坐标，y 朝上）, chars } */
+     PDF 没开时在后台打开、用完关掉。原页只给本机核对数字，转过的页不用来叠译文。 */
   async pdfText(ann) {
     if (!ann || typeof ReadingCard === "undefined" || typeof ReadingCard.airReader !== "function") return null;
     let pos = null;
@@ -1328,14 +1368,15 @@ Object.assign(RCFig, {
     try {
       if (pos.pageIndex < 0 || pos.pageIndex >= Number(o.pdf.numPages)) return null;
       const P = await ReadingCard.airPage(o.pdf, pos.pageIndex);
-      if (!P || P.rotate) return null; // 转过的页：截图和文字层的方向对不上，不用
+      if (!P) return null;
       const [x0, y0, x1, y1] = rc.map(Number);
       const inside = (c) => {
         const cx = (c.x0 + c.x1) / 2;
         const cy = (c.y0 + c.y1) / 2;
         return cx >= x0 - 1 && cx <= x1 + 1 && cy >= y0 - 1 && cy <= y1 + 1;
       };
-      return { rect: [x0, y0, x1, y1], chars: P.chars.filter((c) => !c.odd && c.x1 > c.x0 && c.y1 > c.y0 && inside(c)) };
+      const chars = P.rotate ? [] : P.chars.filter((c) => !c.odd && c.x1 > c.x0 && c.y1 > c.y0 && inside(c));
+      return { rect: [x0, y0, x1, y1], chars, page: P, inside };
     } finally {
       if (o.opened)
         try {
@@ -2233,12 +2274,6 @@ Object.assign(RCFig, {
     const F = th.fig;
     const name = this.name(F.src, F.res);
     RCView.txt(view.chatT, name + (F.src.page ? " · p." + F.src.page : ""));
-    const old = view.chat.querySelector(".rc-fig-tools");
-    if (old?._thread === th.id) return;
-    old?.remove();
-    const tools = RCView.el(view.doc, "div", { class: "rc-fig-tools" });
-    tools._thread = th.id;
-    view.chatX.before(tools);
   },
   statusText(th, turn) {
     const F = th.fig;
@@ -2307,14 +2342,15 @@ Object.assign(RCFig, {
       const mode = view.root.dataset.rcMotion;
       RCView.hide(el._frame, !live || !F.scan || mode !== "rich");
       if (live && F.scan && el._last !== F.scan) {
-        const before = mode === "rich" && el._last && el._frame.getBoundingClientRect();
+        const visible = el._stage.dataset.rcVisible === "1";
+        const before = visible && mode === "rich" && el._last && el._frame.getBoundingClientRect();
         el._last = F.scan;
         const [y, x, bottom, right] = F.scan;
         const box = { top: y / 10 + "%", left: x / 10 + "%", width: (right - x) / 10 + "%", height: (bottom - y) / 10 + "%" };
         if (mode === "rich") {
           Object.assign(el._frame.style, box);
           if (before?.width) RCMotion.flip(el._frame, before);
-          else RCMotion.wipe(el._frame);
+          else if (visible) RCMotion.wipe(el._frame);
         } else if (mode === "subtle") {
           const mark = RCView.el(view.doc, "span", { class: "rc-fig-seen" });
           Object.assign(mark.style, box);
@@ -2326,7 +2362,7 @@ Object.assign(RCFig, {
     if (F.res && (el._sig !== sig || el._labels !== F.res.labels)) {
       el._sig = sig;
       el._labels = F.res.labels;
-      this.build(view, th, el._view);
+      this.build(view, th, el._view, el._stage);
       el._stage = el._frame = null;
     }
     const result = F.res && el._view.querySelector(".rc-fig-patch-result");
@@ -2346,18 +2382,17 @@ Object.assign(RCFig, {
     RCView.hide(el._setfix, !fixable);
     RCView.hide(el._btns, el._retry.hidden && el._setfix.hidden);
   },
-  build(view, th, box) {
+  build(view, th, box, scan) {
     const E = (...a) => RCView.el(view.doc, ...a);
     const F = th.fig;
     const R = F.res;
     const kids = [];
-    const tools = view.chat.querySelector(".rc-fig-tools");
     const expand = RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-figv-big-b", icon: "expand", text: "放大", title: "放大图表", onclick: () => this.openBig(th) });
-    tools.replaceChildren(expand);
     const detail = E("div", { class: "rc-fig-detail" }, view.chatFoot, this.autoOption(view));
-    if (R.labels.length || !R.table) {
+    const row = R.labels.length || !R.table ? E("div", { class: "rc-fig-row" }) : null;
+    if (row) {
       const undo = F.undo;
-      kids.push(this.figView(view, th, false, { detail, tools, expand }),
+      kids.push(this.figView(view, th, false, { detail, row, expand }),
         E("div", { class: "rc-fig-patch-result", role: "status", hidden: true }, E("span"),
           RCView.btn(view.doc, { kind: "ghost", cls: "rc-fig-undo", text: "撤销", title: "撤销上次补图", onclick: () => this.undoPatch(th, undo) })));
     }
@@ -2368,9 +2403,6 @@ Object.assign(RCFig, {
       else original?.remove(); // 图里有框时原文已经在对照列表中。
       kids.push(cap);
     }
-    // 译 | 原 贴着图的下沿：和图题一行；没有图题就和“原文对照”一行。抽屉头上只留题目、模型、放大和收起
-    const seg = tools.querySelector(".rc-seg2"), beside = seg && kids.at(-1)?.matches(".rc-fig-cap") && kids.pop();
-    if (beside) kids.push(E("div", { class: "rc-fig-row" }, beside, seg));
     if (R.table) kids.push(this.tableView(view, th, false, expand));
     if (R.quality && R.quality !== "clear") kids.push(E("div", { class: "rc-fig-q", text: "看图模型说这张图" + (R.quality === "blurry" ? "有点糊" : "分辨率低") + "，读出来的字要对照原图。" }));
     const ms = th.turns.find((t) => t.fig === "res").ms || 0;
@@ -2389,8 +2421,16 @@ Object.assign(RCFig, {
       if (F.details) RCMotion.wipe(detail);
     });
     paint();
-    kids.push(seg && !beside ? E("div", { class: "rc-fig-row" }, toggle, seg) : toggle, detail);
-    box.replaceChildren(...kids);
+    if (row) row.prepend(toggle);
+    kids.push(row || toggle, detail);
+    // 不挪动正在扫的图，光带从当前位置淡出，下面的译文同时贴上。
+    if (scan?.dataset.rcVisible === "1" && view.root.dataset.rcMotion !== "off") {
+      scan.classList.add("rc-fig-finish");
+      const done = e => { if (e.target === scan && e.animationName === "rc-ai-fade") scan.remove(); };
+      scan.addEventListener("animationend", done);
+      scan.addEventListener("animationcancel", done);
+      box.append(...kids);
+    } else box.replaceChildren(...kids);
   },
   // 图题：译文为主，原文小字在下
   capEl(view, cap) {
@@ -2684,6 +2724,7 @@ Object.assign(RCFig, {
     const paintSeg = () => {
       segZh.setAttribute("aria-pressed", String(st.show === "zh"));
       segRaw.setAttribute("aria-pressed", String(st.show !== "zh"));
+      if (!tbl) RCMotion.segment(seg, st.show === "zh" ? segZh : segRaw);
       box.classList.toggle("raw", st.show !== "zh");
       if (!big) this.fadePDF(view);
       RCView.hide(targets, st.show !== "zh");
@@ -2806,6 +2847,7 @@ Object.assign(RCFig, {
     const layout = () => {
       const { width: W, height: H } = img.getBoundingClientRect();
       if (!W || !H) return;
+      if (!opt.measure) RCMotion.watch(stage);
       const L = shown().filter((x) => x.box);
       hidePop();
       outside.replaceChildren();
@@ -2875,8 +2917,10 @@ Object.assign(RCFig, {
           for (const e of entries) if (e.rect) e.n = mk(e.x, e.fs, e.wrap ? e.rect.r - e.rect.l + 0.5 : 0).n;
         }
         let index = 0;
-        for (const { x, n, mask, masks: parts, rect, bg, caption, dot, side, wrap } of entries) {
-          const delay = Math.min(kids.length, 18) * 40 + "ms";
+        // 只按阅读顺序错开时间，原来的层次和表格编号不变。
+        entries.filter(e => e.rect || e.mask).sort((a, b) => a.src.t - b.src.t || a.src.l - b.src.l)
+          .forEach((e, i) => { e.delay = Math.min(i * 18, 320) + "ms"; });
+        for (const { x, n, mask, masks: parts, rect, bg, caption, dot, side, wrap, delay } of entries) {
           if (dot && opt.measure) continue; // 对照行不可见时，PDF 也保留原文
           for (const r of mask ? parts || [mask] : []) {
             const m = E("div", { class: "rc-figm" });
@@ -2896,6 +2940,7 @@ Object.assign(RCFig, {
             }
             if (dot) {
               const marker = E("div", { class: "rc-figd", text: index + "", title: label });
+              marker.style.setProperty("--rc-fig-delay", delay);
               marker._x = x;
               Object.assign(marker.style, { left: rect.l + "px", top: rect.t + "px", width: rect.r - rect.l + "px", height: rect.b - rect.t + "px" });
               marker.addEventListener("mouseenter", () => hot(x, true));
@@ -2920,6 +2965,15 @@ Object.assign(RCFig, {
       if (opt.expand) {
         const small = this.smallOriginals(all, new Set(masks.map(m => m._x)), W, H, tbl ? numbers : []) || (!tbl && entries.some((e) => e.rect && e.fs < 9)); // 译文和原字一样小，也得放大才好读
         this.updateZoom(opt.expand, tbl, small);
+        if (!tbl) {
+          // 右上角有字时，只给按钮让出缺的那几像素。图和整层译文一起走，坐标不变。
+          const edge = opt.expand.offsetWidth * 1.5; // 图标两侧各留四分之一宽
+          let gap = Math.min(H, edge);
+          for (const x of all) if (x.box && x.box[3] * W / 1000 > W - edge) gap = Math.min(gap, x.box[0] * H / 1000);
+          for (const [t, , , r] of numbers) if (r * W / 1000 > W - edge) gap = Math.min(gap, t * H / 1000);
+          for (const { rect } of entries) if (rect && rect.r > W - edge) gap = Math.min(gap, rect.t);
+          stage.style.marginTop = edge > gap ? edge - gap + "px" : "";
+        }
       }
       ov.replaceChildren(...masks, ...kids);
       if (!big) {
@@ -2969,9 +3023,10 @@ Object.assign(RCFig, {
     }
     paintSeg();
     if (opt.detail) {
-      opt.tools.prepend(seg);
+      opt.row.append(seg);
       opt.detail.append(list);
-      box.append(...[stage, outside, noneEl].filter(Boolean));
+      // 放大按钮放在图层外，点击时不会触发按住看原图的指针捕获。
+      box.append(...[stage, opt.expand, outside, noneEl].filter(Boolean));
     } else box.append(...[bar, stage, outside, noneEl, foot, list].filter(Boolean));
     return box;
   },
@@ -3012,7 +3067,7 @@ Object.assign(RCFig, {
   /* 表：默认“译文”（每个有字的格子写译文，悬停看原文），可切“双语”“原文”；格子位置找得到时还有“原表”（原表上叠译文）。
      数字照原样。表格上面一行：“用 MinerU 核对数字”（点了才跑）；核对过的：对不上的数有记号，点开看两边怎么读、复核的结果，可以自己选。
      big：放大窗口里（只看，不核对、不选） */
-  tableView(view, th, big, expand) {
+  tableView(view, th, big, expand, box) {
     const doc = view.doc;
     const E = (...a) => RCView.el(doc, ...a);
     const F = th.fig;
@@ -3020,7 +3075,6 @@ Object.assign(RCFig, {
     const marks = this.tableLabels(F);
     let mode = F.tmode || "zh";
     if (mode === "img" && (!marks.length || big)) mode = "zh";
-    const box = E("div", { class: "rc-tbl" + (big ? " rc-tbl-big" : "") });
     const say = E("span", { class: "rc-tbl-say" });
     const chkRow = E("div", { class: "rc-tbl-chk" }, say);
     const nav = E("div", { class: "rc-tbl-nav" });
@@ -3033,35 +3087,34 @@ Object.assign(RCFig, {
     const tz = t0 ? (mode === "raw" ? t0.text : t0.zh || t0.text) : (F.label || "").replace(/（第 .*$/, "") || "表格";
     const tsub = t0 && t0.zh && t0.text && t0.zh !== t0.text ? (mode === "raw" ? t0.zh : t0.text) : "";
     const head = big ? null : E("div", { class: "rc-tbl-h" }, E("span", { class: "rc-tbl-title" + (t0 ? "" : " lab"), text: tz }), tsub ? E("span", { class: "rc-tbl-title-o", text: tsub }) : null);
-    // 怎么显示：译文 / 双语 / 原文 / 原表
-    const redo = (k) => {
-      F.tmode = k;
-      const had = box.contains(doc.activeElement);
-      const nb = this.tableView(view, th, big, expand);
-      box.replaceWith(nb);
-      const b = nb.querySelector(`.rc-tbl-seg [data-mode="${k}"]`);
-      if (b && had) b.focus(); // 用键盘切的：焦点还在切换上
-    };
-    const modes = [
-      ["zh", "译文"],
-      ["bi", "双语"],
-      ["raw", "原文"],
-      ...(marks.length && !big ? [["img", "原表"]] : []),
-    ];
-    const seg = E(
-      "div",
-      { class: "rc-seg2 rc-tbl-seg", role: "group", "aria-label": "表格怎么显示" },
-      ...modes.map(([k, t]) => {
-        const b = E("button", { type: "button", class: "rc-seg2-b", text: t, "data-mode": k, "aria-pressed": String(mode === k) });
-        b.addEventListener("click", () => mode !== k && redo(k));
-        return b;
-      })
-    );
-    const bar = E("div", { class: "rc-tbl-bar" }, seg);
+    if (head && expand && !F.res.labels.length) head.append(expand);
+    // 切换时只换表的内容，同一颗滑块接着滑，键盘焦点也留在原按钮。
+    if (!box) {
+      box = E("div", { class: "rc-tbl" + (big ? " rc-tbl-big" : "") });
+      const modes = [["zh", "译文"], ["bi", "双语"], ["raw", "原文"]];
+      if (marks.length && !big) modes.push(["img", "原表"]);
+      const seg = E("div", { class: "rc-seg2 rc-tbl-seg", role: "group", "aria-label": "表格怎么显示" });
+      for (const [k, t] of modes) {
+        const b = E("button", { type: "button", class: "rc-seg2-b", text: t, "data-mode": k });
+        b.addEventListener("click", () => {
+          if (b.getAttribute("aria-pressed") === "true") return;
+          F.tmode = k;
+          this.tableView(view, th, big, expand, box);
+        });
+        seg.append(b);
+      }
+      box.append(E("div", { class: "rc-tbl-bar" }, seg));
+    }
+    const seg = box.querySelector(".rc-tbl-seg"), bar = seg.parentNode;
+    for (const b of seg.querySelectorAll(".rc-seg2-b")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    RCMotion.segment(seg, seg.querySelector('[aria-pressed="true"]'));
     const scroll = E("div", { class: "rc-tbl-s" });
     const card = E("div", { class: "rc-tbl-card", hidden: true });
     const notes = E("div", { class: "rc-tbl-notes" });
     const g = this.cells(F);
+    // 首列可能跨行，第二行第一个 th 未必是首列。按网格列对齐，跨列标题保留原位。
+    // 有的模型不标表头：一列里第一个数字以上的字都当列名。
+    const numeric = g[0]?.map((_, j) => j ? g.findIndex(row => row[j] && !row[j].head && this.isNum(row[j].t)) : -1);
     const flagged = [];
     const table = E("table", { class: "rc-tbl-t" + (mode === "bi" ? " bi" : "") });
     const same = (a, b) => a && b && a.head && b.head && a.t === b.t && !a.st && !b.st;
@@ -3082,7 +3135,7 @@ Object.assign(RCFig, {
       const tr = E("tr");
       row.forEach((c, j) => {
         if (covered[i][j]) return;
-        const td = E(c && c.head ? "th" : "td");
+        const td = E(c && c.head ? "th" : "td", { "data-col": j });
         if (span[i][j][0] > 1) td.rowSpan = span[i][j][0];
         if (span[i][j][1] > 1) td.colSpan = span[i][j][1];
         if (!c) {
@@ -3092,11 +3145,17 @@ Object.assign(RCFig, {
         }
         const tl = c.zh && c.zh !== c.t ? c.zh : "";
         td.className = "rc-c " + (c.st ? "st-" + c.st : "") + (tl ? " has-tr" : "");
-        if (this.isNum(c.t)) td.classList.add("rc-num");
+        if (c.head || (c.t && i < numeric[j]) ? numeric[j] > 0 && span[i][j][1] === 1 : this.isNum(c.t)) td.classList.add("rc-num", ...(this.isNum(c.t) ? [] : ["rc-num-h"]));
         // 译文：写译文，悬停看原文；双语：译文 + 原文小字；原文：写原文，悬停看译文
         td.append(E("span", { class: "rc-c-m", text: mode === "raw" ? c.t : tl || c.t }));
         if (tl && mode === "bi") td.append(E("span", { class: "rc-c-s", text: c.t }));
         else if (tl) td.title = mode === "raw" ? tl : c.t;
+        if (!F.cmp && F.pdfSame?.has(c.key)) {
+          td.title = "和 PDF 里的字一致";
+          const icon = RCView.icon(doc, "check");
+          Object.assign(icon.style, { display: "inline-block", width: "1em", height: "1em", verticalAlign: "middle", color: "var(--rc-ok)" });
+          td.firstChild.prepend(icon);
+        }
         if (!big && !F.mrun && (c.st === "differ" || c.st === "unclear" || c.st === "fixed" || c.st === "chosen")) {
           td.tabIndex = 0;
           td.setAttribute("role", "button");
@@ -3126,7 +3185,7 @@ Object.assign(RCFig, {
       say.title = F.mineru.err;
       act = F.mineru.kind === "mineru-token" ? RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-fix", text: "去设置", onclick: () => RCPane.open("mtoken") }) : RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", icon: "update", text: "再核对一次", title: why, onclick: () => this.checkNumbers(view, th) });
     } else {
-      s = "数字是看图模型读的。";
+      s = F.pdfSame?.size ? `${F.pdfSame.size} 个数和 PDF 里的字一致。` : "数字是看图模型读的。";
       act = RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", text: "用 MinerU 核对数字", title: why, onclick: () => this.checkNumbers(view, th) });
     }
     RCView.txt(say, s);
@@ -3178,7 +3237,9 @@ Object.assign(RCFig, {
     RCView.hide(notes, !T.notes.length);
     if (expand && mode !== "img") this.updateZoom(expand, true, false);
     const body = mode === "img" ? this.figView(view, th, big, { table: true, labels: marks, expand }) : scroll;
-    box.append(...[head, bar, chkRow, body, mode === "img" ? null : card, notes].filter(Boolean));
+    for (const child of [...box.children]) if (child !== bar) child.remove();
+    if (head) bar.before(head);
+    box.append(...[chkRow, body, mode === "img" ? null : card, notes].filter(Boolean));
     // 默认是排好的表格。仍按“原表”同宽、同字号量出可盖到 PDF 的格子。
     if (!big && mode !== "img" && marks.length) {
       const paper = this.figView(view, th, false, { table: true, labels: marks, measure: true });

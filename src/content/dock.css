@@ -4,16 +4,15 @@
 
 /* ===== 坞 ===== */
 .rc-dock-wrap { position: sticky; bottom: 0; z-index: 8; display: flex; flex: none; flex-direction: column; margin-top: auto; padding: 0 var(--out) var(--out); background: linear-gradient(color-mix(in srgb, var(--rc-ground) 0%, transparent), var(--rc-ground) calc(20 * var(--px))); pointer-events: none; }
-.rc[data-rc-look="glass"] .rc-dock-wrap { background: linear-gradient(color-mix(in srgb, var(--rc-ground) 0%, transparent), color-mix(in srgb, var(--rc-ground) 94%, transparent) calc(20 * var(--px)), var(--rc-ground) calc(100% - var(--out) - var(--s4))); }
-.rc-dock-wrap > * { pointer-events: auto; }
+/* 玻璃坞：字从它上半截后面滑过去看得见，到下半截就收进底色里，坞下面不漏半行字 */
+.rc[data-rc-look="glass"] .rc-dock-wrap:not(.sheet) { background: linear-gradient(transparent calc(100% - 60 * var(--px)), var(--rc-ground) calc(100% - var(--out) - 14 * var(--px))); }
+.rc-sheet { display: flex; flex-direction: column; flex: none; pointer-events: auto; }
 /* 坞上面的一小段渐隐：在文档流里占着位，读到底时最后一行正好停在它上面 */
 .rc-dock-wrap::before { content: ""; flex: none; height: var(--s6); }
-.rc-dock-wrap.tall::before { height: 0; }
-.rc-dock-base { position: relative; z-index: 1; flex: none; border-radius: var(--rc-r4); background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); transition: border-radius var(--d2) var(--rc-out); }
-.rc-drawer.open ~ .rc-dock-base { border-top-left-radius: 0; border-top-right-radius: 0; }
+.rc-dock-base { position: relative; z-index: 1; flex: none; border-radius: var(--rc-r4); background: var(--rc-dock); box-shadow: var(--rc-dock-lift); }
 .rc-dock-wrap { --dg: calc(var(--g) - var(--out)); } /* 坞里面的字和外面的字在同一条线上 */
 .rc-dock { padding: calc(10 * var(--px)) calc(10 * var(--px)) calc(10 * var(--px)) calc(var(--dg) - 2 * var(--px)); }
-.rc-dock-bar { display: flex; align-items: flex-end; gap: var(--s3); }
+.rc-dock-bar { position: relative; display: flex; align-items: flex-end; gap: var(--s3); }
 .rc-btn.rc-orb-btn { width: calc(28 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--rc-r1); overflow: visible; }
 .rc-btn.rc-orb-btn::before { content: ""; position: absolute; left: 50%; top: 50%; width: calc(36 * var(--px)); height: calc(36 * var(--px)); margin: calc(-18 * var(--px)) 0 0 calc(-18 * var(--px)); border-radius: 50%; }
 .rc-btn.rc-orb-btn:is(:hover:not(:disabled), [aria-expanded="true"]) { background: none; }
@@ -33,6 +32,19 @@
 .rc-say > small { color: var(--rc-ink-3); font-size: var(--f1); line-height: calc(16 * var(--px)); font-variant-numeric: tabular-nums; }
 .rc-btn.rc-main { height: calc(36 * var(--px)); padding: 0 var(--s4); border-radius: calc(12 * var(--px)); }
 .rc-main > .rc-btn-t { max-width: calc(150 * var(--px)); overflow: hidden; text-overflow: ellipsis; }
+/* 清空时实际按钮可能已经换回“核对”。缩回的“发送”不占位置和热区。 */
+.rc[data-rc-motion="rich"] .rc-dock-bar[data-send="in"] > .rc-main[data-act="send"] { animation: rc-send 180ms var(--rc-out); }
+.rc[data-rc-motion="subtle"] .rc-dock-bar[data-send="in"] > .rc-main[data-act="send"] { animation: rc-ai-fade 120ms; }
+.rc:not([data-rc-motion="off"]) .rc-dock-bar[data-send="out"]::after {
+  content: "发送" / ""; position: absolute; right: 0; bottom: 0; padding: 0 var(--s4);
+  border-radius: var(--s3); background: var(--rc-pri); color: var(--rc-on-pri);
+  font-weight: 600; line-height: calc(36 * var(--px)); pointer-events: none;
+  animation: rc-ai-fade 120ms reverse both;
+}
+.rc[data-rc-motion="rich"] .rc-dock-bar[data-send="out"]::after { animation: rc-send 180ms ease-in reverse both; }
+.rc[data-rc-motion="rich"] .rc-dock-bar[data-send="out"] > .rc-main { animation: rc-ai-fade 120ms 60ms backwards; }
+.rc[data-rc-motion="subtle"] .rc-dock-bar[data-send="out"] > .rc-main { animation: rc-ai-fade 120ms; }
+@keyframes rc-send { from { opacity: 0; transform: scale(.86); } }
 
 /* 正在问哪一条；读图时先写好的问题 */
 .rc-chip.rc-quote, .rc-chip.rc-pend { display: flex; align-items: center; height: auto; min-height: calc(28 * var(--px)); margin-bottom: var(--s2); padding: 0; box-shadow: none; color: var(--rc-ink-2); font-size: var(--f1); line-height: var(--l1); }
@@ -123,39 +135,81 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-dock-alt { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .rc-dock-alt > .rc-btn { min-height: calc(24 * var(--px)); font-size: var(--f1); }
 
-/* ===== 抽屉 ===== */
-.rc-drawer { position: relative; flex: none; clip-path: inset(calc(-60 * var(--px)) calc(-40 * var(--px)) 0); }
-.rc-drawer-in { overflow: hidden; border-radius: var(--rc-r4) var(--rc-r4) 0 0; background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); transform: translateY(calc(100% + 2px)); transition: transform var(--d2) var(--rc-in); }
-.rc-drawer.open > .rc-drawer-in { transform: none; transition: transform var(--d3) var(--rc-out); }
-.rc-drawer.rc-still > .rc-drawer-in { transition: none; }
-.rc-chat { display: flex; flex-direction: column; max-height: var(--rc-drawer-h, 60vh); }
-.rc-drawer.tall .rc-chat { height: var(--rc-drawer-h, 60vh); }
-.rc-chat-h { display: flex; align-items: center; flex: none; height: calc(44 * var(--px)); padding: 0 var(--dg); }
-.rc-chat-t { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.rc-chat-h > .rc-grow { min-width: var(--s2); }
-.rc-chat-h .rc-iconbtn { flex: none; }
-.rc.tight .rc-chat-h > .rc-conn-btn { flex: none; margin-left: var(--s2); } /* 最窄配最大字号：模型名放不下，只写“模型”，名字移上去看 */
-.rc.tight .rc-chat-h > .rc-conn-btn > .rc-btn-t { display: none; }
-.rc.tight .rc-chat-h > .rc-conn-btn::before { content: "模型"; }
-.rc-chat-h > .rc-iconbtn:last-child { margin-right: calc(-9 * var(--px)); }
-.rc-btn.rc-conn-btn { flex: 0 99 auto; min-width: calc(32 * var(--px)); gap: 2px; margin-left: var(--s3); color: var(--rc-ink-3); font-size: var(--f1); }
+/* 只让收起的坞占地方。展开用的是侧栏可见高度，输入行也算在里面。 */
+.rc-dock-wrap.sheet { height: var(--rc-rest); padding: 0; background: none; overflow-anchor: none; --rc-gutter: var(--s4); }
+.rc.narrow .rc-dock-wrap.sheet { --rc-gutter: var(--s3); }
+@container rc (width > 640px) {
+  .rc-dock-wrap.sheet { --rc-gutter: max(var(--s4), 50cqi - 300px); }
+}
+.sheet > .rc-sheet { position: absolute; inset: auto 0 0; height: var(--rc-viewport, 100vh); max-height: var(--rc-visible, 100vh); overflow: hidden; overscroll-behavior: contain; background: var(--rc-solid, var(--rc-stage)); }
+/* 放低时卡片能滚到最后一题。铺满则不改变卡片长度，原来的位置一直在。 */
+.rc-dock-wrap.half { --rc-half: calc(.56 * var(--rc-viewport, 100vh)); min-height: var(--rc-half); }
+.rc-dock-wrap.half:has(.rc-chat[data-task="figure"]) { --rc-half: calc(.72 * var(--rc-viewport, 100vh)); }
+.sheet.half > .rc-sheet { height: var(--rc-half); border-radius: var(--rc-r4) var(--rc-r4) 0 0; box-shadow: 0 0 0 1px rgb(var(--rc-shade) / .07), 0 -14px 36px -14px rgb(var(--rc-shade) / .28); }
+.sheet .rc-dock-base { background: none; box-shadow: inset 0 1px var(--rc-line); border-radius: 0; }
+.sheet .rc-dock { padding-inline: var(--rc-gutter); }
+/* 矮窗放低后，给标题、引用和至少一行回答留位置。 */
+.sheet .rc-ask { max-height: min(146 * var(--px), min(var(--rc-visible, 100vh), var(--rc-half, 100vh)) - 144 * var(--px)); }
+.sheet .rc-dock-tray { margin-inline: calc(-1 * var(--rc-gutter)); padding-inline: var(--rc-gutter); }
+.sheet .rc-strip { padding-inline: var(--rc-gutter); }
+.sheet .rc-chipbar > .rc-chip { background: none; border: 0; box-shadow: none; }
+.rc-drawer { flex: 1; min-height: 0; }
+.rc-chat, .rc-reader { position: relative; display: flex; flex-direction: column; height: 100%; }
+.rc-chat-h, .rc-read-h { display: flex; align-items: center; flex: none; gap: var(--s2); height: calc(44 * var(--px)); padding: 0 var(--rc-gutter); }
+.rc-chat-h > .rc-btn, .rc-read-h > .rc-btn { min-height: var(--s8); font-size: var(--f1); }
+.rc-chat-t, .rc-read-q { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-chat-t { font-weight: 600; }
+.rc-btn.rc-conn-btn { flex: 0 99 auto; gap: 2px; min-width: calc(32 * var(--px)); color: var(--rc-ink-3); }
 .rc-conn-btn > .rc-btn-t { overflow: hidden; text-overflow: ellipsis; }
 .rc-conn-btn > .rc-ico { width: calc(12 * var(--px)); height: calc(12 * var(--px)); }
-.rc-chat-big[aria-pressed="true"] > .rc-ico { transform: rotate(180deg); }
-.rc-chat-sc { flex: 1 1 auto; padding: 0 var(--dg) var(--s4); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.rc-chat-sc.far { mask-image: linear-gradient(transparent, #000 calc(20 * var(--px))); }
-/* 抽屉开着时，坞和它是一张纸：中间不画线，字从坞的上沿淡出去 */
-.rc-drawer.open ~ .rc-dock-base::before { content: ""; position: absolute; inset: auto 0 100%; height: var(--s4); background: linear-gradient(color-mix(in srgb, var(--rc-dock) 0%, transparent), var(--rc-dock)); pointer-events: none; }
+.rc.narrow .rc-chat-h { gap: var(--s1); }
+.rc.narrow .rc-conn-btn > .rc-btn-t { display: none; }
+.rc.narrow:not(.tight) .rc-conn-btn::before { content: "模型"; }
+.rc.tight .rc-conn-btn { flex: none; min-width: var(--s6); }
+.rc-chat-sc, .rc-read-b { flex: 1; padding: 0 var(--rc-gutter) var(--s4); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+
+/* 只在变形时裁切，停下来后玻璃才能取到后面那层。正文始终按展开后的宽度排。 */
+.rc-dock-wrap.start :is(.rc-sheet, .rc-dock-base, .rc-dock-bar, .rc-main, .rc-drawer) { transition: none !important; }
+.rc[data-rc-motion="rich"] .morph { --grow: 320ms cubic-bezier(.32,.72,0,1); }
+.rc[data-rc-motion="rich"] .morph.shown { --grow: 460ms cubic-bezier(.32,.72,0,1); }
+.rc[data-rc-motion="rich"] .morph > .rc-sheet {
+  clip-path: inset(calc(100% - var(--rc-pill) - var(--out)) var(--out) var(--out) round var(--rc-r4));
+  transition: clip-path var(--grow);
+}
+.rc[data-rc-motion="rich"] .morph.shown > .rc-sheet { clip-path: inset(0 round 0); }
+.rc[data-rc-motion="rich"] .morph.half.shown > .rc-sheet { clip-path: inset(calc(-48 * var(--px)) 0 0); } /* 上沿的影子也要看得见 */
+.rc[data-rc-motion="rich"] .morph .rc-dock-base { transform: translateY(calc(-1 * var(--out))); transition: transform var(--grow); }
+.rc[data-rc-motion="rich"] .morph.shown .rc-dock-base { transform: none; }
+.rc[data-rc-motion="rich"] .morph .rc-dock-bar { transform: translateX(calc(var(--g) - 2 * var(--px) - var(--rc-gutter))); transition: transform var(--grow); }
+.rc[data-rc-motion="rich"] .morph.shown .rc-dock-bar { transform: none; }
+.rc[data-rc-motion="rich"] .morph .rc-main { translate: calc(2 * var(--rc-gutter) - var(--g) - var(--out) - 8 * var(--px)); transition: translate var(--grow); }
+.rc[data-rc-motion="rich"] .morph.shown .rc-main { translate: none; }
+.rc[data-rc-motion="rich"] .morph :is(.rc-chat-h, .rc-read-h, .rc-chat-sc, .rc-read-b) { opacity: 0; transition: opacity 140ms, transform 140ms; }
+.rc[data-rc-motion="rich"] .morph.start :is(.rc-chat-sc, .rc-read-b) { transform: translateY(calc(8 * var(--px))); }
+.rc[data-rc-motion="rich"] .morph.shown :is(.rc-chat-h, .rc-read-h) { opacity: 1; transition: opacity 180ms 120ms; }
+.rc[data-rc-motion="rich"] .morph.shown :is(.rc-chat-sc, .rc-read-b) { opacity: 1; transition: opacity 220ms 30ms, transform 380ms cubic-bezier(.32,.72,0,1) 30ms; }
+.rc[data-rc-motion="rich"] > .rc-list { transition: opacity 320ms, scale 320ms cubic-bezier(.32,.72,0,1); }
+.rc[data-rc-motion="rich"].rc-covered > .rc-list { opacity: .5; scale: .985; transition-duration: 460ms; }
+.rc[data-rc-motion="subtle"] .morph > .rc-sheet { background: transparent; }
+.rc[data-rc-motion="subtle"] .morph > .rc-sheet::before { content: ""; position: absolute; inset: 0; background: var(--rc-solid, var(--rc-stage)); }
+.rc[data-rc-motion="subtle"] .morph .rc-drawer, .rc[data-rc-motion="subtle"] .morph > .rc-sheet::before { opacity: 0; transition: opacity 120ms; }
+.rc[data-rc-motion="subtle"] .morph.shown .rc-drawer, .rc[data-rc-motion="subtle"] .morph.shown > .rc-sheet::before { opacity: 1; }
+
+/* 等回答时才走光，第一段字出来就让开。 */
+.rc-wait { position: absolute; inset: 0 0 auto; height: 1.5px; overflow: hidden; pointer-events: none; }
+.rc[data-rc-motion="rich"] .rc-chat.waiting[data-rc-visible="1"] .rc-wait::before {
+  content: ""; display: block; width: 50%; height: 100%; background: linear-gradient(90deg, transparent, var(--rc-ai), transparent);
+  opacity: .65; animation: rc-wait 1.8s ease-in-out infinite;
+}
+@keyframes rc-wait { from { transform: translateX(-100%); } to { transform: translateX(200%); } }
+.rc[data-rc-motion="rich"] .rc-q.active.rc-return::before { animation: rc-return 600ms ease-out; }
+@keyframes rc-return { 30% { box-shadow: var(--rc-stage-lift), 0 0 0 1.5px color-mix(in srgb, var(--rc-accent) 55%, transparent); } }
 
 /* ---- 读全文：很长的原文、很长的答案 ---- */
-.rc-reader { display: flex; flex-direction: column; max-height: var(--rc-read-h, 60vh); }
-.rc-read-h { display: flex; align-items: center; flex: none; gap: var(--s2); height: calc(44 * var(--px)); padding: 0 var(--dg); }
-.rc-read-h > .rc-ico { width: calc(13 * var(--px)); height: calc(13 * var(--px)); color: var(--rc-ink-3); }
-.rc-read-q { flex: 0 1 auto; overflow: hidden; color: var(--rc-ink-3); font-size: var(--f1); text-overflow: ellipsis; white-space: nowrap; }
+.rc-read-q { color: var(--rc-ink-3); font-size: var(--f1); }
 .rc-btn.rc-read-edit { min-height: calc(28 * var(--px)); gap: var(--s1); font-size: var(--f1); }
 .rc-read-edit > .rc-ico { width: calc(13 * var(--px)); height: calc(13 * var(--px)); }
-.rc-read-h > .rc-iconbtn { margin-right: calc(-9 * var(--px)); }
-.rc-read-b { flex: 1 1 auto; padding: var(--s1) var(--dg) var(--s6); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; font-family: var(--rc-body); font-size: var(--f3); line-height: calc(26 * var(--px)); overflow-wrap: anywhere; user-select: text; -moz-user-select: text; }
+.rc-read-b { padding-block: var(--s1) var(--s6); font-family: var(--rc-body); font-size: var(--f3); line-height: calc(26 * var(--px)); overflow-wrap: anywhere; user-select: text; -moz-user-select: text; }
 .rc.rc .rc-read-b:focus-visible { outline: 0; }
 .rc-read-b.src { font-family: var(--rc-serif); font-variant-numeric: lining-nums; }
 .rc-read-b > p + p { margin-top: var(--s3); }
@@ -164,6 +218,12 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 /* ---- 一问一答 ---- */
 .rc-turn + .rc-turn { margin-top: var(--s2); }
 .rc-turn + .rc-me { margin-top: var(--s6); }
+.rc-ai-turn.folded > :not(.rc-past), .rc-mark-result.folded > :not(.done) { display: none; }
+.rc-btn.rc-past { min-height: var(--s8); font-size: var(--f1); font-variant-numeric: tabular-nums; }
+.rc-ai-turn > .rc-past { width: 100%; justify-content: space-between; }
+.rc-past > .rc-btn-t { overflow: hidden; text-overflow: ellipsis; }
+.rc-past > .rc-ico { order: 1; width: var(--s3); height: var(--s3); }
+.rc-past[aria-expanded="true"] > .rc-ico { transform: rotate(180deg); }
 .rc-me { display: flex; flex-direction: column; }
 .rc-me-t { font-size: var(--f3); line-height: var(--l3); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; -moz-user-select: text; }
 .rc-me-m { order: -1; overflow: hidden; color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); text-overflow: ellipsis; white-space: nowrap; }
@@ -211,6 +271,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-ai-errbtns > .rc-btn { color: var(--rc-ink); }
 
 .rc-dock-suggest { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.rc-chat[data-task="figure"] .rc-suggestion { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .rc-btn.rc-suggestion { min-height: calc(28 * var(--px)); padding: 0 var(--s3); border: 1px solid var(--rc-line); border-radius: 999px; }
 .rc-btn.rc-suggestion:hover:not(:disabled) { border-color: var(--rc-line-2); }
 .rc-btn.rc-draw { min-height: calc(28 * var(--px)); padding: 0 var(--s3); border: 1px solid var(--rc-line-2); border-radius: 999px; color: var(--rc-ink); }
@@ -250,6 +311,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-mark-line > .rc-ico { align-self: center; color: var(--rc-ink-3); }
 .rc-mark-line.done > .rc-ico { color: var(--rc-ok); }
 .rc-mark-line > .rc-btn { margin-left: var(--s2); min-height: calc(24 * var(--px)); }
+.rc-mark-line > .rc-past { margin-left: 0; min-height: var(--s8); font-size: inherit; }
 .rc-mark-miss > .rc-mark-reason { flex: 1 1 0; }
 
 /* ===== 批注：蓝铅笔改在我的字上 ===== */

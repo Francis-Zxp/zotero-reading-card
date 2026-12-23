@@ -81,19 +81,31 @@
 
 /* ---- 自己的纸：只换底、卡、字、线 ---- */
 .rc[data-rc-look="almond"] {
-  --rc-ground: #f3ece0; --rc-stage: #fffcf6; --rc-dock: #fffcf6; --rc-pop: #fffdf9;
-  --rc-ink: #2d2822; --rc-ink-2: #554c40; --rc-ink-3: #6e6252;
-  --rc-line: rgba(92, 68, 34, .15); --rc-line-2: #998b77; --rc-fill: rgba(92, 68, 34, .06); --rc-fill-2: rgba(92, 68, 34, .11);
-  --rc-rail: #dacfbd; --rc-pri: #2d2822; --rc-on-pri: #fffaf0; --rc-shade: 92 68 34;
+  --rc-ground: #faf9f5; --rc-stage: #ffffff; --rc-dock: #ffffff; --rc-pop: #ffffff;
+  --rc-ink: #141413; --rc-ink-2: #3d3d3a; --rc-ink-3: #5e5d59;
+  --rc-line: rgba(20, 20, 19, .10); --rc-line-2: #8c8a82; --rc-fill: rgba(20, 20, 19, .045); --rc-fill-2: rgba(20, 20, 19, .085);
+  --rc-rail: #dfddd3; --rc-pri: #141413; --rc-on-pri: #faf9f5; --rc-shade: 20 20 19;
+  --rc-stage-lift: 0 0 0 1px var(--rc-line), 0 2px 4px rgb(var(--rc-shade) / .045), 0 14px 32px -12px rgb(var(--rc-shade) / .21);
 }
 .rc[data-rc-look="parchment"] {
-  --rc-ground: #ebdfc4; --rc-stage: #faf4e4; --rc-dock: #faf4e4; --rc-pop: #fcf7ea;
-  --rc-ink: #30271a; --rc-ink-2: #55472f; --rc-ink-3: #665639;
-  --rc-line: rgba(96, 68, 22, .18); --rc-line-2: #947f59; --rc-fill: rgba(96, 68, 22, .07); --rc-fill-2: rgba(96, 68, 22, .13);
-  --rc-rail: #cfbf9b; --rc-pri: #33291a; --rc-on-pri: #fbf5e6; --rc-shade: 84 58 16;
+  --rc-ground: #f0eadd; --rc-stage: #fbf8f1; --rc-dock: #fbf8f1; --rc-pop: #fdfbf6;
+  --rc-ink: #2b2620; --rc-ink-2: #4e463c; --rc-ink-3: #63594d;
+  --rc-line: rgba(43, 38, 32, .13); --rc-line-2: #877d70; --rc-fill: rgba(43, 38, 32, .05); --rc-fill-2: rgba(43, 38, 32, .095);
+  --rc-rail: #d5cec2; --rc-pri: #2b2620; --rc-on-pri: #faf7f2; --rc-shade: 43 38 32;
 }
-/* 底深一点的纸：强调色、绿、红跟着压深一档，小字才看得清 */
-.rc:is([data-rc-look="parchment"], [data-rc-look="custom"][data-rc-tone="light"]) { --rc-accent-t: color-mix(in srgb, var(--rc-accent-ink-light, #b94a0a) 84%, #000000); --rc-ok: #0f6a32; --rc-err: #ab2420; }
+.rc[data-rc-look="sage"] {
+  --rc-ground: #cfe8cc; --rc-stage: #f1f8ef; --rc-dock: #f1f8ef; --rc-pop: #f7fbf6;
+  --rc-ink: #1b281f; --rc-ink-2: #3b4c40; --rc-ink-3: #4f6255;
+  --rc-line: rgba(27, 40, 31, .13); --rc-line-2: #718477; --rc-fill: rgba(27, 40, 31, .055); --rc-fill-2: rgba(27, 40, 31, .10);
+  --rc-rail: #afc9b0; --rc-pri: #1b281f; --rc-on-pri: #f3f8f3; --rc-shade: 27 40 31;
+}
+/* 淡底上的小字、绿勾和蓝笔还要经得住写字时其余题目一起变淡。 */
+.rc:is([data-rc-look="almond"], [data-rc-look="parchment"], [data-rc-look="sage"]) {
+  --rc-accent: var(--rc-accent-light, #d75a00); --rc-on-accent: var(--rc-on-accent-light, #000000);
+  --rc-accent-t: color-mix(in srgb, var(--rc-accent-ink-light, #a94600) 84%, #000000);
+  --rc-ok: #0a5329; --rc-err: #a12420; --rc-ai: #14419c;
+}
+.rc[data-rc-look="custom"][data-rc-tone="light"] { --rc-accent-t: color-mix(in srgb, var(--rc-accent-ink-light, #b94a0a) 84%, #000000); --rc-ok: #0f6a32; --rc-err: #ab2420; }
 .rc[data-rc-look="night"] {
   --rc-ground: #1d1b19; --rc-stage: #292623; --rc-dock: #2e2b27; --rc-pop: #34302c;
   --rc-ink: #f0ebe2; --rc-ink-2: #cbc3b6; --rc-ink-3: #aca292;
@@ -101,29 +113,48 @@
   --rc-rail: #4d463e; --rc-pri: #f0ebe2; --rc-on-pri: #211e1b;
 }
 
-/* ---- 玻璃：底是几团光，卡和坞是磨砂的，边上一道折射的亮边 ---- */
+/* 纸上只留冷暖两处明暗。正文不用模糊，浮起的控件才透出背后的内容。 */
 .rc[data-rc-look="glass"] {
-  --rc-ground: #e4edf3; --rc-stage: rgba(255, 255, 255, .72); --rc-dock: rgba(255, 255, 255, .84); --rc-pop: rgba(250, 253, 255, .965);
-  --rc-ink: #14202c; --rc-ink-2: #38485a; --rc-ink-3: #4a5b6d;
-  --rc-line: rgba(28, 60, 92, .14); --rc-line-2: #7e8fa1; --rc-fill: rgba(28, 60, 92, .06); --rc-fill-2: rgba(28, 60, 92, .11);
-  --rc-rail: rgba(40, 80, 118, .22); --rc-pri: #14202c; --rc-on-pri: #ffffff;
-  --rc-rim: rgba(255, 255, 255, .95); --rc-shade: 46 86 120;
-  --rc-blur: blur(26px) saturate(165%); --rc-accent-t: color-mix(in srgb, var(--rc-accent-ink-light, #b94a0a) 92%, #000000);
-  --glow-a: rgba(126, 190, 246, .75); --glow-b: rgba(142, 226, 206, .62); --glow-c: rgba(255, 221, 184, .7);
+  --rc-ground: #eef1f5; --rc-stage: rgba(255, 255, 255, .92); --rc-dock: rgba(255, 255, 255, .78); --rc-pop: rgba(255, 255, 255, .90);
+  --rc-solid: light-dark(#ffffff, #222831);
+  --rc-ink: #17202b; --rc-ink-2: #3a4656; --rc-ink-3: #4e5b6c;
+  --rc-line: rgba(23, 32, 43, .11); --rc-line-2: #7a8696; --rc-fill: rgba(23, 32, 43, .048); --rc-fill-2: rgba(23, 32, 43, .09);
+  --rc-rail: rgba(23, 32, 43, .18); --rc-pri: #17202b; --rc-on-pri: #ffffff; --rc-ok: #116f36;
+  --rc-rim: rgba(255, 255, 255, .90); --rc-shade: 28 40 66;
+  --rc-accent-t: color-mix(in srgb, var(--rc-accent-ink-light, #b94a0a) 84%, #000000);
+  --glow-a: rgba(176, 206, 238, .20); --glow-b: rgba(232, 226, 218, .18);
+  --rc-sky: radial-gradient(78% 62% at 100% 0%, var(--glow-a), transparent), radial-gradient(78% 62% at 0% 100%, var(--glow-b), transparent);
+  --rc-lift: var(--rc-glass-lift); --rc-dock-lift: var(--rc-glass-lift);
+}
+/* 设置页随 Zotero，只把滑块换成同一种玻璃。 */
+.rc:is([data-rc-look="glass"], [data-rc-glass]) {
+  --rc-thumb-ink: var(--rc-ink);
+  --rc-blur: blur(20px) saturate(1.15);
+  --rc-film: rgba(255, 255, 255, .56);
+  --rc-bevel: linear-gradient(145deg, #fff, rgba(235, 246, 255, .50) 22%, transparent 48%, rgba(255, 255, 255, .66));
+  --rc-glass-lift: inset 0 1px .5px rgba(255, 255, 255, .85), inset 0 -1px 1px rgba(53, 68, 94, .09), 0 0 0 .5px rgba(53, 68, 94, .14),
+    0 1px 2px rgb(var(--rc-shade) / .06), 0 8px 20px -8px rgb(var(--rc-shade) / .18);
 }
 @media (prefers-color-scheme: dark) {
   .rc[data-rc-look="glass"] {
-    --rc-accent-t: var(--rc-accent-ink-dark, #ff8a3d);
-    --rc-ground: #15202b; --rc-stage: rgba(255, 255, 255, .085); --rc-dock: rgba(44, 60, 76, .86); --rc-pop: rgba(38, 53, 68, .97);
-    --rc-ink: #f0f5fa; --rc-ink-2: #c9d5e1; --rc-ink-3: #a8b8c8;
-    --rc-line: rgba(200, 226, 250, .15); --rc-line-2: #8397aa; --rc-fill: rgba(200, 226, 250, .08); --rc-fill-2: rgba(200, 226, 250, .14);
-    --rc-rail: rgba(200, 226, 250, .24); --rc-pri: #f0f5fa; --rc-on-pri: #14202c;
+    --rc-accent-t: var(--rc-accent-ink-dark, #ff8a3d); --rc-ok: #6fdb9f;
+    --rc-ground: #15181d; --rc-stage: rgba(34, 40, 49, .92); --rc-dock: rgba(38, 45, 56, .80); --rc-pop: rgba(42, 50, 62, .90);
+    --rc-ink: #f2f5f9; --rc-ink-2: #c8d1dc; --rc-ink-3: #abb7c6;
+    --rc-line: rgba(215, 228, 245, .13); --rc-line-2: #7d8999; --rc-fill: rgba(215, 228, 245, .07); --rc-fill-2: rgba(215, 228, 245, .13);
+    --rc-rail: rgba(215, 228, 245, .20); --rc-pri: #f2f5f9; --rc-on-pri: #15181d;
     --rc-rim: rgba(255, 255, 255, .22); --rc-shade: 0 0 0;
-    --glow-a: rgba(38, 110, 178, .62); --glow-b: rgba(24, 118, 110, .5); --glow-c: rgba(150, 92, 48, .36);
+    --glow-a: rgba(56, 108, 168, .14); --glow-b: rgba(38, 88, 104, .10);
+  }
+  .rc:is([data-rc-look="glass"], [data-rc-glass]) {
+    --rc-film: rgba(66, 76, 92, .68);
+    --rc-bevel: linear-gradient(145deg, rgba(255, 255, 255, .38), rgba(221, 239, 255, .14) 22%, transparent 48%, rgba(255, 255, 255, .21));
+    --rc-glass-lift: inset 0 1px .5px rgba(255, 255, 255, .13), inset 0 -1px 1px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(174, 190, 211, .19),
+      0 1px 2px rgba(0, 0, 0, .10), 0 8px 20px -8px rgba(0, 0, 0, .35);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .rc[data-rc-look="glass"] { --rc-blur: none; --rc-stage: color-mix(in srgb, #fff 82%, var(--rc-ground)); --rc-dock: var(--rc-stage); }
+  .rc[data-rc-look="glass"] { --rc-stage: var(--rc-solid); --rc-dock: var(--rc-solid); --rc-pop: var(--rc-solid); --rc-sky: none; }
+  .rc:is([data-rc-look="glass"], [data-rc-glass]) { --rc-blur: none; --rc-film: var(--rc-stage); }
 }
 /* 影子跟着这一套的颜色走 */
 .rc {
@@ -132,6 +163,31 @@
   --rc-dock-lift: 0 0 0 1px rgb(var(--rc-shade) / .07), inset 0 1px 0 var(--rc-rim), 0 2px 6px -2px rgb(var(--rc-shade) / .08), 0 12px 34px -10px rgb(var(--rc-shade) / .26);
 }
 .rc.narrow { --g: calc(22 * var(--px)); --pad: calc(14 * var(--px)); --out: calc(8 * var(--px)); }
+
+/* 提示在坞里面，模糊放到它们的兄弟层，才都取得到背后的纸。 */
+.rc[data-rc-look="glass"] .rc-dock-wrap:not(.sheet) .rc-dock-base { background: none; box-shadow: none; }
+.rc[data-rc-look="glass"] .rc-dock-wrap:not(.sheet) .rc-dock-base::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--rc-dock); backdrop-filter: var(--rc-blur); box-shadow: var(--rc-dock-lift);
+}
+.rc[data-rc-look="glass"] :is(.rc-toast, .rc-feed) { backdrop-filter: var(--rc-blur); }
+.rc:is([data-rc-look="glass"], [data-rc-glass]) .rc-seg2-slab,
+.rc[data-rc-look="glass"] :is(.rc-typebtn, .rc-suggestion, .rc-draw, .rc-fig-patch, .rc-q.active .rc-chip[aria-pressed="false"]) {
+  background: var(--rc-film); backdrop-filter: var(--rc-blur); box-shadow: var(--rc-glass-lift); border-color: transparent;
+}
+.rc[data-rc-look="glass"] :is(.rc-typebtn, .rc-suggestion, .rc-draw, .rc-fig-patch, .rc-q.active .rc-chip[aria-pressed="false"]):hover:not(:disabled) {
+  background-image: linear-gradient(var(--rc-fill), var(--rc-fill));
+}
+/* 掏空亮边，不给玻璃本身加 mask。按钮的 ::after 留给热区。 */
+.rc[data-rc-look="glass"] .rc-dock-wrap:not(.sheet) .rc-dock-base::after,
+.rc:is([data-rc-look="glass"], [data-rc-glass]) .rc-seg2-slab::before,
+.rc[data-rc-look="glass"] :is(.rc-s-show-dock, .rc-bar.stuck, .rc-menu, .rc-tip, .rc-fig-pop, .rc-toast, .rc-feed,
+    .rc-typebtn, .rc-suggestion, .rc-draw, .rc-fig-patch, .rc-q.active .rc-chip[aria-pressed="false"])::before {
+  content: ""; position: absolute; inset: 0; padding: 1.25px; border-radius: inherit; pointer-events: none;
+  background: var(--rc-bevel);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
 
 /* ---- 归零。特异度停在一个类，后面的样式文件都压得住 ---- */
 .rc {
@@ -298,14 +354,22 @@
 .rc-ico-blank { visibility: hidden; }
 .rc-aihub > .rc-aihub-chev { transform: rotate(-90deg); }
 
-/* ---- 文字切换：译 | 原、译文 | 双语 | 原文 | 原表 ---- */
-.rc-seg2 { display: inline-flex; flex-wrap: wrap; gap: 0 var(--s4); }
-.rc-seg2-b { position: relative; min-height: calc(28 * var(--px)); color: var(--rc-ink-3); white-space: nowrap; }
-.rc-seg2-b::before { content: ""; position: absolute; inset: calc(-2 * var(--px)) calc(-8 * var(--px)); }
-.rc-seg2-b::after { content: ""; position: absolute; inset: auto 0 calc(1 * var(--px)); height: calc(1.5 * var(--px)); background: currentColor; transform: scaleX(0); transition: transform var(--d2) var(--rc-out); }
-.rc-seg2-b:hover { color: var(--rc-ink-2); }
-.rc-seg2-b:is([aria-pressed="true"], [aria-checked="true"]) { color: var(--rc-ink); font-weight: 600; }
-.rc-seg2-b:is([aria-pressed="true"], [aria-checked="true"])::after { transform: none; }
+/* ---- 读图和设置共用。滑块始终和第一格同宽，按所在格平移 ---- */
+.rc-seg2 {
+  display: inline-grid; position: relative; grid-auto-flow: column; grid-auto-columns: 1fr; max-width: 100%;
+  padding: calc(3 * var(--px)); border-radius: 999px; background: var(--rc-fill);
+  box-shadow: inset 0 1px 2px rgb(var(--rc-shade) / .05);
+}
+.rc-seg2-b { position: relative; z-index: 1; min-height: calc(28 * var(--px)); padding: 0 var(--seg-pad, calc(10 * var(--px))); color: var(--rc-ink-2); text-align: center; }
+.rc-seg2-b::before { content: ""; position: absolute; inset: calc(-2 * var(--px)) 0; }
+.rc-seg2-b:hover { color: var(--rc-ink); }
+.rc-seg2-b:is([aria-pressed="true"], [aria-checked="true"]) { color: var(--rc-thumb-ink, #141413); font-weight: 600; }
+.rc-seg2-slab {
+  position: absolute; grid-area: 1 / 1 / 2 / 2; inset: 0; pointer-events: none;
+  translate: calc(var(--seg-at) * 100%); border-radius: inherit; background: #fff;
+  box-shadow: 0 0 0 .5px rgb(24 32 44 / .08), 0 1px 4px rgb(24 32 44 / .12);
+}
+.rc-seg2-slab:dir(rtl) { translate: calc(var(--seg-at) * -100%); }
 
 /* ---- 问一句再做（清零、清除） ---- */
 .rc-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); margin: var(--s3) var(--g) 0; }
@@ -329,7 +393,7 @@
 .rc-look-tile:hover { color: var(--rc-ink); }
 .rc-look-tile[aria-checked="true"] { color: var(--rc-ink); font-weight: 600; }
 .rc.rc-look-mini { position: relative; display: block; min-height: 0; width: 100%; height: calc(50 * var(--px)); margin: 0; overflow: hidden; border-radius: var(--rc-r2); box-shadow: inset 0 0 0 1px var(--rc-line); container-type: normal; }
-.rc.rc-look-mini[data-rc-look="glass"] { background: radial-gradient(70% 90% at 92% 0%, var(--glow-a), transparent), radial-gradient(70% 90% at 0% 60%, var(--glow-b), transparent), radial-gradient(70% 90% at 100% 100%, var(--glow-c), transparent), var(--rc-ground); }
+.rc:is(.rc-look-mini, .rc-s-show)[data-rc-look="glass"] { background: var(--rc-sky), var(--rc-ground); }
 .rc-look-tile[aria-checked="true"] > .rc-look-mini { outline: calc(2 * var(--px)) solid var(--rc-accent); outline-offset: calc(2 * var(--px)); }
 /* 自选颜色：右上角一小圈色环，一眼知道点开是取色 */
 .rc-look-tile[data-look="custom"] > .rc-look-mini::after { content: ""; position: absolute; right: calc(5 * var(--px)); top: calc(5 * var(--px)); z-index: 1; width: calc(12 * var(--px)); height: calc(12 * var(--px)); border-radius: 50%; background: conic-gradient(#e0565b, #f0b429, #57b26a, #2f8bd6, #57b26a, #f0b429, #e0565b); box-shadow: 0 0 0 1.5px var(--rc-stage); }

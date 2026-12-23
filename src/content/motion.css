@@ -3,12 +3,16 @@
 .rc[data-rc-motion="rich"] .rc-btn:not(.rc-ghost):active:not(:disabled) { transform: scale(.97); }
 .rc[data-rc-motion="rich"] .rc-btn { transition: transform var(--d1) var(--rc-out), background-color var(--d1), color var(--d1), box-shadow var(--d1); }
 .rc-title, .rc-ico, .rc-pgl, .rc-nt-h { transition: color var(--d1), transform var(--d2) var(--rc-out); }
+.rc[data-rc-motion="rich"] .rc-seg2:not([data-rc-visible="0"]) .rc-seg2-slab {
+  transition: translate 220ms cubic-bezier(.22,.74,.22,1), scale var(--d1) var(--rc-out), filter var(--d1);
+}
+.rc[data-rc-motion="rich"] .rc-seg2:has(> .rc-seg2-b:active:not(:disabled)) .rc-seg2-slab { scale: 1.05; filter: brightness(1.1); }
 
 /* 菜单从按钮那一侧展开；反馈条、小条、读图框从下面浮上来 */
 .rc[data-rc-motion="rich"] .rc-menu { animation: rc-pop 160ms var(--rc-out); }
-.rc[data-rc-motion="rich"] :is(.rc-feed, .rc-toast, .rc-dock-connect, .rc-fig-tray) { animation: rc-ai-rise var(--d2) var(--rc-out); }
-.rc[data-rc-motion="rich"] .rc-suggestion { animation: rc-ai-rise var(--d2) var(--rc-out) backwards; }
-.rc[data-rc-motion="rich"] .rc-suggestion + .rc-suggestion { animation-delay: 60ms; }
+.rc[data-rc-motion="rich"] :is(.rc-feed, .rc-toast, .rc-dock-connect, .rc-fig-tray, .rc-suggestion) { animation: rc-ai-rise 220ms var(--rc-out) backwards; }
+.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(2) { animation-delay: 40ms; }
+.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(3) { animation-delay: 80ms; }
 
 /* 核对过：勾是一笔画出来的 */
 .rc[data-rc-motion="rich"] .rc-ok[data-ring="done"] .rc-ok-ck path,
@@ -23,19 +27,22 @@
 .rc[data-rc-motion="rich"] .rc-nt.open > .rc-nt-b { animation: rc-ai-rise var(--d2) var(--rc-out); }
 
 /* 核对完：几条结果一行接一行浮上来 */
-.rc[data-rc-motion="rich"] .rc-tally.fresh > * { animation: rc-ai-rise var(--d2) var(--rc-out) backwards; animation-delay: calc(var(--i, 0) * 50ms); }
+.rc[data-rc-motion="rich"] .rc-tally.fresh > * { animation: rc-ai-rise var(--d2) var(--rc-out) backwards; animation-delay: min(var(--i, 0) * 45ms, 270ms); }
 
 /* AI 在读、在写 */
 .rc-q.reading > .rc-qh > .rc-no { color: var(--rc-ai); }
 .rc[data-rc-motion="rich"] .rc-turn.rc-ai-in { animation: rc-ai-rise var(--d2) var(--rc-out); }
-.rc[data-rc-motion="rich"] .rc-skeleton i { animation: rc-breathe 1.2s ease-in-out infinite alternate; }
-.rc[data-rc-motion="rich"] .rc-skeleton i:nth-child(2) { animation-delay: .15s; }
-.rc[data-rc-motion="rich"] .rc-skeleton i:last-child { animation-delay: .3s; }
-.rc-caret { animation: rc-ai-blink 1s steps(2, jump-none) infinite; }
+.rc[data-rc-motion="rich"] .rc-skeleton i { position: relative; overflow: hidden; }
+.rc[data-rc-motion="rich"] .rc-skeleton[data-rc-visible="1"] i::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(112deg, transparent 28%, color-mix(in srgb, var(--rc-stage) 45%, transparent), transparent 72%);
+  animation: rc-shimmer 1.5s linear infinite;
+}
+.rc[data-rc-motion="rich"] :is(.rc-caret, .rc-s-preview-a > i)[data-rc-visible="1"] { animation: rc-ai-blink 900ms ease-in-out infinite; }
 .rc[data-rc-motion="rich"] .rc-mt.set mark { animation: rc-sweep var(--d3) var(--rc-move); }
 
 /* 读完：最大的那一行一层一层揭开 */
-.rc[data-rc-motion="rich"] .rc-harvest.fresh > * { animation: rc-ai-rise var(--d3) var(--rc-out) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+.rc[data-rc-motion="rich"] .rc-harvest.fresh > * { animation: rc-ai-rise var(--d3) var(--rc-out) backwards; animation-delay: min(var(--i, 0) * 45ms, 270ms); }
 .rc[data-rc-motion="rich"] .rc-harvest.fresh > .rc-hv-core { animation-name: rc-unveil; }
 
 /* 密钥填错：晃一下 */
@@ -53,18 +60,16 @@
 @keyframes rc-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
 @keyframes rc-ai-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes rc-ai-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes rc-ai-flow { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
+@keyframes rc-shimmer { from { transform: translateX(-90%); } to { transform: translateX(90%); } }
 @keyframes rc-ai-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 
 /* 动效档位只影响本插件。克制只留淡入淡出，关闭时立即切到最终状态。 */
 .rc[data-rc-motion="subtle"] :is(.rc-menu, .rc-feed, .rc-toast, .rc-dock-connect, .rc-harvest.fresh, .rc-turn.rc-ai-in, .rc-nt.open > .rc-nt-b, .rc-s-ed, .rc-s-list) {
   animation: rc-ai-fade 120ms ease-out;
 }
-.rc[data-rc-motion="subtle"] :is(.rc-caret, .rc-ring) { animation: none !important; }
+.rc[data-rc-motion="subtle"] .rc-ring { animation: none !important; }
 .rc[data-rc-motion="subtle"] .rc-list > .rc-q { transition-duration: var(--d1); }
 .rc[data-rc-motion="subtle"] :is(.rc-btn, .rc-ico, .rc-title, .rc-ring, .rc-s-chev, .rc-s-knob), .rc[data-rc-motion="subtle"] .rc-rail-i::before, .rc[data-rc-motion="subtle"] .rc-rail-i::after { transition: none; }
-.rc[data-rc-motion="subtle"] .rc-drawer > .rc-drawer-in { transform: none; opacity: 0; transition: opacity 120ms; }
-.rc[data-rc-motion="subtle"] .rc-drawer.open > .rc-drawer-in { opacity: 1; }
 .rc[data-rc-motion="off"], .rc[data-rc-motion="off"] *, .rc[data-rc-motion="off"] *::before, .rc[data-rc-motion="off"] *::after {
   animation: none !important;
   transition: none !important;

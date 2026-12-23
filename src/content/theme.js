@@ -87,9 +87,8 @@ var RCTheme = (() => {
     }
     return pack(channels(lo).map((c) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
   }
-  function palette(v, dark, glow) {
-    // 用各组实际底色中最难通过的一档，兼顾现有深色设置分组和新版面板。
-    const bg = luminance(dark ? "#434447" : "#ECEDEF") + 0.05;
+  function palette(v, dark, glow, background) {
+    const bg = luminance(background) + 0.05;
     const [L, a, b] = lab(v);
     const adjust = (ratio) => {
       const passes = (c) => dark ? (luminance(c) + 0.05) / bg >= ratio : bg / (luminance(c) + 0.05) >= ratio;
@@ -153,18 +152,21 @@ var RCTheme = (() => {
     const [a, b, c] = o.colors;
     return [mix(a, "#FFFFFF", .22), mix(a, b, .35), b, c, mix(c, "#FFFFFF", .38)];
   }
-  function compute(value) {
+  function compute(value, look) {
     const v = hex(value);
     const graphite = v === presets.graphite;
     const glow = warmGlow(v) ? warm : cool;
-    return { light: palette(v, false, glow), dark: palette(graphite ? "#E4E4E7" : v, true, glow) };
+    // 三套浅色纸里护眼绿最深，其他外观仍按 Zotero 原有的底色配。
+    const bg = looks[look]?.tone === "light" ? "#CFE8CC" : "#ECEDEF";
+    return { light: palette(v, false, glow, bg), dark: palette(graphite ? "#E4E4E7" : v, true, glow, "#434447") };
   }
   /* ================= 背景、字体、字号 =================
      跟随 Zotero 和玻璃：深浅跟着 Zotero 走。纸和自选色：不管 Zotero 是深是浅都是这一个样，和旁边的论文分得开 */
   const looks = {
     zotero: { label: "跟随 Zotero" },
-    almond: { label: "杏仁纸", tone: "light" },
+    almond: { label: "米白", tone: "light" },
     parchment: { label: "羊皮纸", tone: "light" },
+    sage: { label: "护眼绿", tone: "light" },
     night: { label: "夜灯", tone: "dark" },
     glass: { label: "玻璃" },
     custom: { label: "自选颜色" },
@@ -265,7 +267,9 @@ var RCTheme = (() => {
   function attach(root, onChange, look) {
     detach(root);
     const paint = () => {
-      for (const [mode, c] of Object.entries(compute(get()))) {
+      const o = look && dressed();
+      if (o) dress(root, o);
+      for (const [mode, c] of Object.entries(compute(get(), o?.look))) {
         const put = (name, value) => root.style.setProperty("--rc-" + name + "-" + mode, value);
         put("accent", c.accent);
         put("accent-ink", c.accentInk);
@@ -275,15 +279,9 @@ var RCTheme = (() => {
       }
       if (onChange) onChange();
     };
-    const wear = () => {
-      if (look) dress(root);
-      if (onChange) onChange();
-    };
-    const watched = [[pref, { observe: paint }]];
-    for (const name of lookPrefs) watched.push([name, { observe: wear }]);
+    const watched = [pref, ...lookPrefs].map(name => [name, { observe: paint }]);
     for (const [name, observer] of watched) Services.prefs.addObserver(name, observer);
     observers.set(root, watched);
-    if (look) dress(root);
     paint();
   }
   return { looks, faces, zooms, dressed, setLook, setFace, setZoom, stepZoom, hasFace, installed, paper, dress, presets, get, set, hex, hue, fromHue, warning, warmGlow, compute, attach, detach, orbOptions, paintOrb, blob };

@@ -46,14 +46,14 @@ var RCMotion = (() => {
   }
   // 所有长时间循环共用视图的可见性观察器。脱离文档的回合不再保留。
   function watch(el) {
-    const s = roots.get(el.closest("[data-rc-motion]"));
+    const root = el.closest("[data-rc-motion]"), s = roots.get(root);
     const IO = el.ownerDocument.defaultView.IntersectionObserver;
     if (!s || !IO) return;
     s.observer ||= new IO((entries, observer) => {
       for (const { target, isIntersecting } of entries) {
         target.setAttribute("data-rc-visible", isIntersecting && target.isConnected ? "1" : "0");
-        // 换标签页时整张卡可能暂离文档。小球随根节点复用，到 detach 时才取消观察。
-        if (!target.isConnected && target !== s.orb) observer.unobserve(target);
+        // 换标签时整张卡会暂离文档。随根一起回来的坞、滑块仍要能恢复。
+        if (!target.isConnected && target.closest("[data-rc-motion]") !== root) observer.unobserve(target);
       }
     });
     s.observer.observe(el);
@@ -224,7 +224,6 @@ var RCMotion = (() => {
     };
     const changes = new win.MutationObserver(refresh);
     changes.observe(orb, { attributes: true, attributeFilter: ["class", "data-state", "data-rc-visible"] });
-    state.orb = orb;
     state.refreshOrb = refresh;
     state.stopOrb = () => {
       orb.dataset.rcFlow = "paused";
@@ -299,29 +298,25 @@ var RCMotion = (() => {
     const from = "translate(" + dx + "px," + dy + "px) scale(" + before.width / after.width + "," + before.height / after.height + ")";
     return play(s, el, [{ transform: from }, { transform: "none" }], 320, spring);
   }
-  // 数字容器只放文字。换档、连跳或动画结束后，只留下最新值。
-  function roll(el, value) {
-    const next = String(value);
-    const old = el.firstElementChild?.getAttribute("data-rc-roll") ?? el.textContent;
-    if (old === next) return;
-    el.textContent = next;
-    const s = active(el);
-    if (!s || !old) return;
-    if (s.mode === "subtle") return fade(s, el);
-    const wrap = span(el), outgoing = span(el), incoming = span(el);
-    wrap.setAttribute("data-rc-roll", next);
-    wrap.style.cssText = "display:inline-block;position:relative;overflow:hidden;vertical-align:bottom";
-    outgoing.style.cssText = "position:absolute;inset:0";
-    outgoing.setAttribute("aria-hidden", "true");
-    outgoing.textContent = old;
-    incoming.style.display = "block";
-    incoming.textContent = next;
-    wrap.append(outgoing, incoming);
-    el.replaceChildren(wrap);
-    play(s, outgoing, [{ transform: "translateY(0)" }, { transform: "translateY(-100%)" }], 320, spring);
-    return play(s, incoming, [{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], 320, spring, () => {
-      if (wrap.parentNode === el) el.textContent = next;
-    });
+  // 滑块按格数定位，没挂到页面或字号变了也不用量。位移交给 CSS，连点时从半路转向。
+  function segment(seg, selected) {
+    if (!seg._slab) {
+      const slab = seg._slab = span(seg);
+      slab.className = "rc-seg2-slab";
+      slab.setAttribute("aria-hidden", "true");
+      seg.append(slab);
+      // 设置页先画选项再挂动效，读图也先画表再挂到卡上。
+      seg.ownerDocument.defaultView.requestAnimationFrame?.(() => watch(seg));
+    }
+    const slab = seg._slab, at = [...seg.children].indexOf(selected), prev = slab._at;
+    if (prev === at) return;
+    slab._at = at;
+    slab.style.setProperty("--seg-at", at);
+    if (prev == null || seg.ownerDocument.hidden || seg.getAttribute("data-rc-visible") === "0") return;
+    const s = active(slab);
+    if (!s) return;
+    if (s.mode === "subtle") return fade(s, slab);
+    return play(s, slab, [{ transform: "none" }, { transform: "scaleX(1.14)", offset: .38 }, { transform: "none" }], 220, "ease-in-out");
   }
   function burst(el) {
     const s = active(el);
@@ -360,7 +355,7 @@ var RCMotion = (() => {
     const s = active(el);
     if (!s) return;
     if (s.mode === "subtle") return fade(s, el);
-    return play(s, el, [{ transform: "scale(.94)" }, { transform: "scale(1.14)" }, { transform: "none" }], 320, spring);
+    return play(s, el, [{ transform: "scale(.95)" }, { transform: "scale(1.06)" }, { transform: "none" }], 240, standard);
   }
   // 换一问：每一问从原来的地方滑过去，题目的字跟着长大或缩小，新露出来的几行淡入。连点时从头接上
   function questions(view, update) {
@@ -410,5 +405,5 @@ var RCMotion = (() => {
     if (!s || s.mode !== "rich") return;
     return play(s, path, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], 420, standard, null, { delay: 160, fill: "backwards" });
   }
-  return { get, set, attach, detach, flip, roll, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
+  return { get, set, attach, detach, flip, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
 })();

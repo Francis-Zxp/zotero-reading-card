@@ -1,4 +1,4 @@
-/* 框架图大页面的界面。只管画和点；读论文、问模型、存进条目都交给 host（插件里是 RCAtlas，设计预览里是假的）。
+/* 论文图大页面的界面。只管画和点；读论文、问模型、存进条目都交给 host（插件里是 RCAtlas，设计预览里是假的）。
    host：state() 现在的样子；on(fn) 变了就叫；其余都是动作：draw / revise / stop / set / undo / accept / openPDF / save / exportAs / open /
    library / ideas / copyIdeas / setModel / settings / dismiss。 */
 (function (root) {
@@ -17,6 +17,11 @@
   };
   const orb = (s, n) => `<span class="rc-orb" data-s="${s || "idle"}" style="font-size:${n || 28}px"><i class="rc-orb-aura"></i><i class="rc-orb-body"></i><i class="rc-eyes"><b></b><b></b></i></span>`;
   const LANG = [["zh", "中文"], ["kr", "한국어"], ["en", "English"]];
+  const NAMES = { overview: "结果总览图", frame: "研究框架图" };
+  const PALETTES = [["", "让 AI 选"], ["jade", "松石暖砂"], ["lake", "雾蓝苔绿"], ["clay", "卡其冰青"]];
+  const options = (list, value) => list.map(([k, label]) => `<option value="${esc(k)}"${value === k ? ' selected="selected"' : ""}>${esc(label)}</option>`).join("");
+  const types = (first, value) => options([["", first], ...root.AtlasFrameFlow.types.map(t => [t, t])], value);
+  const before = s => "点一次就行。它会自己做三步：" + s.steps.join(" → ") + "（共 3 次请求）";
   const KIND = { 对照: "实验对照", 关系: "相关", 系统: "系统", 归纳: "归纳" };
   const EXPORT = [["png", "图片", "PNG · 5280 像素宽"], ["clean", "干净版图片", "去掉页码和批注，放进 PPT"], ["svg", "矢量图", "SVG · 能在 PPT 里拆开"], ["copy", "复制图片", "直接粘贴"], ["note", "导师会问 + 出处", "存成笔记"]];
   const kindOf = (t) => KIND[t] || KIND.对照;
@@ -27,7 +32,7 @@
   function put(n, html) {
     const doc = n.ownerDocument, d = new doc.defaultView.DOMParser().parseFromString(`<div xmlns="${XH}">${html}</div>`, "application/xhtml+xml");
     if (d.getElementsByTagName("parsererror").length) {
-      doc.defaultView.console?.error("框架图：这一块没解析成", html.slice(0, 200));
+      doc.defaultView.console?.error("论文图：这一块没解析成", html.slice(0, 200));
       return n.replaceChildren();
     }
     n.replaceChildren(...[...doc.importNode(d.documentElement, true).childNodes]);
@@ -48,6 +53,26 @@
     }
     for (const y of [350, 560, 690, 772]) s += r(528, y, 130, 15);
     return `<svg class="at-ghost" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 900">${s}</svg>`;
+  }
+
+  // 两张虚构小样，不取本篇的任何数据。
+  function sample(frame, palette) {
+    if (frame) {
+      const r = root.AtlasFrame.render({
+        title: "虚构研究框架图小样",
+        groups: [{ id: "g", t: "待验假设", kind: "context" }],
+        nodes: [
+          { id: "x", group: "g", row: 1, col: 1, role: "input", variable: "X", t: "走道暴露率", micro: "aisle", bullets: ["可见采样点占比"] },
+          { id: "m", group: "g", row: 1, col: 2, role: "core", variable: "M", t: "被注视感", shape: "concept", sub: "轮末自评" },
+          { id: "y", group: "g", row: 1, col: 3, role: "output", variable: "Y", t: "持续专注", micro: "scale5", bullets: ["五点量表", "两题均分"] }
+        ],
+        edges: [{ id: "a", from: "x", to: "m", kind: "direct", label: "H1", sign: "+" }, { id: "b", from: "m", to: "y", kind: "direct", label: "H2", sign: "−" }]
+      }, { palette });
+      return r.svg.replace("<svg ", '<svg class="at-sample frame" role="img" aria-label="虚构研究框架图小样" ');
+    }
+    const text = (x, y, t) => `<text x="${x}" y="${y}" fill="#304b54" font-size="14" text-anchor="middle">${t}</text>`;
+    const body = text(220, 22, "矮绿植组走神次数较少") + text(65, 53, "坐下写字") + text(65, 81, "记录走神") + text(177, 53, "无绿植") + text(177, 81, "矮绿植") + '<path d="M120 38v52" stroke="#9eacb2"/><rect x="216" y="40" width="148" height="16" fill="#9aadb6"/><rect x="216" y="68" width="66" height="16" fill="#508b80"/>' + text(392, 53, "9 次") + text(310, 81, "4 次");
+    return `<svg class="at-sample" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 102" role="img" aria-label="虚构结果总览图小样">${body}</svg>`;
   }
 
   const pageBtn = (p) => (p ? `<button class="pg" data-do="page" data-n="${esc(p)}">p.${esc(p)}</button>` : "");
@@ -147,7 +172,7 @@
     if (nums) facts.push(missing ? `${nums} 个数字，${nums - missing} 个对上了` : `${nums} 个数字${nums > 1 ? "都" : ""}在原文里`);
     if (quotes) facts.push(`${quotes} 条引文，${exact} 条一字不差`);
     if (kept) facts.push(`${kept} 处已保留`);
-    const twice = f.audit && !f.audit.fail; // 第二遍（数放对列没有、话有没有说反）没做过，就只说第一遍查到的
+    const twice = f.audit && !f.audit.fail && !f.audit.none && !f.audit.suggestions?.length && !f.audit.unsure?.length && !f.audit.warn?.length; // 第二遍（数放对列没有、话有没有说反）没做过，就只说第一遍查到的
     let title = kept ? "核对完了" : twice ? "都对上了" : "数字和引文都对上了";
     if (empty) title = "没有正文可核对";
     else if (bad.length) title = `${bad.length} 处要看一眼`;
@@ -166,13 +191,16 @@
       (good.length || kept ? `<button class="at-fold" data-do="fold" aria-expanded="${!!open}">${[good.length && `对上的 ${good.length} 条`, kept && `你定的 ${kept} 条`].filter(Boolean).join(" · ")}${ic.down}</button>${open ? [...yours, ...good].map(row).join("") : ""}` : "") + "</section>";
   }
 
-  /* 第二遍改了什么：放错列的数、说反的话。图上的名字在论文里叫什么，也写在这里 */
+  function status(f) {
+    const a = f.audit, ok = a && !a.fail && !a.none;
+    return `<div class="at-status"><b>${ok ? ic.ok + "三步都做完了" : a?.fail ? "核对没完成" : "还需核对"}</b>${f.orphan || f.noText ? "" : '<button class="b soft at-again" data-do="audit" title="只重做后两步，图不变">再核对一次<small>2 次请求</small></button>'}</div>`;
+  }
+
   function second(f, open) {
-    const a = f.audit, n = a ? a.fixes.length : 0, S = root.AtlasSpec;
-    const again = (t) => (f.orphan || f.noText ? "" : `<button class="b soft at-again" data-do="audit">${t}<small>2 次请求</small></button>`);
-    if (!a || a.fail) return `<section class="at-second"><h3>数放对列了吗</h3><p class="at-count">${a ? "上次没查成：" + esc(a.fail) : "再读一遍论文，看每个数是不是在对的那一列，话有没有说反。"}</p>${again(a ? "再试一次" : "再读一遍")}</section>`;
-    if (a.none) return "";
-    const names = (f.raw.groups || []).filter((g) => g && a.who[g.id] && S.str(g.name) !== a.who[g.id].paper).map((g) => `<div><dt>${esc(S.str(g.name))}</dt><dd>${esc(a.who[g.id].paper)} ${pageBtn(a.who[g.id].page)}</dd></div>`).join("");
+    const a = f.audit, S = root.AtlasSpec;
+    if (!a || a.none) return "";
+    const fixes = a.suggestions || a.fixes, n = fixes.length;
+    const names = (f.raw.groups || []).filter((g) => g && a.who?.[g.id] && S.str(g.name) !== a.who[g.id].paper).map((g) => `<div><dt>${esc(S.str(g.name))}</dt><dd>${esc(a.who[g.id].paper)} ${pageBtn(a.who[g.id].page)}</dd></div>`).join("");
     const TX = { title: "大标题", sub: "副标题", use: "怎么用", care: "要留意", ask: "导师会问" };
     const cell = (v) => (Array.isArray(v) ? v : [v]).map((q) => (q && typeof q === "object" ? S.str(q.val) || S.str(q.from) + "–" + S.str(q.to) : S.str(typeof q === "number" ? String(q) : q))).join("、");
     const plain = (s) => String(s).replace(/\{[^{}:]{1,24}:([^{}]*)\}/g, "$1");
@@ -181,25 +209,35 @@
       const say = (v) => (row ? v.map((q, i) => `${x.cols[i]} ${cell(q)}`).join("，") : plain(v));
       return `<li><b>${esc(t)}</b><span class="was">${esc(say(x.from))}</span><span>${esc(say(x.to) || "前提说反了，去掉这一问")}</span></li>`;
     };
-    const rows = a.fixes.filter((x) => Array.isArray(x.to)).length, said = n - rows;
+    const rows = fixes.filter((x) => Array.isArray(x.to)).length, said = n - rows;
     const lost = a.unsure || [], unsure = lost.length ? `<p class="at-count">${lost.length} 行没在论文里问出各是谁的数，请自己对一眼：${esc(lost.join("、"))}</p>` : "";
-    const line = [rows && `${rows} 行数放错了列，已换回`, said && `${said} 句话说反了，已改`].filter(Boolean).join("；");
-    return `<section class="at-second"><h3>又读了一遍</h3>` +
-      (n ? `<button class="at-fold" data-do="second" aria-expanded="${!!open}"><span>${line}</span>${ic.down}</button>${open ? `<ul>${a.fixes.map(item).join("")}</ul>` : ""}` : `<p class="at-count">${a.doubts.length ? `${a.doubts.length} 行和论文对不上，列在上面了` : lost.length ? "其余的数都在对的列里" : "数都在对的列里，话也没有说反"}</p>`) + unsure +
+    const line = a.suggestions ? `建议改动 ${n} 处，图未改` : [rows && `${rows} 行数放错了列，已换回`, said && `${said} 句话说反了，已改`].filter(Boolean).join("；");
+    return `<section class="at-second"><h3>数字归属和表述</h3>${a.fail ? `<p>上次没查成，${esc(a.fail)}</p>` : ""}` +
+      (n ? `<button class="at-fold" data-do="second" aria-expanded="${!!open}"><span>${line}</span>${ic.down}</button>${open ? `<ul>${fixes.map(item).join("")}</ul>` : ""}` : a.fail ? "" : `<p class="at-count">${a.doubts.length ? `${a.doubts.length} 行和论文对不上，列在上面了` : lost.length || a.warn?.length ? "以下内容请再对一眼原文" : a.noRows ? "没有可比的数列，已核对图中文字" : "数都在对的列里，话也没有说反"}</p>`) + unsure +
+      (a.warn || []).map(w => `<p class="at-count">${esc(w)}</p>`).join("") +
       (names ? `<dl><p>图上的名字，论文里叫</p>${names}</dl>` : "") + `</section>`;
   }
 
   function mount(el, host) {
     const doc = el.ownerDocument, win = doc.defaultView, S = root.AtlasSpec, F = root.AtlasFigure;
     let view = "fig", lang = "", pick = "", editing = null, open = false, res = null, size = null, shown = new Set(), menu = "", filt = "全部", word = "", dead = false, tick = 0;
-    let active, more = false;
+    let active, more = false, preview = null, type = "", palette = "", frameFilter = "";
+    const cards = new Map();
     const minis = new Map();
     el.classList.add("at");
-    put(el, `<div class="at-bar"><div class="who"></div><div class="at-seg" role="tablist"><span class="slab"></span><button data-v="fig" role="tab">这张图</button><button data-v="lib" role="tab">图库<small></small></button><button data-v="use" role="tab">可以拿来用的<small></small></button></div><div class="acts"></div></div>
+    put(el, `<div class="at-bar"><div class="who"></div><div class="at-seg" role="tablist"><span class="slab"></span><button data-v="overview" role="tab" aria-label="结果总览图">结果总览<span>图</span></button><button data-v="frame" role="tab" aria-label="研究框架图">研究框架<span>图</span></button><button data-v="lib" role="tab">图库<small></small></button><button data-v="use" role="tab" aria-label="可以拿来用的"><span>可以拿来用的</span><span class="short">做法</span><small></small></button></div><div class="acts"></div></div>
 <div class="at-main"><div class="at-stage"><div class="at-sheet"></div></div><button class="b at-wide" data-do="wide" hidden="hidden"></button><div class="at-lib" hidden="hidden"></div><div class="at-note" role="status" hidden="hidden"></div><div class="at-dock"></div></div><div class="at-side"></div>`);
     const $ = (q, a) => (a || el).querySelector(q), $$ = (q, a) => [...(a || el).querySelectorAll(q)];
     const sheet = $(".at-sheet"), stage = $(".at-stage"), side = $(".at-side"), dock = $(".at-dock"), lib = $(".at-lib"), acts = $(".acts"), noteBar = $(".at-note");
-    const st = () => host.state();
+    const st = () => {
+      const s = host.state();
+      if (!preview) return s;
+      if (s.previous !== preview.key || s.busy || preview.item !== s.item.key || preview.kind !== s.kind) {
+        preview = null;
+        return s;
+      }
+      return { ...s, fig: preview.fig };
+    };
     const dusk = win.matchMedia("(prefers-color-scheme: dark)"), less = win.matchMedia("(prefers-reduced-motion: reduce)");
     const calm = () => el.classList.contains("still") || less.matches;
     const anim = (n, k, o) => (n && n.animate && !calm() ? n.animate(k, o) : null);
@@ -213,10 +251,12 @@
     /* ---------- 上面一条 ---------- */
     function bar() {
       const s = st(), it = s.item || {}, f = s.fig;
-      put($(".who"), view === "fig" ? `<b>${esc(it.who)}</b><span>${esc(it.title)}</span>` : `<b>${view === "lib" ? "读过的论文，一篇一张" : "从读过的论文里攒下来的做法"}</b>`);
+      put($(".who"), view === "fig" ? `<b>${esc(it.who)}</b><span>${esc(it.title)}</span>` : `<b>${view === "lib" ? "读过的论文，一篇一格" : "从读过的论文里攒下来的做法"}</b>`);
       for (const b of $$(".at-seg [data-v]")) {
-        b.classList.toggle("on", b.dataset.v === view);
-        b.setAttribute("aria-selected", String(b.dataset.v === view));
+        const on = b.dataset.v === (view === "fig" ? s.kind : view);
+        b.classList.toggle("on", on);
+        b.classList.toggle("drawn", !!s.has?.[b.dataset.v]);
+        b.setAttribute("aria-selected", String(on));
       }
       const n = s.count || {};
       $('[data-v="lib"] small').textContent = n.figs || "";
@@ -228,29 +268,36 @@
       sl.dataset.w = w;
       if (ow && (ox !== x || ow !== w)) anim(sl, [{ transform: `translateX(${ox}px) scaleX(${px(ow / w)})` }, { transform: `translateX(${x}px)` }], { duration: 380, easing: "cubic-bezier(.3,0,.1,1)" });
       const save = s.editable === false ? "" : s.saving ? `<button class="b solid" disabled="disabled">正在存…</button>` : !f || !f.saved ? `<button class="b solid" data-do="save">存进 Zotero</button>` : f.stale ? `<button class="b solid" data-do="save">更新附件</button>` : `<span class="at-saved">${ic.ok}已存进条目</span>`;
-      put(acts, view !== "fig" || !f || s.busy ? "" : `${s.canUndo ? `<button class="b text" data-do="undo">${ic.turn}撤销</button>` : ""}<button class="b text" data-do="out" aria-expanded="${menu === "out"}">${ic.out}导出</button>${save}`);
+      put(acts, view !== "fig" || !f || s.busy || preview ? "" : `${s.canUndo ? `<button class="b text" data-do="undo">${ic.turn}撤销</button>` : ""}<button class="b text" data-do="out" aria-expanded="${menu === "out"}">${ic.out}导出</button>${save}`);
       popup(s);
     }
 
     /* 两个小菜单：导出、选模型 */
     function popup(s) {
       if (menu === "pics" && view === "fig" && $(".at-pics", el)) return; // 正在挑图：后台有更新、整页重画，小窗留着
+      const checked = menu === "out" && $('[data-field="caption"]')?.checked;
       $(".at-menu")?.remove();
       if (view !== "fig" || !menu) return;
       let m;
-      if (menu === "out" && s.fig && !s.busy) m = make("at-menu", EXPORT.filter(([k]) => k !== "note" || s.editable !== false).map(([k, a, b]) => `<button data-x="${k}"><span>${a}</span><small>${b}</small></button>`).join(""));
+      if (menu === "redraw" && !s.busy) return controls(s);
+      const outputs = s.kind === "frame" ? EXPORT.filter(([k]) => k !== "clean").map(([k, a, b]) => k === "note" ? [k, "画法 + 出处", b] : k === "png" ? [k, a, "PNG · 高清图片"] : [k, a, b]) : EXPORT;
+      if (menu === "out" && s.fig && !s.busy) {
+        const caption = s.kind === "frame" ? '<label class="at-with-caption"><input type="checkbox" data-field="caption"/>带图题<small>排在图下方</small></label><hr/>' : "";
+        m = make("at-menu", caption + outputs.filter(([k]) => k !== "note" || s.editable !== false).map(([k, a, b]) => `<button data-x="${k}"><span>${a}</span><small>${b}</small></button>`).join(""));
+        if (caption && checked) $("input", m).checked = true;
+      }
       if (menu === "model" && !s.busy) {
         const list = s.models || [];
         m = make("at-menu" + (s.fig ? " up" : " start"), list.map((k) => `<button data-m="${esc(k)}" class="${k === s.model ? "cur" : ""}"><span>${esc(k)}</span>${k === s.model ? ic.ok : "<small></small>"}</button>`).join("") +
-          `<hr/>${s.fig ? `<button data-do="redraw"><span>整张重画</span><small>3 次请求</small></button>` : ""}<button data-do="settings"><span>添加别的模型…</span><small></small></button>`);
+          `<hr/><button data-do="settings"><span>添加别的模型…</span><small></small></button>`);
       }
       if (!m) return;
       const b = menu === "model" && !s.fig && $(".at-start .mdl");
       if (b) {
         const a = b.getBoundingClientRect(), o = el.getBoundingClientRect();
-        m.style.left = px(a.left - o.left - 10) + "px";
-        m.style.top = px(a.bottom - o.top + 6) + "px";
         el.append(m);
+        m.style.left = px(Math.max(8, Math.min(a.left - o.left - 10, o.width - m.offsetWidth - 8))) + "px";
+        m.style.top = px(Math.max(8, Math.min(a.bottom - o.top + 6, o.height - m.offsetHeight - 8))) + "px";
       } else (menu === "model" ? $(".at-main") : el).append(m);
       if (menu === "model" && s.fig) m.style.transform = "translateX(-50%)";
       const base = menu === "model" && s.fig ? "translateX(-50%) " : "";
@@ -264,10 +311,41 @@
       return true;
     };
 
+    function controls(s) {
+      const drawOptions = list => options([["", "插件自带"], ...list.map(g => [g.path, "本机技能 · " + g.name]), ["choose", "本机技能 · 选择文件夹…"]], s.guide);
+      const initial = s.guide ? [{ path: s.guide, name: s.guide.split(/[\\/]/).pop() }] : [];
+      const form = make("at-menu at-options", `<label>画法<select data-field="guide">${drawOptions(initial)}</select></label>
+        <div class="at-guide"></div>
+        ${s.kind === "frame" ? `<label>哪一种<select data-field="type">${types("让 AI 选", type)}</select></label>
+        <label>配色<select data-field="palette">${options(PALETTES, palette)}</select></label>
+        <small>选好立即换色，不发请求。只想换色，选完点关闭。</small>` : ""}
+        <label>图上文字<select data-field="lang">${options(LANG, lang)}</select></label>
+        <label>模型<select data-field="model">${options(s.models.map(m => [m, m]), s.model)}</select></label>
+        <p>${before(s)}</p><div class="row"><button class="b text" data-do="close">关闭</button>
+        ${s.can ? `<button class="b solid" data-do="draw"${!s.fig && !s.item.pdf ? ' disabled="disabled"' : ""}>${s.fig ? "重画" : "开始画"}</button>` : '<button class="b solid" data-do="settings">去连接模型</button>'}</div>`);
+      $(".at-main").append(form);
+      const field = $("select", form), hint = $(".at-guide", form);
+      const link = '<button data-do="guideSettings">去设置里改</button>';
+      const report = async () => {
+        if (s.guide) {
+          put(hint, "正在读技能…");
+          const g = await host.guideStatus();
+          if (!g || !form.isConnected || g.path !== st().guide) return;
+          put(hint, `<i class="${g.ok ? "ok" : "bad"}"></i>${esc(g.name)} · ${g.ok ? "读得到" : g.thin ? "没有可用的构图说明" : "读不到，请检查 SKILL.md 和文件权限"}${link}`);
+        }
+      };
+      report();
+      host.guides().then(list => {
+        if (!form.isConnected) return;
+        put(field, drawOptions(list));
+        if (!s.guide) put(hint, list.length ? "可选择本机技能，画图前会读取最新的构图说明。" : "用 AI SkillHub 安装画图技能，或选择含 SKILL.md 的文件夹。也可前往" + link + "。");
+      });
+    }
+
     /* ---------- 图纸 ---------- */
     let wide = false; // 适合宽度：铺满左右，上下滚着看
     function fit() {
-      const w = Math.max(320, Math.min(1760, stage.clientWidth - (stage.clientWidth < 1000 ? 40 : 64))), h = size ? size.H / size.W : 900 / 1760, room = Math.max(300, stage.clientHeight - 140);
+      const w = Math.max(320, Math.min(1760, stage.clientWidth - (stage.clientWidth < 1000 ? 40 : 64))), h = size ? size.H / size.W : 900 / 1760, room = Math.max(300, stage.clientHeight - 140 - (st().kind === "frame" ? 78 : 0)); // 框架图下面还有图题和副题两行，别让输入条压住
       const all = Math.round(Math.max(Math.min(w, room / h), Math.min(w, 760))), b = $(".at-wide");
       const off = !size || view !== "fig" || w < all * 1.08; // 两样差不多大，就不摆这个键
       if (b.hidden !== off) b.hidden = off;
@@ -277,28 +355,34 @@
       }
       return wide && !off ? w : all;
     }
+    function render(kind, raw, lang, { clean, palette, caption } = {}) {
+      if (kind === "frame") {
+        const r = root.AtlasFrame.render(raw, { lang, palette, caption });
+        return { res: r, svg: r.svg, W: r.w, H: r.h };
+      }
+      const r = S.from(raw, { lang, clean });
+      return r.spec.title ? { res: r, ...F.render(r.spec) } : null;
+    }
     function paper() {
       const s = st(), fresh = s.busy && s.busy.fresh, raw = s.busy && s.busy.raw ? s.busy.raw : s.fig && !fresh ? s.fig.raw : null;
       // 正在图上改字：别处来的刷新（刚画完、另一个窗口存了一次）先不动图纸，改完再画，打到一半的字不丢
-      if (editing && s.fig && !s.busy && editing.of === (s.item || {}).key) return void (editing.late = true);
+      if (editing && s.fig && !s.busy && editing.of === s.fig.raw) return void (editing.late = true);
       closeEdit(false);
       res = null;
       let svg = "";
       if (raw)
         try {
-          res = S.from(raw, { lang: fresh ? s.busy.lang || lang : (s.fig && s.fig.lang) || lang });
-          if (res.spec.title) {
-            const o = F.render(res.spec);
-            svg = o.svg;
-            size = o;
-          } else res = null;
+          size = render(s.kind, raw, fresh ? s.busy.lang || lang : s.fig?.lang || lang, { palette: fresh ? s.busy.palette : s.fig?.palette });
+          res = size?.res;
+          svg = size?.svg;
         } catch (e) {
           res = null;
           win.console?.error(e);
         }
       if (!svg) size = null;
       sheet.style.width = fit() + "px";
-      put(sheet, (svg || ghost()) + `<div class="at-hot"></div>` + (svg && !s.busy ? slot(s) : "") + (raw || s.busy ? "" : start(s)));
+      const extra = svg && !s.busy && !preview ? s.kind === "overview" ? slot(s) : captionEditor(raw) : "";
+      put(sheet, !raw && !s.busy ? start(s) : (svg || ghost()) + `<div class="at-hot"></div>` + extra);
       // 新长出来的部分一处一处浮上来；已经有的不动
       if (svg) {
         const now = new Set(), add = [];
@@ -310,7 +394,11 @@
         if (shown.size || s.busy || s.justDrawn) add.forEach((g, i) => anim(g, [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: Math.min(900, i * 14), easing: "ease-out", fill: "backwards" }));
         shown = now;
       } else shown = new Set();
-      if (pick) mark(pick, true);
+      if (pick && svg) mark(pick, true);
+    }
+    function captionEditor(raw) {
+      const line = (p, label) => `<button data-do="captionEdit" data-p="${p}" title="修改${label}"><small>${label}</small>${esc(raw[p] || "点击添加")}${ic.pen}</button>`;
+      return `<div class="at-caption">${line("title", "图题")}${line("sub", "副题")}</div>`;
     }
     // 左栏下面空着的那一块：能放一张你在 PDF 上框过的图。只在这一页上看得见，导出的图里没有这个框
     function slot(s) {
@@ -349,11 +437,18 @@
       })();
     }
     function start(s) {
+      if (s.readError) return `<div class="at-start"><p class="bad">${esc(s.readError)}</p><button class="b solid" data-do="retry">重新读取</button></div>`;
       const it = s.item || {}, off = s.can === false;
       const facts = [it.pages ? `全文 ${it.pages} 页` : "全文", it.answers ? `你写的 ${it.answers} 个答案` : "", it.doubts ? `${it.doubts} 处没懂` : ""].filter(Boolean).join(" · ");
       const go = off ? `<button class="b solid big" data-do="settings">去设置里连一个模型</button>` : `<div class="at-seg" data-lang="1"><span class="slab"></span>${LANG.map(([k, n]) => `<button data-l="${k}" class="${k === lang ? "on" : ""}">${n}</button>`).join("")}</div><button class="b solid big" data-do="draw"${it.pdf ? "" : ' disabled="disabled"'}>${s.err ? "再画一次" : "开始画"}</button>`;
-      return `<div class="at-start">${orb(s.err ? "error" : off ? "off" : "idle", 52)}<h2>${s.err ? "这次没画成" : "把这篇论文画成一张图"}</h2><p class="${s.err ? "bad" : ""}">${esc(s.err || (it.pdf ? `读${facts}，数字和页码都会拿去和原文对` : "这篇还没有 PDF，加进来才读得到全文"))}</p>
-<div class="row">${go}</div><small>${off ? "连好以后再回来，论文只发给你自己选的那个服务" : `向 <button class="mdl" data-do="model">${esc(s.model || "模型")}${ic.down}</button> 提 3 次请求：画一次，再核对两次`}</small></div>`;
+      const frame = s.kind === "frame";
+      return `<div class="at-start">${orb(s.err ? "error" : off ? "off" : "idle", 36)}
+        <h2>${s.err ? "这次没画成" : NAMES[s.kind]}</h2>
+        <p>${frame ? "变量、步骤和箭头，按期刊论文的画法。给自己学画图用。" : "这篇做了什么、得到什么数。给自己看，帮你记住。"}</p>
+        ${sample(frame, palette)}<small>虚构小样</small>
+        <p class="${s.err ? "bad" : ""}">${esc(s.err || (it.pdf ? facts : "这篇还没有 PDF，加进来才读得到全文"))}</p>
+        <div class="row">${go}</div><small>${off ? "连好以后再回来，论文只发给你自己选的那个服务" : `<button class="mdl" data-do="model">${esc(s.model || "模型")}${ic.down}</button> · <button class="mdl" data-do="redraw">画法${frame ? "和类型" : ""}${ic.down}</button>`}</small>
+        <small>${before(s)}</small></div>`;
     }
     const slabLang = () => {
       const g = $("[data-lang]"), on = g && $(".on", g);
@@ -364,32 +459,54 @@
     };
 
     /* 图上一处：亮起来、看原文、改字 */
-    const node = (p) => $$("svg [data-p]", sheet).find((g) => g.getAttribute("data-p") === p);
+    const node = (p) => $$("[data-p]", sheet).find((g) => g.getAttribute("data-p") === p);
     const own = (p) => (p && res && S.owner(p, res.items)) || p || "";
     // 选中的是一整行时，框住这一行里的所有东西
     function boxOf(p) {
-      const g = p && node(p);
-      if (g || !p) return g ? { r: g.getBoundingClientRect(), row: false } : null;
-      const r = $$("svg [data-p]", sheet).filter((q) => S.owner(q.getAttribute("data-p"), res ? res.items : []) === p).map((q) => q.getBoundingClientRect());
+      const part = /^(nodes|edges|groups)\.(\d+)$/.exec(p);
+      if (part) {
+        const attr = { nodes: "node", edges: "edge", groups: "zone" }[part[1]];
+        const group = $(`[data-${attr}="${part[2]}"]`, sheet);
+        if (group) return { r: group.getBoundingClientRect(), row: true };
+      }
+      const fields = $$("[data-p]", sheet), exact = fields.filter(q => q.getAttribute("data-p") === p);
+      const r = (exact.length ? exact : fields.filter(q => S.owner(q.getAttribute("data-p"), res ? res.items : []) === p)).map(q => q.getBoundingClientRect());
       if (!r.length) return null;
+      if (r.length === 1) return { r: r[0], row: !exact.length };
       const L = Math.min(...r.map((q) => q.left)), T = Math.min(...r.map((q) => q.top)), R = Math.max(...r.map((q) => q.right)), B = Math.max(...r.map((q) => q.bottom));
-      return { r: { left: L, top: T, width: R - L, height: B - T }, row: true };
+      return { r: { left: L, top: T, width: R - L, height: B - T }, row: !exact.length };
     }
     function mark(p, picked) {
       const hot = $(".at-hot", sheet);
       if (!hot) return;
       if (picked) $(".at-tip", stage)?.remove();
-      const g = boxOf(p);
+      for (const prev of $$(".at-hot.extra", sheet)) prev.remove();
+      const boxes = p ? p.split(" ").map(boxOf).filter(Boolean) : [];
+      const g = boxes[0];
       hot.classList.toggle("on", !!g);
       hot.classList.toggle("pick", !!picked && !!g);
       if (!g) return;
-      const a = g.r, b = sheet.getBoundingClientRect(), [padX, padY] = g.row ? [8, 8] : [5, 1]; // 单独一行字自带上下的空，再往外就压到下一行
-      hot.style.transform = `translate(${px(a.left - b.left - padX)}px,${px(a.top - b.top - padY)}px)`;
-      hot.style.width = px(a.width + padX * 2) + "px";
-      hot.style.height = px(a.height + padY * 2) + "px";
-      if (!picked) return;
+      const b = sheet.getBoundingClientRect();
+      // 一条画法可以讲到两端，各自框住，避免把中间无关的内容也圈进去。
+      boxes.forEach(({ r, row }, i) => {
+        const h = i ? make("at-hot extra on pick") : hot, [padX, padY] = row ? [8, 8] : [5, 1];
+        h.style.transform = `translate(${px(r.left - b.left - padX)}px,${px(r.top - b.top - padY)}px)`;
+        h.style.width = px(r.width + padX * 2) + "px";
+        h.style.height = px(r.height + padY * 2) + "px";
+        if (i) sheet.append(h);
+      });
+      if (!picked || boxes.length > 1) return;
+      const a = g.r;
       const o = own(p), it = res.items.find((i) => i.path === o), pg = it && it.page, c = stage.getBoundingClientRect(), pic = /^pics\.(\d)/.exec(p);
-      const html = pic ? `<button class="b text" data-do="page" data-n="${esc(st().fig.raw.pics[pic[1]].page)}" data-from="${esc(st().fig.raw.pics[pic[1]].att || "")}">${ic.page}看原文</button><button class="b text" data-do="pics" data-at="${pic[1]}">${ic.turn}换一张</button><button class="b text" data-do="unpic" data-at="${pic[1]}">${ic.x}去掉</button>` : `${pg ? `<button class="b text" data-do="pdf" data-p="${esc(o)}">${ic.page}看原文 p.${esc(pg)}</button>` : ""}${g.row ? "" : `<button class="b text" data-do="edit" data-p="${esc(p)}">${ic.pen}改字</button>`}`;
+      const micro = /^nodes\.\d+\.micro$/.test(p), zone = /^(groups\.\d+)(?:\.t)?$/.exec(p);
+      let html = pic ? `<button class="b text" data-do="page" data-n="${esc(st().fig.raw.pics[pic[1]].page)}" data-from="${esc(st().fig.raw.pics[pic[1]].att || "")}">${ic.page}看原文</button><button class="b text" data-do="pics" data-at="${pic[1]}">${ic.turn}换一张</button><button class="b text" data-do="unpic" data-at="${pic[1]}">${ic.x}去掉</button>` : `${pg ? `<button class="b text" data-do="pdf" data-p="${esc(o)}">${ic.page}看原文 p.${esc(pg)}</button>` : ""}${g.row || micro ? "" : `<button class="b text" data-do="edit" data-p="${esc(p)}">${ic.pen}改字</button>`}`;
+      if (micro || zone) {
+        const key = micro ? p : zone[1] + ".kind", value = S.get(st().fig.raw, key);
+        const list = Object.entries(micro ? root.AtlasFramePanel.micros : root.AtlasFramePanel.zones);
+        if (micro) list.unshift(["", "去掉小图"]);
+        else if (!value) list.unshift(["", "沿用原分区"]);
+        html += `<select data-field="shape" data-path="${key}" aria-label="${micro ? "小图" : "分区类型"}">${options(list, value || "")}</select>`;
+      }
       if (!html) return;
       const t = make("at-tip", html);
       stage.append(t);
@@ -413,16 +530,17 @@
       }
     }
     function edit(p) {
-      const s = st(), g = node(p), key = S.json(p), v = s.fig && S.get(s.fig.raw, key);
-      if (!g || s.busy || v == null || typeof v === "object") return;
+      const s = st(), g = node(p), key = S.json(p), value = s.fig && S.get(s.fig.raw, key);
+      const v = key === "sub" && s.kind === "frame" ? value || "" : value;
+      if (!g || s.busy || preview || v == null || typeof v === "object" || p.endsWith(".micro")) return;
       closeEdit(false);
-      const a = g.getBoundingClientRect(), b = sheet.getBoundingClientRect(), t = doc.createElementNS(XH, "textarea"), tx = $("text", g) || g, fs = (parseFloat(tx.getAttribute("font-size")) || 16) * (sheet.clientWidth / 1760);
+      const a = g.getBoundingClientRect(), b = sheet.getBoundingClientRect(), t = doc.createElementNS(XH, "textarea"), tx = $("text", g) || g, fs = (parseFloat(tx.getAttribute("font-size")) || 16) * (sheet.clientWidth / size.W);
       t.className = "at-edit";
       t.value = String(v);
       t.style.cssText = `left:${px(Math.max(4, a.left - b.left - 6))}px;top:${px(a.top - b.top - 5)}px;width:${px(Math.min(b.width - (a.left - b.left) - 4, Math.max(180, a.width + 40)))}px;font-size:${px(Math.max(13, fs))}px;font-weight:${tx.getAttribute("font-weight") || 400}`;
-      editing = { t, key, v: String(v), of: (s.item || {}).key };
+      editing = { t, key, v: String(v), of: s.fig.raw };
       $(".at-tip", stage)?.remove();
-      $(".at-hot", sheet).classList.remove("on");
+      mark("");
       sheet.append(t);
       const grow = () => {
         t.style.height = "auto";
@@ -443,15 +561,23 @@
           closeEdit(false);
         }
       });
-      t.addEventListener("blur", () => closeEdit(true));
+      t.addEventListener("blur", () => { if (editing?.t === t) closeEdit(true); });
     }
     function closeEdit(keep) {
       if (!editing) return;
       const { t, key, v, late } = editing, n = t.value.trim();
+      if (keep && key.endsWith(".variable") && !root.AtlasFrameAsk.valid("nodes", "variable", n)) {
+        if (doc.activeElement === t) {
+          t.setCustomValidity("请输入 X、Y、M 或 W，可跟一至两位数字，例如 X₁。");
+          t.reportValidity();
+          return;
+        }
+        keep = false;
+      }
       editing = null;
       t.remove();
       // 标题、名字、节点清空了，那一块会整个不见：当成没改
-      if (!keep || n === v || (!n && /(?:^|\.)(?:title|name|t)$/.test(key))) return void (late && paint());
+      if (!keep || n === v || (!n && /(?:^|\.)(?:title|name|t|bullets\.\d+)$/.test(key))) return void (late && paint());
       pick = "";
       host.set(key, n);
     }
@@ -460,19 +586,23 @@
     function panel() {
       const s = st(), f = s.fig;
       if (view !== "fig") return;
+      if (preview) return put(side, `<section><h3>上一版</h3><p>${esc(f.raw.title)}</p><p class="at-none">正在预览，当前图仍保留着。</p></section>`);
       // 等的时候：走到哪一步了。走过的打勾，正在走的亮着
       if (s.busy) {
         const at = s.busy.at || 0, L = s.steps || [];
         if (side.dataset.at === String(at) && $(".at-step", side)) return;
         side.dataset.at = at;
-        return put(side, `<section><h3>${s.busy.fresh ? "正在画" : "正在改"}</h3>${L.map((t, i) => `<div class="at-step${i < at ? " done" : i === at ? " now" : ""}"><span class="m">${i < at ? ic.ok : ""}</span>${esc(t)}</div>`).join("")}</section><p class="at-none">可以先去看别的，关掉这一页也会接着画。</p>`);
+        return put(side, `<section><h3>${s.busy.audit ? "正在核对" : s.busy.fresh ? "正在画" : "正在改"}</h3>${L.map((t, i) => `<div class="at-step${i < at ? " done" : i === at ? " now" : ""}"><span class="m">${i < at ? ic.ok : ""}</span>${esc(t)}</div>`).join("")}</section><p class="at-none">可以先去看别的，关掉这一页也会接着画。</p>`);
       }
       delete side.dataset.at;
       if (!f && s.item?.pdf === false) return put(side, '<section><h3>没有正文可核对</h3><p class="at-none">给这篇论文加上 PDF，就能读正文、画图和核对。</p></section>');
+      if ((!f || !res) && s.kind === "frame") return put(side, '<section><h3>想学哪一种画法？</h3><p class="at-none">点“画法和类型”，选择概念框架、作用机制、研究流程或系统架构，也可以让 AI 选。</p></section><section><h3>画完以后</h3><p class="at-none">点审稿意见或画法，在图上看对应位置。每条关系都能对照原文。</p></section>');
       if (!f || !res)
         return put(side, `<section><h3>画出来是什么样</h3><p class="at-none">上面一句结论。左边是怎么做的，右边把几个条件放在一起比，最该看的那一列有底色。数字后面的小字是页码。</p></section><section><h3>还会给你</h3><p class="at-none">导师看了可能会问什么，和这篇里能搬到你自己实验里的做法。</p></section>`);
       if (active && f.checks?.[active]?.s !== "look" && !open) active = undefined;
-      put(side, review(res.items, f, { active, open, dark: el.classList.contains("dark"), pick: own(pick) }) + second(f, more) +
+      const opts = { active, open, dark: el.classList.contains("dark"), pick: own(pick) };
+      if (s.kind === "frame") return put(side, status(f) + root.AtlasFramePanel.html(res, f, opts, review));
+      put(side, status(f) + review(res.items, f, opts) + second(f, more) +
         (res.ask.length ? `<section><h3>导师会问</h3>${res.ask.map((q) => `<div class="at-ask"><b>${esc(q.q)}</b><p>${esc(q.a)} ${pageBtn(q.page)}</p></div>`).join("")}</section>` : "") +
         (res.reuse.length ? `<section><h3>可以拿来用</h3>${res.reuse.map((q) => `<div class="at-idea"><span class="k">${esc(q.k)}${pageBtn(q.page)}</span><b>${esc(q.what)}</b><p>${esc(q.how)}</p></div>`).join("")}</section>` : ""));
     }
@@ -492,12 +622,17 @@
       dock.hidden = view !== "fig" || (!s.fig && !b);
       if (dock.hidden) return clock(null);
       dock.classList.toggle("busy", !!b);
-      const mode = b ? "busy" : "ask";
+      if (preview) {
+        dock.dataset.mode = "previous";
+        put(dock, '<span class="say">正在看上一版</span><button class="b text" data-do="current">回到当前图</button><button class="b solid" data-do="restore">用回上一版</button>');
+        return clock(null);
+      }
+      const frame = s.kind === "frame", mode = b ? "busy" : [s.item.key, s.kind, !!s.previous].join("|");
       if (dock.dataset.mode !== mode) {
         dock.dataset.mode = mode;
         put(dock, b
           ? `<span class="ob">${orb(b.s)}</span><span class="say" role="status"></span><span class="sec"></span><button class="b soft go" data-do="stop" title="停下">${ic.stop}</button>`
-          : `<span class="ob">${orb("idle")}</span><input type="text" placeholder="想怎么改？比如：换成韩文、去掉用时那一行"/><button class="b text mdl" data-do="model" title="换一个模型画"><span></span>${ic.down}</button><button class="b soft go" data-do="revise" title="改（1 次请求；动了数会再核对两次）">${ic.up}</button>`);
+          : `<span class="ob">${orb("idle")}</span><input type="text" placeholder="${frame ? "想怎么改？比如：把中介放在中间" : "想怎么改？比如：换成韩文、去掉用时那一行"}"/>${s.previous ? '<button class="b text" data-do="previous">看上一版</button>' : ""}<button class="b soft" data-do="redraw">重画</button><button class="b text mdl" data-do="model" title="换一个模型画"><span></span>${ic.down}</button><button class="b soft go" data-do="revise" title="${frame ? "改图并核对（3 次请求）" : "改（1 次请求，动了数会再核对两次）"}">${ic.up}</button>`);
       }
       const ball = $(".rc-orb", dock);
       if (b) {
@@ -538,10 +673,10 @@
         for (const e of list) {
           if (!e.isIntersecting) continue;
           seer.unobserve(e.target);
-          const f = figs.find((q) => q.key === e.target.dataset.k), id = f && f.key + ":" + f.at;
+          const f = figs.find((q) => q.key === e.target.dataset.k), id = f && [f.key, f.kind, f.at, f.palette].join(":");
           if (!f) continue;
           try {
-            if (!thumbs.has(id)) thumbs.set(id, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(F.render(S.from(JSON.parse(JSON.stringify(f.raw)), { lang: f.lang, clean: true }).spec).svg));
+            if (!thumbs.has(id)) thumbs.set(id, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(render(f.kind, JSON.parse(JSON.stringify(f.raw)), f.lang, { clean: true, palette: f.palette }).svg));
             const im = doc.createElementNS(XH, "img");
             im.alt = "";
             im.src = thumbs.get(id);
@@ -562,28 +697,55 @@
       if (v === "lib") {
         const L = (await host.library()) || { figs: [], todo: [] };
         if (dead || view !== v) return;
-        const kinds = ["全部", ...new Set(L.figs.map((f) => kindOf(f.type)))], hit = L.figs.filter((f) => (filt === "全部" || kindOf(f.type) === filt) && has(f.who, f.title, f.line));
+        const kinds = ["全部", ...new Set(L.figs.filter(f => f.overview).map(f => kindOf(f.overview.type)))];
+        const hit = [];
+        for (const paper of L.figs) {
+          if (frameFilter && paper.frame?.type !== frameFilter) continue;
+          if (filt !== "全部" && (!paper.overview || kindOf(paper.overview.type) !== filt)) continue;
+          if (!has(paper.who, paper.title, paper.overview?.line, paper.frame?.line)) continue;
+          const both = paper.frame && paper.overview, preferred = frameFilter ? "frame" : filt !== "全部" ? "overview" : paper.kind;
+          const kind = both ? cards.get(paper.key) || preferred || "overview" : paper.frame ? "frame" : "overview";
+          hit.push({ ...paper, ...paper[kind], both, kind });
+        }
+        const card = (f) => {
+          const key = esc(f.key);
+          const toggle = (kind) => `<button data-card="${key}" data-kind="${kind}" aria-pressed="${kind === f.kind}">${NAMES[kind]}</button>`;
+          return `<div class="at-tile"><button class="at-card" data-key="${key}" data-kind="${f.kind}"><span class="th" data-k="${key}"></span><b>${esc(f.line)}</b><small><span>${esc(f.who)}</span>${f.kind === "frame" ? esc(f.type) : kindOf(f.type)}${s.item?.key === f.key ? '<span class="now">正在读</span>' : ""}</small></button>
+            ${f.both ? `<div class="at-switch">${toggle("overview")}${toggle("frame")}</div>` : ""}</div>`;
+        };
         put(lib, `<div class="in">${L.figs.length
-          ? `<div class="at-find"><label>${ic.find}<input type="text" placeholder="找论文、找结论" value="${esc(word)}"/></label><span class="sp"></span>${kinds.length > 2 ? kinds.map((k) => `<button class="at-chip${k === filt ? " on" : ""}" data-k="${esc(k)}">${esc(k)}</button>`).join("") : ""}</div>
-<div class="at-grid">${hit.map((f) => `<button class="at-card" data-key="${esc(f.key)}"><span class="th"${f.raw ? ` data-k="${esc(f.key)}"` : ""}>${f.raw ? "" : f.svg || ""}</span><b>${esc(f.line)}</b><small><span>${esc(f.who)}</span>${s.item && f.key === s.item.key ? '<span class="now">正在读</span>' : ""}</small></button>`).join("")}</div>${hit.length ? "" : `<p class="at-none">没有找到。换个词试试。</p>`}`
-          : blank("还没有画过。读完一篇就画一张，慢慢攒成自己的图库。")}${L.todo && L.todo.length ? `<div class="at-todo"><h3>读过还没画的</h3>${L.todo.map((t) => `<div class="r"><span><b>${esc(t.who)}</b>${esc(t.title)}</span><button class="b soft" data-key="${esc(t.key)}">去画</button></div>`).join("")}</div>` : ""}</div>`);
+          ? `<div class="at-find"><label>${ic.find}<input type="text" placeholder="找论文、找结论" value="${esc(word)}"/></label><span class="sp"></span>${kinds.length > 2 ? kinds.map((k) => `<button class="at-chip${k === filt ? " on" : ""}" data-k="${esc(k)}">${esc(k)}</button>`).join("") : ""}
+            <select data-field="frameFilter" aria-label="哪一种研究框架图">${types("所有研究框架类型", frameFilter)}</select></div>
+            <div class="at-grid">${hit.map(card).join("")}</div>${hit.length ? "" : '<p class="at-none">没有找到。换个词或类型试试。</p>'}`
+          : blank("还没有画过。读完一篇就画一张，慢慢攒成自己的图库。")}${!frameFilter && L.todo?.length ? `<div class="at-todo"><h3>读过还没画的</h3>${L.todo.map((t) => `<div class="r"><span><b>${esc(t.who)}</b>${esc(t.title)}</span><button class="b soft" data-key="${esc(t.key)}">去画</button></div>`).join("")}</div>` : ""}</div>`);
         lazy(hit);
       } else {
         const U = (await host.ideas()) || [];
         if (dead || view !== v) return;
         const hit = U.filter((u) => has(u.what, u.how, u.who)), ks = [...new Set(hit.map((u) => u.k || "其他"))];
+        const idea = (u) => {
+          const dest = `data-key="${esc(u.key)}" data-kind="${u.kind}"`;
+          if (u.kind === "frame") return `<div class="r"><button class="at-lesson-link" ${dest}><b>${esc(u.what)}</b><span>${esc(u.who)}</span></button></div>`;
+          return `<div class="r"><b>${esc(u.what)}</b><p>${esc(u.how)}</p><button ${dest}>${esc(u.who)}${u.page ? " · p." + esc(u.page) : ""}</button></div>`;
+        };
         put(lib, `<div class="in at-use">${U.length
-          ? `<div class="at-find"><label>${ic.find}<input type="text" placeholder="找一种做法，比如：距离" value="${esc(word)}"/></label><span class="sp"></span><button class="b text" data-do="copyuse">复制成清单</button></div>${ks.map((k) => `<h3>${esc(k)}</h3>${hit.filter((u) => (u.k || "其他") === k).map((u) => `<div class="r"><b>${esc(u.what)}</b><p>${esc(u.how)}</p><button data-key="${esc(u.key)}">${esc(u.who)}${u.page ? " · p." + esc(u.page) : ""}</button></div>`).join("")}`).join("")}${hit.length ? "" : `<p class="at-none">没有找到。换个词试试。</p>`}`
+          ? `<div class="at-find"><label>${ic.find}<input type="text" placeholder="找一种做法，比如：距离" value="${esc(word)}"/></label><span class="sp"></span><button class="b text" data-do="copyuse">复制成清单</button></div>${ks.map((k) => `<h3>${esc(k)}</h3>${hit.filter((u) => (u.k || "其他") === k).map(idea).join("")}`).join("")}${hit.length ? "" : `<p class="at-none">没有找到。换个词试试。</p>`}`
           : blank("画出来的每张图都会挑出几条能搬走的做法，攒在这里。")}</div>`);
       }
       if (!lib.dataset.seen) $$(".at-card, .at-use .r, .at-todo .r", lib).slice(0, 14).forEach((n, i) => anim(n, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: i * 30, easing: "cubic-bezier(.05,.7,.1,1)", fill: "backwards" }));
       lib.dataset.seen = "1";
     }
     function go(v) {
+      if (v === "overview" || v === "frame") {
+        if (v !== st().kind) host.kind(v);
+        v = "fig";
+      }
       if (v === view) return;
+      preview = null;
       view = v;
       menu = word = "";
       filt = "全部";
+      frameFilter = "";
       lib.dataset.seen = "";
       el.classList.toggle("wide", v !== "fig");
       lib.hidden = v === "fig";
@@ -595,23 +757,26 @@
     let was = "";
     function paint() {
       if (dead) return;
-      const s = st(), key = (s.item || {}).key || "";
+      const s = st(), key = s.item.key + ":" + s.kind;
       if (key !== was) {
         // 换了一篇：上一篇选中的、展开的都不带过来
         was = key;
-        pick = menu = "";
+        pick = menu = type = palette = "";
+        side.scrollTop = stage.scrollTop = 0;
+        $(".at-tip", stage)?.remove();
         open = more = false;
         active = undefined;
         shown = new Set();
         minis.clear();
         lang = "";
       }
-      if (s.fig && s.fig.lang && !(s.busy && s.busy.fresh)) lang = s.fig.lang;
+      if (s.fig) palette = s.fig.palette || "";
+      if (menu !== "redraw" && s.fig && s.fig.lang && !(s.busy && s.busy.fresh)) lang = s.fig.lang;
       if (!lang) lang = LANG.some(([k]) => k === s.lang) ? s.lang : "zh";
       el.classList.toggle("dark", s.dark === undefined ? dusk.matches : !!s.dark);
       el.classList.toggle("still", !!s.still);
       ["1", "2", "3", "4", "5"].forEach((n, i) => (s.orb && s.orb[i] ? el.style.setProperty("--orb-" + n, s.orb[i]) : el.style.removeProperty("--orb-" + n)));
-      if (s.busy) { menu = ""; open = false; active = undefined; }
+      if (s.busy) { pick = menu = ""; open = more = false; active = undefined; side.scrollTop = 0; $(".at-tip", stage)?.remove(); }
       bar();
       if (view === "fig") {
         paper();
@@ -622,12 +787,12 @@
     }
 
     /* ---------- 导出要用的成图 ---------- */
-    function svgOf({ clean } = {}) {
-      const f = st().fig, r = S.from(JSON.parse(JSON.stringify(f.raw)), { lang: f.lang, clean: !!clean });
-      return F.render(r.spec);
+    function svgOf({ clean, caption } = {}) {
+      const s = st(), f = s.fig;
+      return render(s.kind, JSON.parse(JSON.stringify(f.raw)), f.lang, { clean: !!clean, palette: f.palette, caption });
     }
-    async function pngOf({ clean, scale = 3 } = {}) {
-      const o = svgOf({ clean }), im = new win.Image();
+    async function pngOf({ clean, caption, scale = 3 } = {}) {
+      const o = svgOf({ clean, caption }), im = new win.Image();
       im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(o.svg);
       await im.decode();
       const c = doc.createElementNS(XH, "canvas");
@@ -654,7 +819,38 @@
       if (!dead && st().fig?.raw === f.raw) $(".at-toggle, .at-fold", side)?.focus();
     }
     const act = {
-      draw: () => host.draw({ lang }), redraw: () => (shut(), host.draw({ lang })), stop: () => host.stop(), save: () => host.save(), copyuse: () => host.copyIdeas(word),
+      draw: () => {
+        shut();
+        host.draw({ lang, type, palette });
+      },
+      redraw: () => { menu = menu === "redraw" ? "" : "redraw"; bar(); },
+      captionEdit: (b) => edit(b.dataset.p),
+      close: shut,
+      retry: () => host.kind(),
+      guideSettings: () => (shut(), host.guideSettings()),
+      stop: () => host.stop(), save: () => host.save(), copyuse: () => host.copyIdeas(word),
+      previous: () => {
+        const s = st(), f = JSON.parse(s.previous);
+        preview = { item: s.item.key, kind: s.kind, key: s.previous, fig: { ...f, raw: f.data } };
+        pick = "";
+        $(".at-tip", stage)?.remove();
+        paint();
+      },
+      current: () => { preview = null; paint(); },
+      restore: () => { preview = null; host.restore(); },
+      focus: (b) => {
+        pick = b.dataset.p;
+        mark(pick, true);
+        $(".at-hot.on", sheet)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      },
+      lesson: (b) => host.lesson(res.lessons[+b.dataset.n]),
+      thin: () => {
+        const box = $("input", dock);
+        if (!box) return;
+        box.value = "只留最主要的 6 条关系，测量参数和分档写进格子的条目里";
+        box.focus();
+      },
+      take: (b) => { const x = st().fig.audit?.suggestions?.[+b.dataset.n]; if (x) host.set(x.path, x.to); },
       detail: (b) => {
         choose(b.dataset.p, b.getAttribute("aria-expanded") === "true");
         $$(".at-toggle", side).find((n) => n.dataset.p === b.dataset.p)?.focus();
@@ -720,7 +916,11 @@
       const b = hit("[data-do]");
       if (b) return act[b.dataset.do](b);
       const x = hit("[data-x]");
-      if (x) return shut(), host.exportAs(x.dataset.x);
+      if (x) {
+        const caption = !!$('[data-field="caption"]')?.checked;
+        shut();
+        return host.exportAs(x.dataset.x, caption);
+      }
       const pc = hit("[data-pic]");
       if (pc) {
         const at = +pc.closest(".at-pics").dataset.at;
@@ -731,6 +931,7 @@
       }
       const m = hit("[data-m]");
       if (m) return shut(), host.setModel(m.dataset.m);
+      if (hit(".at-options, .at-with-caption, .at-tip select")) return;
       shut();
       const v = hit("[data-v]");
       if (v) return go(v.dataset.v);
@@ -740,24 +941,28 @@
         for (const q of $$("[data-l]")) q.classList.toggle("on", q === l);
         return slabLang();
       }
-      const k = hit("[data-key]");
-      if (k) {
-        host.open(k.dataset.key);
-        return go("fig");
+      const card = hit("[data-card]");
+      if (card) {
+        cards.set(card.dataset.card, card.dataset.kind);
+        return shelf();
       }
+      const k = hit("[data-key]");
+      if (k) return host.open(k.dataset.key, k.dataset.kind).then(() => go("fig"));
       const c = hit(".at-chip");
       if (c) {
+        frameFilter = "";
+        cards.clear();
         filt = c.dataset.k;
         return shelf();
       }
-      if (hit(".at-sheet") && res && !st().busy) {
-        const g = t.closest("[data-p]");
-        return choose(g ? g.getAttribute("data-p") : "");
+      if (hit(".at-sheet") && res && !preview && !st().busy) {
+        const g = t.closest("[data-p], [data-node], [data-edge], [data-zone]");
+        return choose(!g ? "" : g.dataset.p || (g.dataset.zone != null ? "groups." + g.dataset.zone : g.dataset.node != null ? "nodes." + g.dataset.node : "edges." + g.dataset.edge));
       }
       if (pick && hit(".at-stage")) choose("");
     };
     const onOver = (e) => {
-      if (pick || editing || !res || st().busy) return;
+      if (pick || editing || preview || !res || st().busy) return;
       const g = e.target.closest && e.target.closest(".at-sheet [data-p]");
       mark(g ? g.getAttribute("data-p") : "");
     };
@@ -772,7 +977,8 @@
       if (e.isComposing) return;
       const t = e.target;
       if (e.key === "Escape") {
-        if (!shut() && pick) choose("");
+        if (preview) act.current();
+        else if (!shut() && pick) choose("");
       } else if (e.key === "Enter" && t.closest?.(".at-dock input")) act.revise();
     };
     // 在这一页里打的字、按的删除键不传给 Zotero 主窗口（那边会当成快捷键，删掉选中的条目）；Ctrl+W、Ctrl+Tab 这些照常
@@ -786,7 +992,7 @@
         g.classList.toggle("solid", v);
         g.classList.toggle("soft", !v);
       }
-      if (e.target.closest(".at-find")) {
+      if (e.target.closest(".at-find input")) {
         word = e.target.value;
         const p = e.target.selectionStart;
         shelf().then(() => {
@@ -797,11 +1003,43 @@
         });
       }
     };
+    const onChange = async (e) => {
+      const { dataset, value } = e.target;
+      if (dataset.field === "shape") {
+        choose("");
+        return host.set(dataset.path, value);
+      }
+      if (dataset.field === "frameFilter") {
+        cards.clear();
+        frameFilter = value;
+        filt = "全部";
+        return shelf();
+      }
+      if (dataset.field === "model") host.setModel(value);
+      if (dataset.field === "type") type = value;
+      if (dataset.field === "palette") {
+        palette = value;
+        if (st().fig) return host.palette(value);
+        paper();
+        slabLang();
+      }
+      if (dataset.field === "lang") {
+        lang = value;
+        for (const q of $$("[data-l]")) q.classList.toggle("on", q.dataset.l === lang);
+        slabLang();
+      }
+      if (dataset.field === "guide") {
+        const path = value === "choose" ? await host.chooseGuide() : value;
+        if (value !== "choose" || path) host.setGuide(path);
+        bar();
+      }
+    };
     let rt = 0;
     const onSize = () => {
       win.clearTimeout(rt);
       rt = win.setTimeout(() => {
-        if (dead || view !== "fig") return;
+        if (dead) return;
+        if (view !== "fig") return bar();
         sheet.style.width = fit() + "px";
         if (pick) mark(pick, true);
         bar();
@@ -827,7 +1065,7 @@
         }
       });
     };
-    const on = [[el, "click", onClick], [sheet, "mousemove", onOver], [sheet, "mouseleave", onLeave], [sheet, "dblclick", onDbl], [el, "keydown", onKey], [el, "input", onInput], [el, "mousemove", onLook], [win, "resize", onSize], [win, "keydown", hush], [win, "keypress", hush], [win, "keyup", hush], [dusk, "change", paint]];
+    const on = [[el, "click", onClick], [sheet, "mousemove", onOver], [sheet, "mouseleave", onLeave], [sheet, "dblclick", onDbl], [el, "keydown", onKey], [el, "input", onInput], [el, "change", onChange], [el, "mousemove", onLook], [win, "resize", onSize], [win, "keydown", hush], [win, "keypress", hush], [win, "keyup", hush], [dusk, "change", paint]];
     for (const [t, k, f] of on) t.addEventListener(k, f);
     const off = host.on(paint);
     paint();

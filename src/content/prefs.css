@@ -1,6 +1,6 @@
-@import url("base.css?v=1.8.0");
-@import url("orb.css?v=1.8.0");
-@import url("motion.css?v=1.8.0");
+@import url("base.css?v=1.9.0");
+@import url("orb.css?v=1.9.0");
+@import url("motion.css?v=1.9.0");
 /* 只给 Zotero 这一份：它把插件的样式倒着插进设置窗口，交给它四份，底样就排到最后去了。
    设置页（Zotero 设置 → 读论文提问卡）。从上到下一栏：节名写在上面，一节一张白卡，一行一件事。
    左边只有一条线（节名、每行的名字、输入框都从卡里 16 px 起），右边只有一条线（值、开关、按钮）。
@@ -149,7 +149,6 @@
 /* ---- 外观：一小张真的卡，换什么都先在这里看见 ---- */
 .rc.rc-s-show { display: grid; justify-content: center; grid-template-columns: minmax(0, calc(392 * var(--px))); gap: var(--s4); padding: var(--s6) calc(28 * var(--px)) var(--s6); overflow: hidden; }
 .rc-s-show::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--rc-line); }
-.rc.rc-s-show[data-rc-look="glass"] { background: radial-gradient(60% 90% at 96% 0%, var(--glow-a), transparent), radial-gradient(60% 90% at 0% 60%, var(--glow-b), transparent), radial-gradient(60% 80% at 100% 100%, var(--glow-c), transparent), var(--rc-ground); }
 .rc-s-preview-rail { display: grid; grid-template-columns: 1fr 1fr 1fr 2fr; gap: calc(3 * var(--px)); }
 .rc-s-preview-rail i { height: calc(3 * var(--px)); border-radius: 9px; background: var(--rc-rail); }
 .rc-s-preview-rail i:first-child { background: var(--rc-ink); }
@@ -158,18 +157,17 @@
 .rc-s-show-done > b { font-family: var(--rc-body); font-weight: var(--rc-face-b, 600); }
 .rc-s-show-done > span { overflow: hidden; color: var(--rc-ink-3); font-size: var(--f1); text-overflow: ellipsis; }
 .rc-s-show-ok { box-sizing: border-box; width: calc(20 * var(--px)); height: calc(20 * var(--px)); padding: calc(3 * var(--px)); border-radius: 50%; background: var(--rc-ok-soft); color: var(--rc-ok); }
-.rc-s-preview-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 calc(10 * var(--px)); padding: var(--s4); border-radius: var(--rc-r3); background: var(--rc-stage); box-shadow: var(--rc-stage-lift); backdrop-filter: var(--rc-blur); }
-.rc-s-preview-no { display: grid; place-items: center; width: calc(22 * var(--px)); height: calc(22 * var(--px)); margin-top: calc(2 * var(--px)); border-radius: 50%; background: var(--rc-accent); color: var(--rc-on-accent, #16181d); font-size: var(--f1); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rc-s-preview-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 calc(10 * var(--px)); padding: var(--s4); border-radius: var(--rc-r3); background: var(--rc-stage); box-shadow: var(--rc-stage-lift); }
+.rc-s-preview-no { display: grid; place-items: center; width: calc(22 * var(--px)); height: calc(22 * var(--px)); margin-top: calc(2 * var(--px)); border-radius: 50%; background: var(--rc-accent); color: var(--rc-on-accent); font-size: var(--f1); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rc-s-preview-q { font: var(--rc-face-b, 600) var(--f4)/var(--l4) var(--rc-body); }
 .rc-s-preview-a { grid-column: 1 / -1; margin-top: var(--s2); font: 400 var(--f3)/var(--l3) var(--rc-body); }
 .rc-s-preview-a > i { display: inline-block; width: calc(2 * var(--px)); height: calc(17 * var(--px)); margin-left: 2px; background: var(--rc-accent); vertical-align: calc(-3 * var(--px)); }
-.rc-prefs[data-rc-motion="rich"] .rc-s-preview-a > i { animation: rc-ai-blink 1s steps(2, jump-none) infinite; }
-.rc-s-show-dock { display: flex; align-items: center; gap: var(--s3); height: calc(48 * var(--px)); padding: 0 var(--s4) 0 var(--s2); border-radius: var(--rc-r4); background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); color: var(--rc-ink-3); }
+.rc-s-show-dock { position: relative; display: flex; align-items: center; gap: var(--s3); height: calc(48 * var(--px)); padding: 0 var(--s4) 0 var(--s2); border-radius: var(--rc-r4); background: var(--rc-dock); box-shadow: var(--rc-dock-lift); backdrop-filter: var(--rc-blur); color: var(--rc-ink-3); }
 .rc-s-preview-ball { display: grid; place-items: center; width: calc(36 * var(--px)); }
 .rc-s-preview-ball > .rc-orb { font-size: calc(32 * var(--px)); }
 .rc-s-block { display: grid; gap: var(--s3); padding: calc(14 * var(--px)) var(--in) var(--s4); }
 .rc-s-bh { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s4); }
-.rc-s-block .rc-look-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s3); margin: 0; }
+.rc-s-block .rc-look-tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s2); margin: 0; }
 .rc-s-block .rc.rc-look-mini { height: calc(56 * var(--px)); }
 .rc-s-block .rc-look-faces { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); margin: 0; }
 .rc-s-block .rc-look-face { padding: 0 var(--s1); }
@@ -223,4 +221,5 @@
 .rc-s-orb-pair input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .rc-s-orb-pair input:focus-visible + span { outline-color: var(--rc-ink); }
 .rc-s-orb-blend { width: calc(48 * var(--px)); height: calc(4 * var(--px)); border-radius: 999px; background: linear-gradient(to right, var(--rc-s-first), var(--rc-s-last)); }
+.rc-s-motion-row { flex-wrap: wrap; gap: var(--s2) var(--s4); }
 .rc-s-motion-row .rc-s-rl { flex-basis: calc(200 * var(--px)); }

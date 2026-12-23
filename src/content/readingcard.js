@@ -2703,7 +2703,7 @@ var RCView = {
     view.root = root;
     view.motion = typeof RCMotion === "undefined" ? null : RCMotion;
     if (typeof RCTheme !== "undefined") RCTheme.attach(root, null, true);
-    if (typeof RCMotion !== "undefined") RCMotion.attach(root);
+    if (typeof RCMotion !== "undefined") RCMotion.attach(root, () => view._finishSheet?.());
 
     /* ---- 最上面一行：哪一篇、哪一类 …… 框架图、字和背景、专注、更多。跟着页面滚走 ---- */
     view.cite = E("span", { class: "rc-cite" });
@@ -2712,7 +2712,7 @@ var RCView = {
     view.typeBtnT = E("span", { class: "rc-typebtn-t" });
     view.typeBtn.append(view.typeBtnT, RCView.icon(doc, "chevron", "rc-typebtn-ico"));
     view.typeBtn.addEventListener("click", (e) => RCView.typeMenu(view, view.typeBtn, e.detail > 0));
-    view.atlasBtn = B({ kind: "ghost", cls: "rc-atlasbtn rc-iconbtn", icon: "atlas", text: "框架图", onclick: () => RCView.openAtlas(view) });
+    view.atlasBtn = B({ kind: "ghost", cls: "rc-atlasbtn rc-iconbtn", icon: "atlas", text: "论文图", onclick: () => RCView.openAtlas(view) });
     view.lookBtn = E("button", { type: "button", class: "rc-btn rc-ghost rc-iconbtn rc-lookbtn", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => RCView.lookMenu(view, e.detail > 0) }, E("span", { class: "rc-aa", "aria-hidden": "true", text: "Aa" }), E("span", { class: "rc-btn-t", text: "字和背景" }));
     view.focusBtn = B({ kind: "ghost", cls: "rc-focus rc-iconbtn", icon: "focus", text: "专注", title: "只看提问卡：把摘要、信息这些栏先藏起来。再点一下恢复", onclick: () => ctx.toggleFocus && ctx.toggleFocus() });
     view.moreBtn = B({ kind: "ghost", cls: "rc-more rc-iconbtn", icon: "more", text: "更多", title: "更多：全篇用时、清零、导出、使用说明", onclick: (e) => RCView.toggleMenu(view, view.menu, view.moreBtn, e.detail > 0) });
@@ -2802,7 +2802,7 @@ var RCView = {
     view.fileBtn = MI({ cls: "rc-showfile", icon: "folder", text: "在文件夹里显示 PDF", onclick: act(() => RCView.showPDF(view)) });
     view.noteBtn = MI({ cls: "rc-opennote", icon: "note", text: "打开笔记", title: "在单独的窗口里打开这张卡的子笔记（只看，改要在这里改）", onclick: act(() => ctx.openNote()) });
     // 我的研究题目…、文章类型…；自动更新那几项和版本号（RCView.paintUpdate 画在 view.menuUpd 里）
-    view.topicBtn = MI({ cls: "rc-mi-topic", icon: "flag", text: "我的研究题目…", title: "只存在这台电脑上，不写进笔记。“连到我的题目”和画框架图时会发给 AI", onclick: act(() => RCView.editTopic(view)) });
+    view.topicBtn = MI({ cls: "rc-mi-topic", icon: "flag", text: "我的研究题目…", title: "只存在这台电脑上，不写进笔记。“连到我的题目”和画论文图时会发给 AI", onclick: act(() => RCView.editTopic(view)) });
     view.kindBtn = MI({ cls: "rc-mi-kind", icon: "swap", text: "文章类型…", onclick: (e) => RCView.typeMenu(view, view.moreBtn, e.detail > 0) });
     view.menuMine = E("div", { class: "rc-mi-sec rc-mi-mine", role: "none" }, view.topicBtn, view.kindBtn);
     // 1.4.2：AI 指正：撤销上一次导入、清除本篇 AI 指正…（这篇导入过才有，RCView.paintAIMenu 按账画）
@@ -3014,14 +3014,6 @@ var RCView = {
       view.aiNote
     );
     root.append(view.checkRow);
-    // 1.5：卡里的 AI：分组头上的“连接 AI”、连接框、对话面板（ai.js）
-    if (typeof RCChat !== "undefined")
-      try {
-        RCChat.build(view);
-      } catch (e) {
-        Zotero.logError(e);
-      }
-
     // 最下面一行：下一遍做什么、约多久。主按钮只有坞右端那一个（RCChat.paintDock）
     view.nextT = E("span", { class: "rc-next-t" });
     view.nextD = E("span", { class: "rc-next-d" });
@@ -3035,10 +3027,18 @@ var RCView = {
     root.append(view.ledger);
     view.toast = E("div", { class: "rc-toast", role: "status", hidden: true });
 
-    if (view.dockWrap) {
-      view.dockBase.prepend(view.toast, view.feed);
-      root.append(view.dockWrap);
-    } else root.append(view.toast, view.feed);
+    const scroller = view.scroller = body.closest?.(".zotero-view-item");
+    // 恢复已打开的对话前，先让坞和所有会被它盖住的内容落到页面上。
+    if (typeof RCChat !== "undefined")
+      try {
+        RCChat.build(view);
+        view.dockBase.prepend(view.toast, view.feed);
+        root.append(view.dockWrap);
+        RCChat.paint(view, true);
+      } catch (e) {
+        Zotero.logError(e);
+      }
+    if (!view.dockWrap) root.append(view.toast, view.feed);
     const RO = doc.defaultView.ResizeObserver;
     if (RO) view.excerptRO = new RO((entries) => {
       for (const { target } of entries) RCView.measureExcerpt(target);
@@ -3084,7 +3084,6 @@ var RCView = {
     // 页眉停没停在顶上，滚动时比它和哨兵的位置（RCView.paintStuck）；它看不看得见交给观察器，重新露面时马上刷新一次
     const IO = doc.defaultView.IntersectionObserver;
     if (IO) {
-      const scroller = body.closest ? body.closest(".zotero-view-item") : null;
       view.io = new IO(
         ([e]) => {
           if (view.dead) return;
@@ -3097,13 +3096,13 @@ var RCView = {
       );
       view.io.observe(view.bar);
       // 滚动时菜单收起，不跟着字飘
-      view.scroller = scroller;
       if (scroller) {
         view.ro?.observe(scroller);
         const css = (e) => doc.defaultView.getComputedStyle(e), sec = root.closest("collapsible-section"); // 底色铺到侧栏的两边和底边：Zotero 留了多少边距，就往外伸多少
         root.style.setProperty("--bleed", css(scroller).paddingLeft || "0px"); root.style.setProperty("--bleed-b", sec ? css(sec).paddingBottom || "0px" : "0px");
         // 只听侧栏自己的滚动：菜单里面滚（矮屏时菜单自己能滚）不算，菜单的 overscroll-behavior 也不让它带着侧栏滚
         view.onScroll = () => {
+          if (view.dockWrap?.classList.contains("sheet")) RCChat.fitSheet(view);
           RCView.paintStuck(view);
           RCView.tipOff(view);
           if (view.menuOpen && view.menuOpen.menu !== view.lookmenu && Date.now() - view.menuOpen.at > 400) RCView.closeMenu(view); // 换字号时卡片会伸缩，跟着滚一下，那个面板不收
@@ -3112,6 +3111,7 @@ var RCView = {
       }
     } else view.bar.classList.add("in-view");
     if (view.orb) view.motion?.watchOrb(view.root, view.orb, view.ball, view.ask);
+    if (view.dockBar) view.motion?.watch(view.dockBar);
     if (view.chat) view.motion?.watch(view.chat);
     return view;
   },
@@ -3384,7 +3384,7 @@ var RCView = {
       b.dataset.task = t;
       kids.push(b);
     });
-    // 图表：译图和问图是两项（问图时一边读图一边就能写问题）；框架图在单独的大页面里
+    // 图表：译图和问图是两项（问图时一边读图一边就能写问题）；论文图在单独的标签页里
     const figs = [];
     if (typeof RCFig !== "undefined")
       figs.push(
@@ -3392,7 +3392,10 @@ var RCView = {
         row({ cls: "rc-ai-figask", icon: "chat", text: "问一张图表", title: "读图的同时就能写问题，读完就问" }, "刚框的那块", () => RCFig.fromCard(view, true))
       );
     if (typeof RCAtlas !== "undefined")
-      figs.push(row({ cls: "rc-ai-atlas", icon: "figure", text: "画成框架图", title: "在单独的大页面里：读全文，画出怎么做的、结果怎么样、最该看哪里，数字带页码" }, "大页面", () => RCView.openAtlas(view)));
+      figs.push(
+        row({ cls: "rc-ai-atlas rc-ai-overview", icon: "atlas", text: "结果总览图", title: "这篇做了什么、得到什么数。给自己看，帮你记住。" }, "论文图", () => RCView.openAtlas(view, "overview")),
+        row({ cls: "rc-ai-atlas rc-ai-frame", icon: "figure", text: "研究框架图", title: "变量、步骤和箭头，按期刊论文的画法。给自己学画图用。" }, "论文图", () => RCView.openAtlas(view, "frame"))
+      );
     if (typeof RCFig !== "undefined" && ReadingCard.pref("fig.autoRead", false))
       figs.push(row({ cls: "rc-ai-fig-confirm", icon: "eye", text: "框图前先问我", title: "打开最近框选的图。取消勾选自动读，再点读图就能恢复确认。" }, "", () => RCFig.fromCard(view, false, false)));
     if (figs.length) kids.push(sep(), ...figs);
@@ -3713,10 +3716,11 @@ var RCView = {
     if (st) kids.push(E("div", { class: "rc-hv-stitch" }, ...RCView.stitchKids(doc, st)));
     else if (q8) kids.push(kv("怎么缝起来的", q8));
     const at = view.atlasBtn.hidden ? null : RCAtlas.glance(view.itemID);
-    if (at?.has) { // 还没画过的，坞里那个黑按钮已经在说“画成框架图”，这里不再摆一个
+    if (at?.has) {
+      const name = at.kind === "frame" ? "研究框架图" : "结果总览图";
       const shot = E("span", { class: "rc-hv-shot" }, RCView.icon(doc, "atlas"));
-      kids.push(E("button", { type: "button", class: "rc-hv-atlas", title: "打开这篇的框架图", onclick: () => RCView.openAtlas(view) }, shot,
-        E("span", { class: "rc-hv-atlas-b" }, E("b", { text: "框架图" }), E("small", { text: at.title || "点开看" }), RCView.icon(doc, "arrow"))));
+      kids.push(E("button", { type: "button", class: "rc-hv-atlas", title: "打开这篇的" + name, onclick: () => RCView.openAtlas(view, at.kind) }, shot,
+        E("span", { class: "rc-hv-atlas-b" }, E("b", { text: name }), E("small", { text: at.title || "点开看" }), RCView.icon(doc, "arrow"))));
       if (at.att) RCView.atlasShot(view, at, shot);
     }
     const pair = [g && ck ? kv("读前我猜", g) : null, ck ? kv("读完发现", ck) : null].filter(Boolean);
@@ -3787,10 +3791,10 @@ var RCView = {
     const p = RCData.progress(d, n), name = RC_PASSES[n - 1].name;
     return p.complete ? name + "读完了" : name + " · " + (p.all ? `写了 ${RCView.counted(d, n).filter((k) => RCData.state(d, k) === "mine").length}/${p.all}` : "无适用题");
   },
-  /* 框架图在单独的标签页里（atlas.js） */
-  openAtlas(view) {
+  /* 论文图在单独的标签页里（atlas.js） */
+  openAtlas(view, kind) {
     const item = Zotero.Items.get(view.itemID);
-    if (item) RCAtlas.open(item, { win: view.doc.defaultView, body: view.body });
+    if (item) RCAtlas.open(item, { win: view.doc.defaultView, body: view.body, kind });
   },
   /* 滚到收获卡：停在吸顶头下面 8 px（吸顶头吸住时也不被盖住）；焦点放到收获卡上，接着按 Tab 就是它里面的按钮 */
   goHarvest(view) {
@@ -3952,7 +3956,7 @@ var RCView = {
     if (!g) return;
     RCView.attr(view.atlasBtn, "data-has", g.has ? "1" : null);
     RCView.attr(view.atlasBtn, "data-busy", g.busy ? "1" : null);
-    RCView.txt(view.atlasBtn._label, g.has ? "打开这篇的框架图" : "画成框架图");
+    RCView.txt(view.atlasBtn._label, g.has ? "打开这篇的论文图" : "画论文图");
     if (view._atlasGlance !== g.sig) {
       view._atlasGlance = g.sig;
       if (!view.harvest.hidden) RCView.paintHarvest(view);
@@ -3961,9 +3965,9 @@ var RCView = {
   },
   atlasTip(view) {
     const g = RCAtlas.glance(view.itemID);
-    if (g?.busy) return { t: "正在画框架图", d: "点开看进度。" };
-    if (g?.has) return { t: g.title || "这篇的框架图", rows: g.at ? [["画于", RCView.day(g.at)]] : [], d: "点一下打开。" };
-    return { t: "画成框架图", d: "读全文，把怎么做的、结果多大画成一张图，数字带页码。" };
+    if (g?.busy) return { t: "正在画论文图", d: "点开看进度。" };
+    if (g?.has) return { t: "论文图", rows: g.at ? [["画于", RCView.day(g.at)]] : [], d: g.title || "点一下打开。" };
+    return { t: "论文图", d: "用结果总览图记住这篇，用研究框架图学画法。点小球可以直接选一种。" };
   },
   day(ms) {
     const t = new Date(ms), now = new Date(), p = (n) => String(n).padStart(2, "0"), hm = `${p(t.getHours())}:${p(t.getMinutes())}`;
@@ -4088,7 +4092,7 @@ var RCView = {
       if (k === "q7") {
         topicT = E("span", { class: "rc-topic-t" });
         topicA = E("span", { class: "rc-topic-a" });
-        topicLine = E("div", { class: "rc-topicline", role: "button", tabindex: "0", title: "我的研究题目：只存在这台电脑上。“连到我的题目”和画框架图时会发给 AI" }, RCView.icon(doc, "flag"), E("span", { class: "rc-topic-b" }, topicT, topicA));
+        topicLine = E("div", { class: "rc-topicline", role: "button", tabindex: "0", title: "我的研究题目：只存在这台电脑上。“连到我的题目”和画论文图时会发给 AI" }, RCView.icon(doc, "flag"), E("span", { class: "rc-topic-b" }, topicT, topicA));
         const open = () => RCView.editTopic(view, topicLine);
         topicLine.addEventListener("click", open);
         topicLine.addEventListener("keydown", (e) => {
@@ -4916,23 +4920,19 @@ var RCView = {
       if (which === "src") (b.excerpt.querySelector("button.rc-excerpt-open") || b.paste).click();
       else RCView.edit(view, k);
     } });
-    const close = RCView.btn(doc, { kind: "ghost", cls: "rc-iconbtn rc-read-x", icon: "chevron", text: "收起", title: "收起（Esc）", onclick: () => RCView.closeReader(view, true) });
+    const close = RCView.btn(doc, { kind: "ghost", cls: "rc-read-x", text: "‹ " + (/^q\d+$/.test(k) ? RCData.qName(k, d.pass) : "提问卡"), title: "返回提问卡（Esc）", onclick: () => RCView.closeReader(view, true, true) });
     view.readBox.replaceChildren(
-      E("div", { class: "rc-read-h" }, RCView.icon(doc, which === "src" ? "quote" : "pen"), E("b", { text: which === "src" ? "原文" : "我的话" }), E("span", { class: "rc-read-q", text: RCView.fieldFor(d, k).title }), go || null, E("span", { class: "rc-grow" }), edit || null, close),
+      E("div", { class: "rc-read-h" }, close, E("b", { text: which === "src" ? "原文" : "我的话" }), E("span", { class: "rc-read-q", text: RCView.fieldFor(d, k).title }), go || null, E("span", { class: "rc-grow" }), edit || null),
       E("div", { class: "rc-read-b" + (which === "src" ? " src" : ""), tabindex: "0" }, ...text.split(/\n+/).filter((t) => t.trim()).map((t) => E("p", { text: RCView.joinUnits(t.trim()) })), E("div", { class: "rc-read-end", text: RCView.count(Array.from(text).length) + " 字" }))
     );
     if (RCChat.drawerOpen(view)) RCChat.closeChat(view);
-    const h = view.scroller?.clientHeight || 640;
-    view.readWrap.style.setProperty("--rc-read-h", Math.max(200, h - view.dockBase.offsetHeight - view.bar.offsetHeight - 24) + "px");
     RCChat.show(view, view.readWrap, true);
-    view.dockWrap.classList.add("reading");
     view.readKey = k;
     view.readBox.querySelector(".rc-read-b").focus({ preventScroll: true });
   },
-  closeReader(view, back) {
+  closeReader(view, back, light) {
     if (!view.readWrap?.classList.contains("open")) return;
-    RCChat.show(view, view.readWrap, false);
-    view.dockWrap.classList.remove("reading");
+    RCChat.show(view, view.readWrap, false, light);
     if (back) view.blocks[view.readKey]?.title.focus({ preventScroll: true });
   },
 
@@ -4999,7 +4999,9 @@ var RCView = {
     const a = anchor.getBoundingClientRect();
     if (view.scroller) {
       const sr = view.scroller.getBoundingClientRect();
-      const room = dockTop != null ? dockTop - Math.max(sr.top, view.bar.getBoundingClientRect().bottom) - 8 : fixed ? sr.bottom - 8 - (a.bottom + 4) : sr.height - 16;
+      const page = view.dockWrap?.classList.contains("sheet") && !view.dockWrap.classList.contains("half"); // 整页时页眉在它后面，让开的是这一页自己的顶栏
+      const head = page ? sr.top + 44 * RCView.unit(view) : view.bar.getBoundingClientRect().bottom;
+      const room = dockTop != null ? dockTop - Math.max(sr.top, head) - 8 : fixed ? sr.bottom - 8 - (a.bottom + 4) : sr.height - 16;
       if (menu.offsetHeight > room) menu.style.maxHeight = Math.max(96, Math.floor(room)) + "px";
     }
     // 贴着按钮的下沿；按钮在右半边就右边对齐，在左半边就左边对齐；卡片下面放不下、上面放得下就往上翻
@@ -7413,10 +7415,10 @@ var ReadingCard = {
     }
     return null;
   },
-  // 1.7：框架图存成的附件（标签“框架图”，也可能是 PDF），不是论文本身
+  // 论文图附件（旧标签“框架图”，也可能是 PDF）不能当论文读
   isAtlas(att) {
     try {
-      return !!att && !!att.isAttachment?.() && att.hasTag("框架图");
+      return !!att && !!att.isAttachment?.() && ["框架图", "结果总览图", "研究框架图"].some((tag) => att.hasTag(tag));
     } catch (e) {
       return false; // 标签还没读进来
     }

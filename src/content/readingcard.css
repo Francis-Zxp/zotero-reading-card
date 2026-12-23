@@ -1,8 +1,8 @@
-@import url("base.css?v=1.8.0");
-@import url("orb.css?v=1.8.0");
-@import url("dock.css?v=1.8.0");
-@import url("figure.css?v=1.8.0");
-@import url("motion.css?v=1.8.0");
+@import url("base.css?v=1.9.0");
+@import url("orb.css?v=1.9.0");
+@import url("dock.css?v=1.9.0");
+@import url("figure.css?v=1.9.0");
+@import url("motion.css?v=1.9.0");
 /* 读论文提问卡 1.8 · 侧栏的页面：最上面一行、页眉、题目、没懂的地方、收获卡、悬停小窗、“Aa”。
    令牌和按钮在 base.css，坞、对话、批注在 dock.css，读图读表在 figure.css，动效在 motion.css，设置页在 prefs.css。
    一页只有两条左边线：记号（题号的圆圈、没懂的地方的圆圈）在 --g，字在 --g + --col。 */
@@ -10,7 +10,7 @@
 /* ===== 铺满侧栏 =====
    Zotero 的侧栏左右各留了 8 px、下面留了 4 px（--bleed、--bleed-b 由 readingcard.js 量出来），卡片把它盖住，底色一直铺到边 */
 .rc { container: rc / inline-size; isolation: isolate; min-height: 100%; margin: 0 calc(var(--bleed, 8px) * -1) calc(var(--bleed-b, 0px) * -1); }
-/* 玻璃：几团光停在窗口里不跟着滚，卡和坞从它们上面滑过去 */
+/* 明暗留在窗口两角，滚动时只移动纸上的内容。 */
 .rc[data-rc-look="glass"]:not(.rc-look-mini) { overflow: clip; }
 .rc[data-rc-look="glass"]:not(.rc-look-mini)::before {
   content: "";
@@ -20,10 +20,7 @@
   flex: none;
   height: 100vh;
   margin-bottom: -100vh;
-  background:
-    radial-gradient(56% 34% at 96% 6%, var(--glow-a), transparent),
-    radial-gradient(60% 34% at 0% 40%, var(--glow-b), transparent),
-    radial-gradient(64% 36% at 92% 78%, var(--glow-c), transparent);
+  background: var(--rc-sky);
   pointer-events: none;
 }
 
@@ -65,7 +62,8 @@
 .rc-bar::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--rc-line); opacity: 0; pointer-events: none; transition: opacity var(--d1); }
 .rc-bar.stuck::after { opacity: 1; }
 .rc[data-rc-look="glass"] .rc-bar { background: none; }
-.rc[data-rc-look="glass"] .rc-bar.stuck { background: color-mix(in srgb, var(--rc-ground) 84%, transparent); backdrop-filter: var(--rc-blur); }
+.rc[data-rc-look="glass"] .rc-bar.stuck { background: var(--rc-dock); backdrop-filter: var(--rc-blur); box-shadow: var(--rc-glass-lift); }
+.rc[data-rc-look="glass"] .rc-bar.stuck::after { opacity: 0; }
 .rc-seg, .rc-rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--s3); }
 .rc-seg button { position: relative; display: flex; align-items: baseline; gap: calc(5 * var(--px)); height: calc(32 * var(--px)); padding-top: calc(6 * var(--px)); color: var(--rc-ink-3); white-space: nowrap; }
 .rc-seg button:hover { color: var(--rc-ink); }
@@ -188,7 +186,7 @@
 
 /* 白卡。底用伪元素画，换题时只滑它，字不跟着变形 */
 .rc-q.active { isolation: isolate; margin: var(--s2) 0 var(--s3); padding: var(--pad) 0 calc(12 * var(--px)); }
-.rc-q.active::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--pad)); border-radius: var(--rc-r3); background: var(--rc-stage); box-shadow: var(--rc-stage-lift); backdrop-filter: var(--rc-blur); }
+.rc-q.active::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--pad)); border-radius: var(--rc-r3); background: var(--rc-stage); box-shadow: var(--rc-stage-lift); }
 .rc-q.active .rc-title { font-size: var(--f4); line-height: var(--l4); }
 .rc-q.active .rc-qs { min-height: var(--l4); }
 .rc-list[data-glide] > .rc-q:not(.active) { z-index: 1; } /* 换题的一瞬间：滑过去的白卡在别的题的字下面走 */
@@ -466,6 +464,9 @@ button.rc-excerpt-open:hover { color: var(--rc-ink); }
 /* ===== “Aa”：字和背景 ===== */
 .rc.rc .rc-look:focus-visible { outline: 0; border-radius: calc(14 * var(--px)); box-shadow: var(--rc-lift); }
 .rc-menu.rc-look { width: min(calc(296 * var(--px)), calc(100% - 2 * var(--s2))); padding: calc(14 * var(--px)); }
+/* 七种背景排两行，长名字的「跟随 Zotero」多留一格。 */
+.rc:not(.tight) .rc-look .rc-look-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rc:not(.tight) .rc-look .rc-look-tile[data-look="zotero"] { grid-column: span 2; }
 .rc-look-h { display: flex; align-items: center; gap: var(--s2); }
 .rc-look-h > b { font-size: var(--f1); color: var(--rc-ink-3); }
 .rc-look-h:not(:first-child) { margin-top: var(--s4); }

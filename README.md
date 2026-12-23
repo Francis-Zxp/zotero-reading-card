@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.png" alt="读论文提问卡：一篇论文读三遍，读完画成一张图" width="100%">
+<img src="docs/images/banner.png" alt="读论文提问卡：一篇论文读三遍，读完画成两张图" width="100%">
 
 <p>
 <a href="https://github.com/Francis-Zxp/zotero-reading-card/releases/latest"><img src="docs/images/btn-download.png" height="46" alt="下载插件"></a>&nbsp;&nbsp;<a href="#安装"><img src="docs/images/btn-start.png" height="46" alt="安装步骤"></a>
@@ -15,7 +15,7 @@
 
 </div>
 
-论文读完，合上 PDF 就忘了重点，重读又不知道该问什么。**读论文提问卡** 在 Zotero 右侧栏告诉你每一遍读哪里、答哪几问。你用自己的话写答案，AI 对照全文把批注写在你的答案上，读完三遍再画成一张框架图。
+论文读完，合上 PDF 就忘了重点，重读又不知道该问什么。**读论文提问卡** 在 Zotero 右侧栏告诉你每一遍读哪里、答哪几问。你用自己的话写答案，AI 对照全文把批注写在你的答案上，读完三遍再画成结果总览图和研究框架图。
 
 ## 三遍读法
 
@@ -42,25 +42,28 @@
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/thumbs/atlas.jpg" width="100%" alt="框架图页面：左边一张论文框架图，右边列着在原文里找到和没找到的数字"><br>
-<strong>一键画成框架图</strong><br>
-一句结论、怎么做的、几个条件放在一起比，画成论文里那样的一张图。数字带页码，插件到原文里找一遍，AI 再读一遍论文，看每个数有没有放在对的那一列。没找到的列出来给你看。字能直接改，能换成韩文或英文，导出图片、矢量图，或存进 Zotero。
+<img src="docs/images/thumbs/atlas.jpg" width="100%" alt="论文图页面：一张结果总览图，一张研究框架图"><br>
+<strong>一篇论文，两种图</strong><br>
+<strong>结果总览图</strong> 帮你记住这篇做了什么、得到什么数。<strong>研究框架图</strong> 照期刊正文的画法排出变量、步骤和箭头，有概念框架、作用机制、研究流程、系统架构四种，还写明这张图教你什么。画完 AI 会对着原文再查，每条箭头和数字都能点回那一页。字能直接改，能导出图片和矢量图，或存进 Zotero。
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/thumbs/figure.jpg" width="100%" alt="读图，浅色和深色：中文盖在原图文字的位置"><br>
 <strong>读图读表</strong><br>
-框住一张图或表，译文盖在原来的位置，按住看原图，拿不准的词点一下看原词。漏了一处，说一句“左下角没翻译”就补上。表格能看双语和原文，数字还可以用 MinerU 再读一遍，逐格核对。
+框住一张图或表，译文盖在原来的位置，按住看原图，拿不准的词点一下看原词。图和表用满侧栏的宽度。漏了一处，说一句“左下角没翻译”就补上。表格能看双语和原文，数字还可以用 MinerU 再读一遍，逐格核对。
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/thumbs/looks.jpg" width="100%" alt="同一张卡的三种背景：杏仁纸、夜灯、玻璃"><br>
+<img src="docs/images/thumbs/looks.jpg" width="100%" alt="同一张卡的三种背景：米白、护眼绿、玻璃"><br>
 <strong>像笔记本，也能和 Zotero 融在一起</strong><br>
-点 <strong>Aa</strong> 换背景、字体和字号。背景有跟随 Zotero、杏仁纸、羊皮纸、夜灯、玻璃和自选颜色，电脑里装着的字体都能用，字从 88% 到 130%。
+点 <strong>Aa</strong> 换背景、字体和字号。背景有跟随 Zotero、米白、羊皮纸、护眼绿、夜灯、玻璃和自选颜色，电脑里装着的字体都能用，字从 88% 到 130%。
 </td>
 <td width="50%" valign="middle">
 <strong>说一声就标</strong><br>
 “把表 1 里 Office A 的 6 号标一下”。AI 先列出要标的表号、行列和数字，你点头它才标，标完能撤销。
+<br><br>
+<strong>表格按行列读</strong><br>
+PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回去再发给 AI，拿不准的保留原文并说明。
 <br><br>
 <strong>原文和页码一起进来</strong><br>
 在 PDF 里选中一句，点题号就贴进卡片。画过的高亮按颜色归到对应的题，点一下填进去。
@@ -105,7 +108,7 @@
 
 ### 需要什么
 
-- **Zotero 7 到 11**。1.8.0 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
+- **Zotero 7 到 11**。1.9.0 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
 - **插件界面为中文**。不接 AI 也可以读论文、填卡和导出。
 
 ## 自动更新
@@ -117,11 +120,11 @@ Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 
 ## 数据和隐私
 
 > [!WARNING]
-> **用「卡里的 AI」时，点任务就会把从 PDF 提取的全文发给你配置的服务，过长会截断。** 随同发出的还有提示词、文献信息、相关卡片内容和未解决的疑问。选「连到我的题目」还会附上你的研究题目。追问会带上此前的对话和你引用的批注。画框架图也会发送全文、你的答案和研究题目，一张图请 AI 三次；设置里选了「画图参考」，还会附上那份技能说明的一段。读图会把框选的图片发给你选的看图服务，点「用 MinerU 核对数字」时，表格图片还会上传到 `mineru.net`，两边不一样的数会再请看图服务看一次。服务可能收费，发送前请确认这些内容可以分享。
+> **用「卡里的 AI」时，点任务就会把从 PDF 提取的全文发给你配置的服务，过长会截断。** 随同发出的还有提示词、文献信息、相关卡片内容和未解决的疑问。选「连到我的题目」还会附上你的研究题目。追问会带上此前的对话和你引用的批注。画论文图也会发送全文、你的答案和研究题目，一张图请 AI 三次；设置里选了「画图参考」，还会附上那份技能说明的一段。读图会把框选的图片发给你选的看图服务，点「用 MinerU 核对数字」时，表格图片还会上传到 `mineru.net`，两边不一样的数会再请看图服务看一次。服务可能收费，发送前请确认这些内容可以分享。
 
 - **保存卡片**无需另注册账号。每篇文献的卡片存为一条子笔记，随 Zotero 同步，并在 Zotero 数据文件夹里备份。附件还没有上级条目时，卡片先只存在本机。
 - **回答和追问**会另存为「AI 解答」子笔记，需要有可写的文献条目。群组文库里的子笔记对组员可见。
-- **复制模式**只把文字放进剪贴板，由你决定粘给谁。这时读图、画框架图和最下面的输入框仍然用卡里连的 AI。选「本机 agent」时，复制的文字还可能包含附件路径、条目链接和标识。
+- **复制模式**只把文字放进剪贴板，由你决定粘给谁。这时读图、画论文图和最下面的输入框仍然用卡里连的 AI。选「本机 agent」时，复制的文字还可能包含附件路径、条目链接和标识。
 - **连接设置**中的 AI 密钥和 MinerU 令牌保存在 Zotero 的密码库里，不写入设置文件。没有接入服务时，插件不会把论文或图片发给它。
 - **检查更新**时，插件和 Zotero 分别读取本仓库的 [`release/latest.json`](release/latest.json) 和 [`release/update.json`](release/update.json)，按需从 GitHub 下载安装包。关闭自动更新后仍会检查，也可能下载，但不会自动安装。
 
@@ -149,16 +152,16 @@ You close a paper and realize you can’t explain what the authors found. **Read
 
 - **One thing at a time.** The question you are working on is the only white card. The others fold to one line each, with the full text on hover, and the card glides to whichever one you pick. Long pasted passages fold too. A single black button in the corner always shows the next step.
 - **Corrections on your own words.** The AI reads the full text and marks up your answers in place: a wrong word is struck through with the right one next to it, a missed point is added at the end of the sentence, and anything it can’t verify sends you to the page. Every change can be undone. Verified quotes can be underlined in the PDF.
-- **One-click framework figure.** Turn a paper into a single publication-style figure with one main finding, the method and the conditions side by side. Numbers carry page references. The plugin looks them up in the text, a second AI reading checks that each number sits in the right column, and anything it can’t find is listed. Edit the wording, switch to Korean or English, export PNG or SVG, or save it to Zotero.
-- **Figures and tables.** Select a figure to see the translation in place, and hold to compare it with the original. Tables come in translated, bilingual and original views. MinerU can read the numbers a second time.
-- **Your look.** Follow Zotero or pick almond, parchment, night, glass or your own color. Any installed font works, in six sizes.
+- **Two figures per paper.** The **results overview** helps you remember what was done and what was found. The **research framework** lays out variables, steps and arrows the way journal papers do, as a conceptual framework, mechanism, research process or system architecture, and tells you what to learn from it. The AI checks every arrow and number against the paper, and each one links back to its page. Edit the text, export PNG or SVG, or save the figure in Zotero.
+- **Figures and tables.** Select a figure to see the translation in place, and hold to compare it with the original. Tables come in translated, bilingual and original views. When the AI reads the full text, tables that can be rebuilt with confidence keep their rows and columns. MinerU can read the numbers a second time.
+- **Your look.** Follow Zotero or pick ivory, parchment, soft green, night, glass or your own color. Any installed font works, in six sizes.
 - **Ask for highlights.** Say which cells to mark. The card lists the table, row, column and value first, and marks them only after you agree.
 - **Your notes stay linked.** Select a passage and click a question number to save it with its page. Click **?** to save something you don’t understand yet. Timers run separately for each pass and skip gaps over two minutes.
 - **Paper types and reading log.** Prompts adapt to empirical studies, design cases, theory papers, reviews and methods papers. Question 4 of the second pass asks what the authors combined, as *A + B + C → new question*. Export one Markdown file per paper and a CSV log.
 
 ### Installation
 
-Works with **Zotero 7 to 11** (1.8.0 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
+Works with **Zotero 7 to 11** (1.9.0 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
 
 1. Download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest).
 2. In Zotero, go to **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, select the downloaded file and confirm.
@@ -175,7 +178,7 @@ Zotero checks for updates. The plugin also checks 20 seconds after startup and e
 
 - **Storage.** No separate plugin account is needed. Cards sync as Zotero child notes, with backups in the Zotero data folder. Attachments without a parent item have only a local backup.
 - **Conversations.** For writable parent items, completed answers and follow-ups are saved in a separate **AI 解答** child note. Group members can see child notes in a group library.
-- **Copy mode** only puts text on the clipboard. You choose where to paste it. Figures, framework figures and the input box still use the AI connected in the card. Local agent mode can include the attachment path, item link and identifiers.
+- **Copy mode** only puts text on the clipboard. You choose where to paste it. Figures, paper figures and the input box still use the AI connected in the card. Local agent mode can include the attachment path, item link and identifiers.
 - **Connection.** Zotero’s password manager stores the AI key and MinerU token outside the settings file. Without a configured service, the plugin does not send papers or images to it.
 - **Updates.** The plugin reads [`release/latest.json`](release/latest.json) and Zotero reads [`release/update.json`](release/update.json) from this GitHub repository. Turning off automatic updates stops automatic installation. Checks and package downloads can still occur.
 
