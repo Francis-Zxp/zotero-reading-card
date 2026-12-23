@@ -42,9 +42,9 @@
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/thumbs/atlas.jpg" width="100%" alt="论文图页面：一张结果总览图，一张研究框架图"><br>
+<img src="docs/images/thumbs/atlas.jpg" width="100%" alt="研究框架图的两种画法：后面是极简灰，前面是插图。例子是虚构的论文"><br>
 <strong>一篇论文，两种图</strong><br>
-<strong>结果总览图</strong> 帮你记住这篇做了什么、得到什么数。<strong>研究框架图</strong> 照期刊正文的画法排出变量、步骤和箭头，有概念框架、作用机制、研究流程、系统架构四种，还写明这张图教你什么。画完 AI 会对着原文再查，每条箭头和数字都能点回那一页。字能直接改，能导出图片和矢量图，或存进 Zotero。
+<strong>结果总览图</strong> 帮你记住这篇做了什么、得到什么数。<strong>研究框架图</strong> 讲清变量、步骤和关系，两种画法任选：<strong>极简灰</strong> 白底细线，便宜的模型也能画整齐；<strong>插图</strong> 把研究对象画出来，像期刊正文里的图。画完 AI 会对着原文再查，字双击就能改。
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/thumbs/figure.jpg" width="100%" alt="读图，浅色和深色：中文盖在原图文字的位置"><br>
@@ -58,9 +58,10 @@
 <strong>像笔记本，也能和 Zotero 融在一起</strong><br>
 点 <strong>Aa</strong> 换背景、字体和字号。背景有跟随 Zotero、米白、羊皮纸、护眼绿、夜灯、玻璃和自选颜色，电脑里装着的字体都能用，字从 88% 到 130%。
 </td>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
+<img src="docs/images/thumbs/mark.jpg" width="100%" alt="对话里说一句按颜色标，回答列出研究目的、方法、主要结果三处原句，圆点是标进 PDF 的颜色"><br>
 <strong>说一声就标</strong><br>
-“把表 1 里 Office A 的 6 号标一下”。AI 先列出要标的表号、行列和数字，你点头它才标，标完能撤销。
+“用黄色标出研究目的，用蓝色标出方法”。AI 找到原句就标进 PDF，下面列出原句、中文意思和页码，点一行翻过去，一下能撤销。问“在什么位置”就只列原句，先不动 PDF。表格里的数也能标，要一字不差才标。
 <br><br>
 <strong>表格按行列读</strong><br>
 PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回去再发给 AI，拿不准的保留原文并说明。
@@ -108,7 +109,7 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 
 ### 需要什么
 
-- **Zotero 7 到 11**。1.9.0 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
+- **Zotero 7 到 11**。1.9.1 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
 - **插件界面为中文**。不接 AI 也可以读论文、填卡和导出。
 
 ## 自动更新
@@ -152,16 +153,16 @@ You close a paper and realize you can’t explain what the authors found. **Read
 
 - **One thing at a time.** The question you are working on is the only white card. The others fold to one line each, with the full text on hover, and the card glides to whichever one you pick. Long pasted passages fold too. A single black button in the corner always shows the next step.
 - **Corrections on your own words.** The AI reads the full text and marks up your answers in place: a wrong word is struck through with the right one next to it, a missed point is added at the end of the sentence, and anything it can’t verify sends you to the page. Every change can be undone. Verified quotes can be underlined in the PDF.
-- **Two figures per paper.** The **results overview** helps you remember what was done and what was found. The **research framework** lays out variables, steps and arrows the way journal papers do, as a conceptual framework, mechanism, research process or system architecture, and tells you what to learn from it. The AI checks every arrow and number against the paper, and each one links back to its page. Edit the text, export PNG or SVG, or save the figure in Zotero.
+- **Two figures per paper.** The **results overview** helps you remember what was done and what was found. The **research framework** explains variables, steps and relations in one of two styles: a quiet grey diagram that any model can produce, or an illustration that draws the study itself, for stronger models. The AI checks the figure against the paper, and you can double-click any text to edit it.
 - **Figures and tables.** Select a figure to see the translation in place, and hold to compare it with the original. Tables come in translated, bilingual and original views. When the AI reads the full text, tables that can be rebuilt with confidence keep their rows and columns. MinerU can read the numbers a second time.
 - **Your look.** Follow Zotero or pick ivory, parchment, soft green, night, glass or your own color. Any installed font works, in six sizes.
-- **Ask for highlights.** Say which cells to mark. The card lists the table, row, column and value first, and marks them only after you agree.
+- **Ask for highlights.** Say “mark the aim in yellow and the methods in blue”. The card finds the sentences, highlights them in the PDF and lists each one with its page. Ask where something is and it lists the sentences without touching the PDF. One click undoes the last batch.
 - **Your notes stay linked.** Select a passage and click a question number to save it with its page. Click **?** to save something you don’t understand yet. Timers run separately for each pass and skip gaps over two minutes.
 - **Paper types and reading log.** Prompts adapt to empirical studies, design cases, theory papers, reviews and methods papers. Question 4 of the second pass asks what the authors combined, as *A + B + C → new question*. Export one Markdown file per paper and a CSV log.
 
 ### Installation
 
-Works with **Zotero 7 to 11** (1.9.0 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
+Works with **Zotero 7 to 11** (1.9.1 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
 
 1. Download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest).
 2. In Zotero, go to **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, select the downloaded file and confirm.

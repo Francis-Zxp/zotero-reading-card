@@ -1,0 +1,106 @@
+/* 页眉、菜单、坞都在纸外，取样不会再照到自己。 */
+.rc-paper { display: flex; flex-direction: column; flex: none; }
+.rc[data-rc-lens][data-rc-look="glass"] {
+  --rc-sky: radial-gradient(90% 68% at 0% 8%, light-dark(#dce7f4, #223145), transparent),
+    radial-gradient(86% 65% at 100% 88%, light-dark(#d2dfed, #233043), transparent),
+    radial-gradient(90% 42% at 74% 34%, light-dark(#fcfdff, #192534), transparent);
+  --rc-stage: var(--rc-solid);
+  --rc-ink-3: light-dark(#404e60, #c7d3e2);
+  --rc-ai: light-dark(#0e449f, #b2d1ff);
+  --rc-ok: light-dark(#09572a, #80e6ae);
+  --rc-err: light-dark(#941d1d, #ffb0a9);
+  --rc-accent-t: light-dark(color-mix(in srgb, var(--rc-accent-ink-light, #b94a0a) 66%, black), color-mix(in srgb, var(--rc-accent-ink-dark, #ff8a3d) 64%, white));
+  --rc-gleam: light-dark(rgb(255 255 255 / .96), rgb(228 242 255 / .43));
+  --rc-return-light: light-dark(rgb(255 255 255 / .55), rgb(205 225 249 / .19));
+  --rc-film: light-dark(rgb(255 255 255 / .32), rgb(83 106 137 / .20));
+  --rc-blur: blur(1px);
+  --rc-glaze: light-dark(rgb(255 255 255 / .45), rgb(23 31 43 / .45));
+  --rc-halo: light-dark(rgb(255 255 255 / .64), rgb(23 31 43 / .67));
+  --rc-glass-edge: 0 -1px 0 var(--rc-gleam), 0 1px 0 var(--rc-return-light),
+    0 1px 3px rgb(var(--rc-shade) / .09), 0 5px 14px -6px rgb(var(--rc-shade) / .19);
+}
+.rc[data-rc-look="glass"] .rc-me:not(.rc-me-task) { background: light-dark(rgb(255 255 255 / .62), rgb(255 255 255 / .10)); }
+.rc[data-rc-lens] .sheet :is(.rc-chat-sc, .rc-read-b) { background: var(--rc-sky), var(--rc-ground); }
+
+/* 读全文的首尾留出页眉和坞的高度。 */
+.rc[data-rc-lens] .sheet .rc-read-b {
+  margin-block: calc(-1 * var(--rc-over-top, 0px)) calc(-1 * var(--rc-over-bottom, 0px));
+  padding-block: var(--rc-over-top, 0px) calc(var(--rc-over-bottom, 0px) + var(--s4));
+  scroll-padding-block: var(--rc-over-top, 0px) var(--rc-over-bottom, 0px);
+}
+.rc[data-rc-lens] .rc-read-h { position: relative; z-index: 1; }
+
+/* 先折射再裁掉四角。菜单滚动时把底留在原位。 */
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-dock-wrap .rc-dock-base[data-rc-optic], [data-rc-optic]) {
+  isolation: isolate;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: var(--rc-glass-edge);
+}
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-dock-wrap .rc-dock-base[data-rc-optic], [data-rc-optic])::before,
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-dock-wrap .rc-dock-base[data-rc-optic], [data-rc-optic])::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; height: auto; padding: 0;
+  border-radius: inherit; pointer-events: none; mask: none; backdrop-filter: none;
+  transform: translateY(var(--rc-pan, 0px)); opacity: 1;
+}
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-dock-wrap .rc-dock-base[data-rc-optic], [data-rc-optic])::before {
+  z-index: -2;
+  background: var(--rc-shine-layer, linear-gradient(transparent 0 0)), linear-gradient(var(--rc-glaze) 0 0),
+    var(--rc-sample), var(--rc-sky), var(--rc-ground);
+  box-shadow: none;
+  filter: var(--rc-bend);
+  clip-path: inset(0 round var(--rc-radius));
+}
+
+/* 菜单和提示里字多，雾要厚一些，只在边上看见折射。 */
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-menu, .rc-tip, .rc-toast, .rc-feed, .rc-fig-pop)[data-rc-optic] { --rc-glaze: light-dark(rgb(255 255 255 / .84), rgb(43 52 66 / .90)); }
+
+/* 只在字和图标下面补一片衬底。坞的文字离边更远。 */
+.rc[data-rc-lens] .rc-dock-base::after { --rc-clear: 16px; }
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-dock-wrap .rc-dock-base[data-rc-optic], [data-rc-optic])::after {
+  --pad-y: var(--rc-clear, 7px);
+  background: var(--rc-halo);
+  mask: linear-gradient(90deg, transparent, black 9px calc(100% - 9px), transparent),
+    linear-gradient(transparent calc(var(--pad-y) * .5), black var(--pad-y) calc(100% - var(--pad-y)), transparent calc(100% - var(--pad-y) * .5));
+  mask-composite: intersect;
+}
+.rc[data-rc-lens][data-rc-look="glass"] :is(.rc-latest, .rc-chat-x).rc-iconbtn[data-rc-optic]::after {
+  mask: radial-gradient(closest-side, black 56%, transparent);
+}
+.rc[data-rc-lens][data-rc-look="glass"] .rc-bar.stuck:has(.rc-seg)::before { content: none; }
+.rc[data-rc-lens] :is(.rc-seg, .rc-next) {
+  background: linear-gradient(150deg, var(--rc-film), transparent 64%), var(--rc-glaze);
+  box-shadow: var(--rc-glass-edge);
+}
+.rc[data-rc-lens] .rc-next:hover { background-color: var(--rc-film); }
+
+/* 胶囊里共用一个底。文字按钮平时只露字。 */
+.rc[data-rc-lens] :is(.rc-chat-tools button, .rc-main[data-act="check"], .rc-chat-meta, .rc-onb-skip, .rc-pgl) {
+  box-shadow: none;
+  border-radius: 999px;
+}
+.rc[data-rc-lens] .rc-main[data-act="check"]:not(:disabled) { background: transparent; color: var(--rc-ink); }
+.rc[data-rc-lens] :is(.rc-chat-tools button, .rc-main[data-act="check"], .rc-chat-meta, .rc-onb-skip, .rc-pgl):hover:not(:disabled) {
+  background: var(--rc-fill);
+}
+
+/* 只有独立圆钮有水滴的亮边。指针移到上面时，亮点跟着走。 */
+.rc[data-rc-lens] button:is(.rc-chat-x, .rc-latest, .rc-add, .rc-play, .rc-bar-btns .rc-iconbtn) {
+  --rc-shine-layer: radial-gradient(ellipse at 32% 6%, var(--rc-gleam), transparent 48%);
+  border-radius: 50%;
+  background: var(--rc-shine-layer), var(--rc-film);
+  box-shadow: var(--rc-glass-edge), inset 0 0 3px var(--rc-return-light);
+}
+.rc[data-rc-lens] :is(.rc-chat-x, .rc-latest, .rc-add, .rc-play, .rc-bar-btns .rc-iconbtn):hover:not(:disabled) {
+  --rc-shine-layer: radial-gradient(19px at var(--rc-shine, 35% 15%), var(--rc-gleam), transparent);
+  color: var(--rc-ink);
+}
+.rc[data-rc-lens][data-rc-motion="rich"] :is(.rc-chat-x, .rc-latest, .rc-add, .rc-play, .rc-bar-btns .rc-iconbtn, .rc-next, .rc-chat-tools, .rc-seg) {
+  transition: transform 150ms var(--rc-spring);
+}
+.rc[data-rc-lens][data-rc-motion="rich"] :is(.rc-chat-x, .rc-latest, .rc-add, .rc-play, .rc-bar-btns .rc-iconbtn):hover:not(:disabled) {
+  transform: scale(1.06);
+}
+.rc[data-rc-lens][data-rc-motion="rich"] :is(.rc-chat-x, .rc-latest, .rc-add, .rc-play, .rc-bar-btns .rc-iconbtn, .rc-next, .rc-chat-tools, .rc-seg):active:not(:disabled) {
+  transform: scale(.97);
+}

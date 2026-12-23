@@ -25,7 +25,7 @@ var RCAtlas = {
       t = 0;
       for (const P of this.pages.values()) this.ping(P);
     };
-    this._prefs = ["ai.", "orb.", "motion", "atlas.guide"].map((k) => "extensions.zotero.readingcard." + k);
+    this._prefs = ["ai.", "orb.", "motion", "atlas.guide", "atlas.artModel", "atlas.look"].map((k) => "extensions.zotero.readingcard." + k);
     this._obs = { observe: () => { if (!t && this.pages.size) t = RC_TIMER.setTimeout(paint, 60); } };
     for (const k of this._prefs) Services.prefs.addObserver(k, this._obs);
   },
@@ -197,9 +197,12 @@ var RCAtlas = {
   who(item) {
     return ReadingCard.cite(item) || item.getField("title").slice(0, 24);
   },
-  model() {
-    const list = RCAI.modelChoices("model"), mine = String(ReadingCard.pref("atlas.model", "") || "");
+  model(art = false) {
+    const list = RCAI.modelChoices("model"), mine = String(ReadingCard.pref(art ? "atlas.artModel" : "atlas.model", "") || "");
     return list.includes(mine) ? mine : list[0] || "";
+  },
+  look() {
+    return ReadingCard.pref("atlas.look", "") === "art" ? "art" : "plain";
   },
   editable(item) {
     return !!item && item.isRegularItem() && Zotero.Libraries.get(item.libraryID)?.editable !== false;
@@ -237,8 +240,8 @@ var RCAtlas = {
   },
 
   /* ---------- 画、改 ---------- */
-  async draw(item, { lang = "zh", type = "", palette } = {}) {
-    return this.go(item, { lang, type, palette, fresh: true });
+  async draw(item, { lang = "zh", type = "", look = this.look() } = {}) {
+    return this.go(item, { lang, type, look, fresh: true });
   },
   async revise(item, ask) {
     const T = this.task(item);
@@ -249,7 +252,7 @@ var RCAtlas = {
     await T.ready;
     if (!T.loaded || T.busy || (!o.fresh && !T.fig)) return;
     const frame = T.kind === "frame", again = !!o.audit;
-    const palette = frame && (o.fresh ? o.palette : T.fig.palette) || undefined;
+    const art = frame && (o.fresh ? o.look : T.fig.data.look) === "art";
     const other = this.running();
     const refuse = (s) => {
       if (T.fig) T.note = s;
@@ -269,7 +272,7 @@ var RCAtlas = {
       T.busy = { since: Date.now(), lang: o.lang, ...(T.busy || {}), ...b };
       this.emit(T);
     };
-    const c = RCAI.cfg(), rev = RCAI.trev(), base = RCAI.norm(c.base), model = this.model();
+    const c = RCAI.cfg(), rev = RCAI.trev(), base = RCAI.norm(c.base), model = this.model(art);
     // 中途换了服务就停下：这篇论文只发给开始时那个服务
     const guard = () => {
       const n = RCAI.cfg();
@@ -277,11 +280,11 @@ var RCAtlas = {
     };
     T.err = T.note = "";
     T.just = false;
-    step({ s: "read", at: again ? 1 : 0, audit: again, text: "读全文…", fresh: !!o.fresh, palette, raw: o.fresh ? null : T.fig.data });
+    step({ s: "read", at: !frame && again ? 1 : 0, audit: again, text: "读全文…", fresh: !!o.fresh, raw: o.fresh ? null : T.fig.data });
     let raw = null, lang = o.lang;
     try {
       // 读全文要几秒，这中间换了服务就停下，哪边都不发
-      const paper = await this.paper(item, T, () => stopped() || !!guard(), step, o.fresh).catch((e) => {
+      const paper = await this.paper(item, T, () => stopped() || !!guard(), step, o.fresh, art).catch((e) => {
         if (stopped() || !guard()) throw e;
       });
       const source = T.text, opts = { model, run, guard, cap: c.max };
@@ -291,26 +294,36 @@ var RCAtlas = {
         if (moved) throw Object.assign(new Error(moved), { rcKind: "text-conn" });
       };
       checkStop();
-      let cut = "";
-      if (again) raw = JSON.parse(JSON.stringify(T.fig.data));
-      else {
-        step({ s: "think", text: o.ask ? `照“${o.ask.length > 24 ? o.ask.slice(0, 24) + "…" : o.ask}”改…` : frame ? "梳理变量和关系…" : "想清楚哪一句最重要…" });
+      let cut = "", input, audit;
+      if (!again) {
+        step({ s: "think", at: frame ? 1 : 0, text: o.ask ? `照“${o.ask.length > 24 ? o.ask.slice(0, 24) + "…" : o.ask}”改…` : frame ? "起稿…" : "想清楚哪一句最重要…" });
         const card = o.ask ? "" : this.cardText((await ReadingCard.load(item)).data);
         const guide = o.ask || typeof RCGuide === "undefined" ? null : await RCGuide.read();
         checkStop();
         if (guide && !guide.ok) throw Object.assign(new Error(guide.thin ? "本机技能里没有可用的构图说明，请换一份画法。" : "读不到本机技能，请重新选择文件夹或改用插件自带。"), { rcKind: "guide" });
-        const input = { guide: guide ? RCGuide.prompt(guide) : "", paper, cite: ReadingCard.citeLine(item), lang, kinds: AtlasScenes.kinds, topic: ReadingCard.topic().trim(), card, ask: o.ask, now: o.ask ? { ...T.fig.data, pics: undefined } : null };
+        input = { guide: guide ? RCGuide.prompt(guide) : "", paper, cite: ReadingCard.citeLine(item), lang, kinds: AtlasScenes.kinds, topic: ReadingCard.topic().trim(), card, ask: o.ask, now: o.ask ? { ...T.fig.data, pics: undefined } : null };
+      }
+      if (art) {
+        const now = o.fresh ? null : JSON.parse(JSON.stringify(T.fig.data));
+        ({ raw, audit } = await AtlasDraw.run({ ...input, paper, lang, now, type: o.type, again: again && (T.fig.audit || {}),
+          request: (messages, { max, on } = {}) => this.request(messages, { ...opts, art, max, on }),
+          inspect: (svg, png) => this.inspect(svg, paper, png), logError: e => Zotero.logError(e), step, checkStop }));
+        if (o.ask) lang = raw.lang || lang;
+      } else if (again) raw = JSON.parse(JSON.stringify(T.fig.data));
+      else {
         const messages = frame ? AtlasFrameFlow.build({ ...input, type: o.type }) : AtlasAsk.build(input);
         const r = await this.request(messages, { ...opts, on: (text) => {
           if (!o.fresh) return;
           const half = AtlasAsk.partial(text);
           if (!half?.title || (frame && !half.nodes?.length)) return;
+          if (frame) half.look = "plain";
           step({ s: "write", text: frame ? "画变量和箭头…" : this.where(half), raw: half });
         } });
         checkStop();
         raw = AtlasAsk.parse(r.text) || (!frame && AtlasAsk.partial(r.text));
         if (raw) {
           delete raw.pics;
+          if (frame) raw.look = "plain";
           if (!frame && T.fig?.data.pics) raw.pics = T.fig.data.pics.map((p) => (p.att ? p : { ...p, att: T.fig.src }));
         }
         if (raw && !frame) {
@@ -325,8 +338,8 @@ var RCAtlas = {
         if (o.ask) lang = (frame ? raw.lang : AtlasSpec.langOf(raw)) || lang;
       }
       const fresh = frame || again || o.fresh || this.moved(T.fig.data, raw);
-      const progress = (at, text) => step({ s: "think", at, text, raw: again ? T.fig.data : raw });
-      const audit = !fresh ? T.fig.audit : await this.second(raw, { ...opts, paper, lang, frame, again: again && (T.fig.audit || {}), checkStop, step: progress });
+      const progress = (at, text) => step({ s: "think", at: frame ? Math.min(3, at + 1) : at, text, raw: again ? T.fig.data : raw });
+      if (!art) audit = !fresh ? T.fig.audit : await this.second(raw, { ...opts, paper, lang, frame, again: again && (T.fig.audit || {}), checkStop, step: progress });
       checkStop();
       if (again && audit.fail) throw new Error(audit.fail);
       if (fresh && !audit.fail) {
@@ -341,8 +354,8 @@ var RCAtlas = {
       if (again || o.ask) this.keepOwn(T, items, checks);
       if (again) Object.assign(T.fig, { checks, audit, ver: AtlasAsk.VER });
       else {
-        if (T.fig) this.remember(T, o.fresh);
-        T.fig = { data: raw, palette, lang, model, at: Date.now(), ver: AtlasAsk.VER, checks, audit, src: Zotero.Items.get(source.att)?.key || "", att: T.fig?.att || null };
+        if (T.fig) this.remember(T, o.fresh || art && AtlasDraw.count(o.ask) === 3);
+        T.fig = { data: raw, lang, model, at: Date.now(), ver: AtlasAsk.VER, checks, audit, src: Zotero.Items.get(source.att)?.key || "", att: T.fig?.att || null };
       }
       this.catchUp(T);
       T.note = cut;
@@ -362,9 +375,11 @@ var RCAtlas = {
       T.busy = null;
       T.run = null;
       if (!e || e.rcKind !== "stop") {
-        const say = (e && e.message) || String(e);
-        if (!e || !e.rcKind) Zotero.logError(e);
-        if (T.fig) T.note = (again ? "这次没查成：" : "这次没改成：") + say;
+        let say = (e && e.message) || String(e);
+        if (art || !e?.rcKind) Zotero.logError(e);
+        if (art && !/[\u4e00-\u9fff]/.test(say)) say = "插图没画成，请再试一次。";
+        if (art && again) T.note = AtlasDraw.reviewFailed;
+        else if (T.fig) T.note = (again ? "这次没查成：" : "这次没改成：") + say;
         else T.err = say;
       }
       this.emit(T);
@@ -435,11 +450,13 @@ var RCAtlas = {
     return ms ? new Promise((r) => RC_TIMER.setTimeout(r, ms)) : Promise.resolve();
   },
   // 全文只读一次，留在内存里给“再改一版”和改字以后核对用（只留最近三篇）
-  async paper(item, T, stopped, step, fresh) {
+  async paper(item, T, stopped, step, fresh, art = T.kind === "frame" && T.fig?.data.look === "art") {
     const src = this.src(T, fresh), read = T.latestRead = ++this.seq;
-    if (!T.text || !T.text.full || (src && src.rcItem.id !== T.text.att)) {
+    if (!T.text?.full || (art && T.text.cut) || (src && src.rcItem.id !== T.text.att)) {
       let said = 0;
-      const p = await RCAI.paper(item, src, stopped, (i, n) => {
+      // 插图要看全文，不能复用截短过的旧稿。其余任务仍按原来的上限读取。
+      const reader = art ? Object.assign(Object.create(RCAI), { MAX_PAPER: Infinity }) : RCAI;
+      const p = await reader.paper(item, src, stopped, (i, n) => {
         if (Date.now() - said < 200 && i < n) return;
         said = Date.now();
         step({ text: `读全文，${i} / ${n} 页…` });
@@ -468,7 +485,7 @@ var RCAtlas = {
     return T.text.full;
   },
   /* 问一次。边收边画：最多 0.35 秒画一回。有的服务不认这么长的上限，退回设置里那个数再问（没算过钱的那种错） */
-  async request(messages, { model, run, guard, cap, on }) {
+  async request(messages, { model, run, guard, cap, on, art, max: limit }) {
     let buf = "", last = 0, timer = 0;
     const show = () => {
       timer = 0;
@@ -479,15 +496,23 @@ var RCAtlas = {
         Zotero.logError(e);
       }
     };
-    const ask = (max) => RCAI.chat(messages, {
+    // 只在这次插图请求里留住服务报的上限。共用的错误提示会省掉这个数。
+    const ai = art ? Object.create(RCAI) : RCAI;
+    if (art) ai.err = (kind, status, detail, n) => Object.assign(RCAI.err(kind, status, detail, n), { detail });
+    const ask = (max) => ai.chat(messages, {
       model, modelField: "model", signal: run.ac.signal, guard, guardKind: "text-conn", max, first: 240000, idle: 180000,
+      extra: art ? { max_tokens: max } : undefined,
       on: (e) => {
-        if (e.type !== "text") return;
+        if (!on || e.type !== "text") return;
         buf += e.text;
-        if (!timer) timer = RC_TIMER.setTimeout(show, Math.max(0, 350 - (Date.now() - last)));
+        if (!timer) timer = RC_TIMER.setTimeout(show, Math.max(0, (art ? 190 : 350) - (Date.now() - last)));
       },
     });
     try {
+      if (art) {
+        if (limit) run.artCap = Math.min(cap, limit);
+        return await ask(limit || run.artCap || cap);
+      }
       const max = run.short ? cap : Math.max(cap, this.MAX);
       try {
         return await ask(max);
@@ -502,8 +527,41 @@ var RCAtlas = {
       if (timer) RC_TIMER.clearTimeout(timer);
     }
   },
+  // 即使读者关掉了图页，也能在主窗口里按原尺寸量字。只挂载洗过的副本。
+  async inspect(source, paper, png) {
+    const win = Zotero.getMainWindow(), doc = win.document, svg = AtlasDrawSVG.sanitize(source);
+    if (!svg) throw new Error("插图不完整，没法检查。");
+    const d = new win.DOMParser().parseFromString(svg, "image/svg+xml");
+    const node = doc.importNode(d.documentElement, true);
+    const box = node.viewBox.baseVal, height = Math.round(1600 * box.height / box.width);
+    node.style.cssText = `position:fixed;left:-20000px;top:0;width:${box.width}px;height:${box.height}px;visibility:hidden;pointer-events:none`;
+    doc.documentElement.append(node);
+    let issues;
+    try {
+      issues = AtlasDrawSVG.measure(node, paper);
+    } finally {
+      node.remove();
+    }
+    if (!png || height < 1 || height > 6400) return { issues };
+    try {
+      const image = new win.Image();
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      await image.decode();
+      const canvas = doc.createElementNS(RC_HTML_NS, "canvas");
+      canvas.width = 1600;
+      canvas.height = height;
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, 1600, height);
+      g.drawImage(image, 0, 0, 1600, height);
+      return { issues, png: canvas.toDataURL("image/png") };
+    } catch (e) {
+      Zotero.logError(e);
+      return { issues }; // 图像解码失败也能按清单改
+    }
+  },
   // 画到哪了：照已经收到的内容说，不编进度
-  STEPS: { overview: ["画图", "查每个数是谁的", "查话有没有说反"], frame: ["画图", "每条箭头找原文", "当审稿人挑一遍"] },
+  STEPS: { overview: ["画图", "查每个数是谁的", "查话有没有说反"], frame: ["读全文", "起稿", "自己看一眼再改", "核对"] },
   where(d) {
     if (d.use || d.care || d.ask) return "写怎么用、要留意什么…";
     const t = Array.isArray(d.tables) ? d.tables.length : 0;
@@ -586,15 +644,17 @@ var RCAtlas = {
     return T.undo.findLast((x) => x.redraw)?.redraw;
   },
   render(T, data, lang = T.fig.lang) {
-    return T.kind === "frame" ? AtlasFrame.render(data, { lang }) : AtlasSpec.from(data, { lang });
+    return T.kind === "frame" ? AtlasFrameFlow.render(data, { lang }) : AtlasSpec.from(data, { lang });
   },
-  // 配色覆盖只用于排版。保留模型给的 data.palette，随时可以切回「让 AI 选」。
-  async palette(item, value) {
+  // 旧图已经有节点和关系，换画法不用再读论文。
+  async plain(item) {
     const T = this.task(item);
-    if (T.kind !== "frame" || !T.fig || T.busy || (T.fig.palette || "") === value) return;
-    this.remember(T);
-    T.fig.palette = value || undefined;
+    if (T.kind !== "frame" || !T.fig || T.busy || T.fig.data.look || !Array.isArray(T.fig.data.nodes)) return;
+    this.remember(T, true);
+    T.fig.data.look = "plain";
+    delete T.fig.palette;
     T.fig.at = Date.now();
+    ReadingCard.setPref("atlas.look", "plain");
     this.emit(T);
     await this.store(T, item);
   },
@@ -604,8 +664,10 @@ var RCAtlas = {
     this.need();
     this.remember(T);
     const all = (data) => this.render(T, data).items;
-    const had = all(JSON.parse(JSON.stringify(T.fig.data))), was = AtlasSpec.get(T.fig.data, AtlasSpec.json(path));
-    AtlasSpec.set(T.fig.data, path, value);
+    const fields = T.kind === "frame" && T.fig.data.look === "art" ? AtlasDraw : AtlasSpec;
+    const had = all(JSON.parse(JSON.stringify(T.fig.data))), was = fields.get(T.fig.data, AtlasSpec.json(path));
+    fields.set(T.fig.data, path, value);
+    if (fields !== AtlasSpec && path.includes("words.") && T.fig.audit) T.fig.audit.none = true;
     T.fig.at = Date.now();
     const items = all(T.fig.data), own = AtlasSpec.owner(path, items), one = (list) => list.find((i) => i.path === own);
     if (own) this.put(T, own, this.rejudge(T, one(items), one(had), T.fig.checks[own], path.endsWith(".quote") ? "" : value, was));
@@ -1005,6 +1067,8 @@ var RCAtlas = {
       return c && c.s === "look" ? c.why || "原文里没找到" : "";
     }, own = (i) => (T.fig.checks || {})[i.path]?.say || ""; // 你自己写的、看过说没错的
     const H = [`<h1>${this.NAMES[T.kind]}｜${esc(AtlasCore.plain(header.title))}</h1>`, `<p>${esc(AtlasCore.plain(header.sub))}</p>`];
+    if (T.kind === "frame" && data.look === "art") H.push(`<p>${esc(r.why)}</p><p>${esc(AtlasDraw.note)}</p>`);
+    if (r.details?.length) H.push("<h2>图上没写全的内容</h2>", ...r.details.map(t => `<p>${esc(t)}</p>`));
     if (r.lessons?.length) H.push("<h2>这张图教你什么</h2>", ...r.lessons.map((t) => `<p>${esc(t)}</p>`));
     if (r.ask?.length) H.push("<h2>导师会问</h2>", ...r.ask.map((q) => `<p><strong>${esc(q.q)}</strong><br>${esc(q.a)}${link(q.page)}</p>`));
     if (r.reuse?.length) H.push("<h2>可以拿来用</h2>", "<ul>" + r.reuse.map((q) => `<li>${esc(q.k)}：${esc(q.what)}。${esc(q.how)}${link(q.page)}</li>`).join("") + "</ul>");
@@ -1237,6 +1301,7 @@ var RCAtlas = {
     P.w = w;
     P.view = w.AtlasPage.mount(doc.getElementById("app"), this.host(P));
     const app = doc.getElementById("app");
+    RCView.bindTips({ doc, timers: new Set() }, app);
     RCTheme.attach(app, () => this.ping(P));
     w.addEventListener("unload", () => RCTheme.detach(app), { once: true });
   },
@@ -1256,7 +1321,11 @@ var RCAtlas = {
       revise: (s) => this.revise(item(), s),
       stop: () => this.stop(T()),
       set: (p, v) => this.set(item(), p, v),
-      palette: (value) => this.palette(item(), value),
+      plain: () => this.plain(item()),
+      setLook: (look) => {
+        ReadingCard.setPref("atlas.look", look === "art" ? "art" : "plain");
+        this.ping(P);
+      },
       undo: () => this.undo(item()),
       restore: () => this.undo(item(), true),
       lesson: (text) => this.lesson(item(), text),
@@ -1284,8 +1353,8 @@ var RCAtlas = {
       library: () => this.library(),
       ideas: () => this.ideas(),
       copyIdeas: (w) => this.copyIdeas(w),
-      setModel: (m) => {
-        ReadingCard.setPref("atlas.model", m);
+      setModel: (m, art) => {
+        ReadingCard.setPref(art ? "atlas.artModel" : "atlas.model", m);
         this.ping(P);
       },
       settings: () => RCPane.open("model"),
@@ -1323,6 +1392,7 @@ var RCAtlas = {
       guide: typeof RCGuide === "undefined" ? "" : RCGuide.path(),
       fig: f ? { raw: f.data, palette: f.palette, lessons: T.lessons, lang: f.lang, checks: f.checks, audit: f.audit || null, orphan: this.orphan(T), noText: T.noText, reading: !!T.reading, saved: !!att, stale: !!att && this.stale(T), model: f.model } : null,
       lang: String(ReadingCard.pref("atlas.lang", "zh")),
+      look: this.look(), artModel: this.model(true),
       busy: T.busy, steps: this.STEPS[T.kind], err: T.err, note: T.note, saving: !!T.saving, justDrawn: T.just, canUndo: !!T.undo.length && !T.busy,
       can: RCAI.ready(), model: this.model(), models: RCAI.modelChoices("model"), editable: this.editable(item), count: this.count || {},
       still: typeof RCMotion !== "undefined" && RCMotion.get() === "off", orb: RCTheme.blob(orb), follow: orb.follow,

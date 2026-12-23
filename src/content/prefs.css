@@ -1,6 +1,6 @@
-@import url("base.css?v=1.9.0");
-@import url("orb.css?v=1.9.0");
-@import url("motion.css?v=1.9.0");
+@import url("base.css?v=1.9.1");
+@import url("orb.css?v=1.9.1");
+@import url("motion.css?v=1.9.1");
 /* 只给 Zotero 这一份：它把插件的样式倒着插进设置窗口，交给它四份，底样就排到最后去了。
    设置页（Zotero 设置 → 读论文提问卡）。从上到下一栏：节名写在上面，一节一张白卡，一行一件事。
    左边只有一条线（节名、每行的名字、输入框都从卡里 16 px 起），右边只有一条线（值、开关、按钮）。
@@ -35,7 +35,7 @@
 .rc-s-row:disabled .rc-s-chev { display: none; }
 .rc-s-row.run .rc-s-rd { color: var(--rc-ai); }
 .rc-s-bak .rc-s-rd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-s-chev, .rc-s-chev2 { flex: none; width: calc(14 * var(--px)); height: calc(14 * var(--px)); color: var(--rc-ink-3); }
+.rc-s-chev, .rc-s-chev2 { flex: none; color: var(--rc-ink-3); }
 .rc-s-chev { transition: transform var(--d2) var(--rc-out); }
 .rc-s-about .rc-s-chev { transform: rotate(-90deg); }
 [aria-expanded="true"] > .rc-s-chev, [aria-expanded="true"] > :is(.rc-s-rr, .rc-s-act) .rc-s-chev { transform: rotate(180deg); }
@@ -52,12 +52,12 @@
 .rc-s-st { grid-column: 3; grid-row: 2; justify-self: end; display: inline-flex; align-items: center; gap: calc(4 * var(--px)); color: var(--rc-ink-2); font-size: var(--f1); line-height: var(--l1); white-space: nowrap; }
 .rc-s-act { grid-column: 4; grid-row: 1 / 3; display: inline-flex; align-items: center; color: var(--rc-ink-3); }
 .rc-s-act > span { display: none; } /* 收着还是展开，箭头已经说了 */
-.rc-s-sti { width: calc(14 * var(--px)); height: calc(14 * var(--px)); }
 .rc-s-st[data-st="ok"] .rc-s-sti, .rc-s-res.ok .rc-s-resi { color: var(--rc-ok); }
 .rc-s-st:is([data-st="off"], [data-st="edit"]) { color: var(--rc-ink-3); }
 .rc-s-st[data-st="warn"] .rc-s-sti, .rc-s-res.warn .rc-s-resi { color: var(--rc-accent-t); }
 .rc-s-st[data-st="err"], .rc-s-res.err .rc-s-resi, .rc-s-ferr { color: var(--rc-err); }
-.rc-s-st[data-st="run"] .rc-s-sti, .rc-s-res.run .rc-s-resi { color: var(--rc-ai); animation: rc-s-spin .9s linear infinite; }
+.rc-s-st[data-st="run"] .rc-s-sti, .rc-s-res.run .rc-s-resi { color: var(--rc-ai); }
+[data-rc-motion="rich"] :is(.rc-s-st[data-st="run"], .rc-s-res.run)[data-rc-visible="1"] > :is(.rc-s-sti, .rc-s-resi) { animation: rc-s-spin .9s linear infinite; }
 @keyframes rc-s-spin { to { transform: rotate(360deg); } }
 
 /* ---- 展开的编辑区：还在这张卡里，底浅一层。名字写在输入框上面，左右都顶到同一条线 ---- */
@@ -78,14 +78,13 @@
 .rc-prefs .rc-s-in:is(:focus, :focus-visible) { box-shadow: inset 0 0 0 1.5px var(--rc-ink) !important; }
 .rc-prefs .rc-s-in[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--rc-err) !important; }
 .rc-prefs textarea.rc-s-extra { height: auto; padding: var(--s2) var(--s3); font: 400 var(--f1)/var(--l1) ui-monospace, Consolas, monospace; }
-.rc-btn.rc-s-pick { height: calc(36 * var(--px)); padding: 0 var(--s3); border-radius: calc(8 * var(--px)); background: var(--rc-stage); box-shadow: inset 0 0 0 1px var(--rc-line); }
+.rc-btn.rc-s-pick { width: calc(36 * var(--px)); height: calc(36 * var(--px)); border-radius: calc(8 * var(--px)); background: var(--rc-stage); box-shadow: inset 0 0 0 1px var(--rc-line); }
 .rc-btn.rc-s-pick:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--rc-line-2); }
-.rc-s-pick > .rc-ico { display: none; }
 .rc-s-list { max-height: calc(240 * var(--px)); margin-top: calc(-8 * var(--px)); padding: var(--s2) 0; overflow: auto; scrollbar-width: thin; border-radius: calc(8 * var(--px)); background: var(--rc-stage); box-shadow: inset 0 0 0 1px var(--rc-line); }
 .rc-s-lsay { padding: 0 var(--s3) var(--s1); }
-.rc-s-opt { display: flex; align-items: center; gap: var(--s2); min-height: calc(28 * var(--px)); padding: 0 var(--s3); overflow-wrap: anywhere; }
+.rc-s-opt { display: flex; align-items: center; gap: var(--s2); min-height: max(32px, 28 * var(--px)); padding: 0 var(--s3); overflow-wrap: anywhere; }
 .rc-s-opt:is(:hover, .act) { background: var(--rc-fill); }
-.rc-s-opti { width: calc(14 * var(--px)); height: calc(14 * var(--px)); visibility: hidden; }
+.rc-s-opti { visibility: hidden; }
 .rc-s-opt.cur { font-weight: 600; }
 .rc-s-opt.cur .rc-s-opti { visibility: visible; }
 .rc-s-adv-b { display: inline-flex; align-items: center; justify-self: start; gap: var(--s1); min-height: calc(28 * var(--px)); color: var(--rc-ink-2); }
@@ -110,7 +109,6 @@
 .rc-s-warni { flex: none; margin-top: calc(3 * var(--px)); color: var(--rc-accent-t); }
 .rc-s-link { display: inline-flex; min-height: calc(24 * var(--px)); align-items: center; justify-self: start; gap: var(--s1); text-decoration: underline; text-decoration-color: var(--rc-line-2); text-underline-offset: 3px; }
 .rc-s-link:hover { text-decoration-color: currentColor; }
-.rc-s-linki { width: calc(12 * var(--px)); height: calc(12 * var(--px)); }
 
 /* 交给 AI 的方式：三选一 */
 .rc-s-radios { display: grid; margin: 0 calc(8 * var(--px)) calc(8 * var(--px)); padding: var(--s2) calc(var(--in) - 8 * var(--px)); border-radius: var(--rc-r2); background: var(--rc-fill); }
@@ -124,9 +122,6 @@
 .rc-s-gdpick { margin: var(--s1) 0; }
 /* 翻译成哪种语言 */
 .rc-s-langs { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
-/* 看着 28 高，点得到的补到 32 */
-.rc-s-adv-b, .rc-s-swatch, .rc-s-custom { position: relative; }
-.rc-s-adv-b::before, .rc-s-lang::before, .rc-s-switch::after, .rc-s-swatch::before, .rc-s-custom::before, .rc-s-orb::before { content: ""; position: absolute; inset: calc(-2 * var(--px)) 0; }
 .rc-s-lang { position: relative; min-height: calc(28 * var(--px)); color: var(--rc-ink-3); }
 .rc-s-lang::after { content: ""; position: absolute; inset: auto 0 calc(1 * var(--px)); height: calc(1.5 * var(--px)); background: currentColor; transform: scaleX(0); transition: transform var(--d2) var(--rc-out); }
 .rc-s-lang:hover { color: var(--rc-ink-2); }
@@ -135,9 +130,9 @@
 .rc-s-vlang { max-width: calc(300 * var(--px)); }
 
 /* 开关 */
-.rc-s-switch { position: relative; flex: none; width: calc(34 * var(--px)); height: calc(28 * var(--px)); }
-.rc-s-switch::before { content: ""; position: absolute; inset: calc(4 * var(--px)) 0; border-radius: 999px; background: var(--rc-line-2); transition: background-color var(--d2); }
-.rc-s-knob { position: absolute; left: calc(3 * var(--px)); top: calc(7 * var(--px)); width: calc(14 * var(--px)); height: calc(14 * var(--px)); border-radius: 50%; background: var(--rc-dock); transition: transform var(--d2) var(--rc-out); }
+.rc-s-switch { position: relative; flex: none; width: calc(34 * var(--px)); height: calc(32 * var(--px)); }
+.rc-s-switch::before { content: ""; position: absolute; inset: calc(50% - 10 * var(--px)) 0; border-radius: 999px; background: var(--rc-line-2); transition: background-color var(--d2); }
+.rc-s-knob { position: absolute; left: calc(3 * var(--px)); top: calc(50% - 7 * var(--px)); width: calc(14 * var(--px)); height: calc(14 * var(--px)); border-radius: 50%; background: var(--rc-dock); transition: transform var(--d2) var(--rc-out); }
 .rc-s-switch[aria-checked="true"]::before { background: var(--rc-ink); }
 .rc-s-switch[aria-checked="true"] .rc-s-knob { transform: translateX(calc(14 * var(--px))); }
 .rc-s-switch:disabled { opacity: .45; }
@@ -183,10 +178,10 @@
 .rc-s-well > input:focus-visible + .rc-s-well-c { outline: 2px solid var(--rc-ink); outline-offset: 2px; }
 .rc-s-faceed { display: grid; gap: var(--s4); padding: var(--s3); border-radius: var(--rc-r2); background: var(--rc-fill); }
 .rc-s-fontsay { margin-left: auto; color: var(--rc-ink-3); white-space: nowrap; }
-.rc-s-faceed .rc-s-opt { min-height: calc(32 * var(--px)); }
+.rc-s-faceed .rc-s-opt { min-height: max(32px, 32 * var(--px)); }
 .rc-s-faceed .rc-s-opt > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-s-sizer { display: flex; align-items: center; gap: var(--s2); }
-.rc-s-sizer .rc-look-dots { width: calc(168 * var(--px)); flex: none; }
+.rc-s-sizerow { flex-wrap: wrap; }
+.rc-s-sizer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 .rc-s-sizer > small { width: calc(40 * var(--px)); color: var(--rc-ink-2); text-align: end; font-variant-numeric: tabular-nums; }
 .rc-s-colors { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2) var(--s4); min-height: calc(60 * var(--px)); padding: calc(9 * var(--px)) var(--in); }
 .rc-s-color-title { display: grid; }

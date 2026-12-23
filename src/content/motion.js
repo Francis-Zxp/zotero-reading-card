@@ -19,6 +19,7 @@ var RCMotion = (() => {
     if (!state) return;
     Services.prefs.removeObserver(pref, state);
     state.media.removeEventListener("change", state.observe);
+    root.ownerDocument.removeEventListener?.("visibilitychange", state.visibility);
     state.observer?.disconnect();
     state.stopOrb?.();
     cancel(state);
@@ -30,8 +31,12 @@ var RCMotion = (() => {
     const state = {
       media,
       animations: new Set(),
+      visibility() {
+        if (root.ownerDocument.hidden) root.setAttribute("data-rc-hidden", "");
+        else root.removeAttribute?.("data-rc-hidden");
+      },
       observe() {
-        const mode = media.matches ? "off" : get();
+        const wanted = get(), mode = media.matches && wanted !== "off" ? "subtle" : wanted;
         if (state.mode !== mode) cancel(state);
         state.mode = mode;
         root.setAttribute("data-rc-motion", mode);
@@ -40,6 +45,8 @@ var RCMotion = (() => {
       },
     };
     roots.set(root, state);
+    root.ownerDocument.addEventListener?.("visibilitychange", state.visibility);
+    state.visibility();
     Services.prefs.addObserver(pref, state);
     media.addEventListener("change", state.observe);
     state.observe();
@@ -253,6 +260,16 @@ var RCMotion = (() => {
     return a;
   }
   const fade = (s, el) => play(s, el, [{ opacity: 0 }, { opacity: 1 }], 120, enter);
+  // 对话页共用同一档位。取消时也清掉临时的文字和高度。
+  function animate(el, frames, duration, easing = standard, options, done) {
+    const s = active(el);
+    if (!s || el.ownerDocument.hidden) return;
+    if (s.mode === "subtle") {
+      const out = frames.at(-1).opacity === 0;
+      return play(s, el, [{ opacity: out ? 1 : 0 }, { opacity: out ? 0 : 1 }], 120, enter, done);
+    }
+    return play(s, el, frames, duration, easing, done, options);
+  }
 
   // 只在自然进位时动后几位。旧字由伪元素绘制，不占宽度，也不混入计时文字。
   function minute(el, next) {
@@ -287,7 +304,7 @@ var RCMotion = (() => {
     if (s) play(s, el, [{ opacity: .78 }, { opacity: 1 }], 120, standard);
   }
   // 先记下原位置，再改布局，最后传入原来的 getBoundingClientRect()。
-  function flip(el, before) {
+  function flip(el, before, duration = 320) {
     const s = active(el);
     if (!s) return;
     if (s.mode === "subtle") return fade(s, el);
@@ -296,7 +313,7 @@ var RCMotion = (() => {
     const dx = before.left - after.left + (before.width - after.width) / 2;
     const dy = before.top - after.top + (before.height - after.height) / 2;
     const from = "translate(" + dx + "px," + dy + "px) scale(" + before.width / after.width + "," + before.height / after.height + ")";
-    return play(s, el, [{ transform: from }, { transform: "none" }], 320, spring);
+    return play(s, el, [{ transform: from }, { transform: "none" }], duration, spring);
   }
   // 滑块按格数定位，没挂到页面或字号变了也不用量。位移交给 CSS，连点时从半路转向。
   function segment(seg, selected) {
@@ -347,8 +364,8 @@ var RCMotion = (() => {
     if (!s) return;
     if (s.mode === "subtle") return fade(s, el);
     return play(s, el, [
-      { opacity: 0, transform: "translateY(3px)", clipPath: "inset(0 100% 0 0)" },
-      { opacity: 1, transform: "translateY(0)", clipPath: "inset(0)" },
+      { opacity: 0, transform: "translateY(3px)" },
+      { opacity: 1, transform: "translateY(0)" },
     ], 200, enter);
   }
   function pulse(el) {
@@ -405,5 +422,5 @@ var RCMotion = (() => {
     if (!s || s.mode !== "rich") return;
     return play(s, path, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], 420, standard, null, { delay: 160, fill: "backwards" });
   }
-  return { get, set, attach, detach, flip, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
+  return { get, set, attach, detach, animate, flip, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
 })();

@@ -179,10 +179,12 @@ var RCSet = {
     // 只换我们自己的几节，Zotero 插的 h1 留着
     for (const n of [...host.children]) if (n.tagName && n.tagName.toLowerCase() !== "h1") n.remove();
     host.append(this.secAI(view), this.secAppearance(view), this.secCard(view), this.secUpdate(view), this.secAbout(view));
+    RCView.bindTips(view, host);
     const refresh = () => this.paintAppearance(view);
     RCTheme.attach(host, refresh);
     RCTheme.attach(view.s.show, refresh, true);
     RCMotion.attach(host, refresh);
+    for (const el of host.querySelectorAll(".rc-live, .rc-s-st, .rc-s-res")) RCMotion.watch(el);
     RCMotion.watch(view.s.show.querySelector(".rc-s-preview-a i"));
     RCMotion.watchOrb(host, view.s.orbPreview, view.s.orbPreview.firstElementChild);
     const h1 = host.querySelector(":scope > h1");
@@ -382,7 +384,7 @@ var RCSet = {
         if (this.norm(RCAI.cfg().base) !== s._discAt) return this.movedElsewhere(view);
         this.confirm(view, s.tBar, ReadingCard.aiTarget() === "api" ? "断开后会删掉这个服务的密钥，交给 AI 换回复制给网页 AI。" : "断开后会删掉这个服务的密钥。", "断开", () => this.disconnect(view), () => s.run.text || s.run.disc);
       } });
-    s.tYes = B({ kind: "primary", cls: "rc-s-yes", text: "测试并保存", onclick: () => this.testText(view) });
+    s.tYes = B({ kind: "primary", cls: "rc-s-yes", text: "测试并保存", shortcut: "Enter", onclick: () => this.testText(view) });
     s.tBar = E("div", { class: "rc-s-bar" }, s.tOff, E("span", { class: "rc-grow" }), s.tYes);
     for (const x of [s.base, s.key, s.model, s.temp, s.max, s.extra]) {
       x.addEventListener("input", () => {
@@ -718,7 +720,7 @@ var RCSet = {
   picker(view, input, role) {
     const E = (...a) => this.E(view, ...a);
     const p = { list: null, act: -1, seq: 0, base: "" };
-    p.btn = RCView.btn(view.doc, { cls: "rc-s-pick", icon: "list", text: "选择模型" });
+    p.btn = RCView.btn(view.doc, { cls: "rc-iconbtn rc-s-pick", icon: "list", text: "选择模型" });
     p.box = E("div", { class: "rc-s-list", role: "listbox", hidden: true, id: "rc-s-list-" + role });
     p.say = E("div", { class: "rc-s-lsay" });
     input.setAttribute("aria-controls", p.box.id);
@@ -896,7 +898,7 @@ var RCSet = {
     s.vSep = E("div", { class: "rc-s-vsep", hidden: true }, this.field(view, "服务地址", s.vBase), this.field(view, "密钥", s.vKey, s.vKeyPeek));
     s.vRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
     s.vOff = B({ kind: "ghost", cls: "rc-s-voff", text: "不用看图模型", hidden: true, onclick: () => this.confirm(view, s.vBar, "清掉看图模型的设置：读图表就用不了了。", "清掉", () => this.clearVision(view), () => s.run.vision) });
-    s.vYes = B({ kind: "primary", cls: "rc-s-vyes", icon: "image", text: "测试看图并保存", onclick: () => this.testVision(view) });
+    s.vYes = B({ kind: "primary", cls: "rc-s-vyes", icon: "image", text: "测试看图并保存", shortcut: "Enter", onclick: () => this.testVision(view) });
     s.vBar = E("div", { class: "rc-s-bar" }, s.vOff, E("span", { class: "rc-grow" }), s.vYes);
     for (const x of [s.vModel, s.vBase, s.vKey]) {
       x.addEventListener("input", () => {
@@ -1229,7 +1231,7 @@ var RCSet = {
     s.mPeek = this.peek(view, s.mToken);
     s.mRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
     s.mOff = B({ kind: "ghost", cls: "rc-s-moff", text: "删掉令牌", hidden: true, onclick: () => this.confirm(view, s.mBar, "删掉以后，表格上的“核对数字”就用不了了。", "删掉", () => this.saveToken(view, "")) });
-    s.mYes = B({ kind: "primary", cls: "rc-s-myes", text: "保存令牌", disabled: true, onclick: () => this.saveToken(view, s.mToken.value.trim()) });
+    s.mYes = B({ kind: "primary", cls: "rc-s-myes", text: "保存令牌", shortcut: "Enter", disabled: true, onclick: () => this.saveToken(view, s.mToken.value.trim()) });
     s.mBar = E("div", { class: "rc-s-bar" }, s.mOff, E("span", { class: "rc-grow" }), s.mYes);
     s.mToken.addEventListener("input", () => (s.mYes.disabled = !s.mToken.value.trim()));
     s.mToken.addEventListener("keydown", (e) => {
@@ -1334,8 +1336,8 @@ var RCSet = {
         { class: "rc-s-bar" },
         RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpclear", text: "清空", onclick: () => ((s.tpIn.value = ""), s.tpIn.focus()) }),
         E("span", { class: "rc-grow" }),
-        RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpno", text: "取消", onclick: () => this.openTopic(view, false) }),
-        (s.tpYes = RCView.btn(view.doc, { kind: "primary", cls: "rc-s-tpyes", text: "保存", disabled: true, onclick: () => this.saveTopic(view) }))
+        RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-s-tpno", icon: "close", text: "取消", shortcut: "Escape", onclick: () => this.openTopic(view, false) }),
+        (s.tpYes = RCView.btn(view.doc, { kind: "primary", cls: "rc-s-tpyes", text: "保存", shortcut: "Enter", disabled: true, onclick: () => this.saveTopic(view) }))
       )
     );
     s.tpIn.addEventListener("input", () => (s.tpYes.disabled = s.tpIn.value.trim() === ReadingCard.topic()));
@@ -1362,6 +1364,10 @@ var RCSet = {
       } }));
     s.atlasKinds = kinds;
     const atlasRow = this.row(view, { cls: "rc-s-atlas", title: "默认先画哪一种", desc: "每篇第一次打开论文图时用", right: kinds });
+    const artTitle = "画插图用哪个模型";
+    s.artModel = E("select", { class: "rc-s-rv", "aria-label": artTitle, onchange: () => ReadingCard.setPref("atlas.artModel", s.artModel.value) });
+    const artRow = this.row(view, { title: artTitle, right: s.artModel,
+      desc: "插图要强一点的模型，比如 Claude Sonnet、Claude Opus、GPT 的大模型。名字里带 flash、mini、lite 的更适合极简灰。" });
     // 画图参考
     s.gdDot = E("i", { class: "rc-live", "data-live": "off" });
     s.gdVal = E("span", { class: "rc-s-rv" });
@@ -1371,7 +1377,7 @@ var RCSet = {
     // AI 终稿
     s.aiSw = this.toggle(view, "显示 AI 终稿", ReadingCard._showAI !== false, (v) => ReadingCard.setShowAI(v));
     s.aiRow = this.row(view, { cls: "rc-s-showai", title: "显示 AI 终稿", desc: "在每一问下面显示 AI 写的蓝色终稿。关上只是藏起来，内容都在。", right: s.aiSw });
-    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字,论文图,结果总览图,研究框架图,画图参考,技能,skill,SkillHub", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, atlasRow, s.gdRow, s.gdList, s.aiRow));
+    return this.sec(view, "rc-s-card", "卡片", "交给 AI,复制,网页 AI,agent,研究题目,题目,终稿,蓝字,论文图,结果总览图,研究框架图,插图,画图参考,技能,skill,SkillHub", E("div", { class: "rc-s-group" }, s.tgRow, s.tgList, s.tpRow, s.tpEd, atlasRow, artRow, s.gdRow, s.gdList, s.aiRow));
   },
   openTarget(view, on) {
     const s = view.s;
@@ -1425,7 +1431,7 @@ var RCSet = {
     s.gdDot.dataset.live = !g ? "off" : g.ok ? "on" : "bad";
     RCView.txt(s.gdVal, g ? g.name : "不用");
     s.gdVal.classList.toggle("none", !g);
-    s.gdRow._d.title = g?.ok && g.files ? "只读这几份：" + g.files.join("、") : "";
+    RCView.attr(s.gdRow._d, "title", g?.ok && g.files ? "只读这几份：" + g.files.join("、") : null);
     RCView.txt(s.gdRow._d, !g ? "画论文图时，照一份技能的方法挑重点" : g.ok ? `读得到，${RCGuide.when(g.at)}。画图前现读，技能更新了自动跟上` : g.thin ? "这份技能里没有讲构图的内容。点开重新选或选“不用”" : "找不到这份技能的文件了。点开重新选或选“不用”");
   },
   openTopic(view, on) {
@@ -1461,8 +1467,11 @@ var RCSet = {
     const tp = ReadingCard.topic();
     RCView.txt(s.tpVal, tp || "未填写");
     s.tpVal.classList.toggle("none", !tp);
-    s.tpVal.title = tp || "";
+    RCView.attr(s.tpVal, "title", tp || null);
     const kind = ReadingCard.pref("atlas.kind", "overview");
+    const models = RCAI.modelChoices("model"), art = ReadingCard.pref("atlas.artModel", "");
+    s.artModel.replaceChildren(...["", ...models].map(value => this.E(view, "option", { value, text: value || "跟随文字模型" })));
+    s.artModel.value = models.includes(art) ? art : "";
     for (const b of s.atlasKinds.querySelectorAll(".rc-seg2-b")) {
       b.setAttribute("aria-checked", String(b.dataset.kind === kind));
       b.tabIndex = b.dataset.kind === kind ? 0 : -1;
@@ -1689,7 +1698,7 @@ var RCSet = {
       b.tabIndex = tabbable ? 0 : -1;
     };
     for (const b of s.swatches) selected(b, b.dataset.accent === pref, custom ? b === s.swatches[0] : b.dataset.accent === pref);
-    RCView.txt(s.accentName, custom ? hex : s.swatches.find((b) => b.dataset.accent === pref).title);
+    RCView.txt(s.accentName, custom ? hex : s.swatches.find((b) => b.dataset.accent === pref).getAttribute("aria-label"));
     const orb = RCTheme.orbOptions();
     for (const b of s.orbs) selected(b, b.dataset.orb === orb.choice);
     RCView.hide(s.orbCustom, orb.choice !== "custom");
@@ -1711,7 +1720,7 @@ var RCSet = {
       if (b.dataset.motion === motion) RCMotion.segment(b.parentNode, b);
     }
     const reduced = view.doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    RCView.txt(s.motionRow._d, reduced ? "系统已开启减少动态效果，当前动效已关闭。" :
+    RCView.txt(s.motionRow._d, reduced && motion !== "off" ? "系统已开启减少动态效果，只保留淡入淡出。" :
       { rich: "小球的颜色缓缓流动，眼睛偶尔眨一眨。", subtle: "眼睛不动，保留轻微的淡入淡出。", off: "内容直接显示，不播放动画。" }[motion]);
   },
 
@@ -1842,7 +1851,7 @@ var RCSet = {
         }))
       )
     );
-    if (bak && dir) bak._d.title = dir;
+    if (bak && dir) RCView.attr(bak._d, "title", dir);
     return sec;
   },
 

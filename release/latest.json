@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.9.0",
- "file": "reading-card-1.9.0.xpi",
- "sha256": "9898edc8edc2f59209da7e5b15b3956b2048673b0508865e8d059a1a448dde0e",
- "size": 685275,
+ "version": "1.9.1",
+ "file": "reading-card-1.9.1.xpi",
+ "sha256": "2dc1a359a93f95f15cf1093e629d079879ebe7bf73237273c36a40c37bf9c56d",
+ "size": 751155,
  "minZotero": "7.0",
- "date": "2026-12-23T18:24:52+0900",
- "notes": "问 AI 占满侧栏，不再框里套框；玻璃背景重做；新增米白和护眼绿；论文图分成结果总览图和研究框架图，图上直接点「重画」换画法；读表更准；从论文图回来还在提问卡",
+ "date": "2026-12-23T23:06:43+0900",
+ "notes": "AI 对话重新排版，说一句就按颜色标 PDF，研究框架图有极简灰和插图两种画法，玻璃换成真折射",
  "history": [
+  {
+   "version": "1.9.0",
+   "file": "reading-card-1.9.0.xpi",
+   "sha256": "9898edc8edc2f59209da7e5b15b3956b2048673b0508865e8d059a1a448dde0e",
+   "size": 685275
+  },
   {
    "version": "1.8.0",
    "file": "reading-card-1.8.0.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.6.2.xpi",
    "sha256": "6aaaccbb0d9915e3e2738a0aa4750186c66a284b4d030a080e806320b7f1bc45",
    "size": 386983
-  },
-  {
-   "version": "1.6.1",
-   "file": "reading-card-1.6.1.xpi",
-   "sha256": "39cf0be9190d77f001725de505485201675545829f30746421a2847f9aa0eb9c",
-   "size": 379230
   }
  ]
 }

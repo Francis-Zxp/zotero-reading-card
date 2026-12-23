@@ -2394,7 +2394,7 @@ Object.assign(RCFig, {
       const undo = F.undo;
       kids.push(this.figView(view, th, false, { detail, row, expand }),
         E("div", { class: "rc-fig-patch-result", role: "status", hidden: true }, E("span"),
-          RCView.btn(view.doc, { kind: "ghost", cls: "rc-fig-undo", text: "撤销", title: "撤销上次补图", onclick: () => this.undoPatch(th, undo) })));
+          RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-fig-undo", icon: "undo", text: "撤销", title: "撤销上次补图", onclick: () => this.undoPatch(th, undo) })));
     }
     if (R.caption && !R.caption.dup && !R.table) {
       const cap = this.capEl(view, R.caption);
@@ -2679,8 +2679,9 @@ Object.assign(RCFig, {
     else button._smallFig = small;
     const lit = !!(button._smallTable || button._smallFig);
     button.classList.toggle("small-print", lit);
-    button.title = lit ? "放大看原图" : "放大图表";
-    button.setAttribute("aria-label", button.title);
+    const name = lit ? "放大看原图" : "放大图表";
+    button.setAttribute("data-tip", name);
+    button.setAttribute("aria-label", name);
   },
   /* 图：译文避开原图里的刻度和数据线，放不下的列在图下。按住图看原图。
      opt.labels：要叠的几段（表格的“原表”用格子）；opt.table：表格用（不出“译文 / 原图”切换） */
@@ -3055,6 +3056,7 @@ Object.assign(RCFig, {
             kids.push(this.tableView(view, th, true));
           }
           host.replaceChildren(...kids);
+          RCView.bindTips(view, host);
         },
       });
       return w;
@@ -3149,9 +3151,9 @@ Object.assign(RCFig, {
         // 译文：写译文，悬停看原文；双语：译文 + 原文小字；原文：写原文，悬停看译文
         td.append(E("span", { class: "rc-c-m", text: mode === "raw" ? c.t : tl || c.t }));
         if (tl && mode === "bi") td.append(E("span", { class: "rc-c-s", text: c.t }));
-        else if (tl) td.title = mode === "raw" ? tl : c.t;
+        else if (tl) RCView.attr(td, "title", mode === "raw" ? tl : c.t);
         if (!F.cmp && F.pdfSame?.has(c.key)) {
-          td.title = "和 PDF 里的字一致";
+          RCView.attr(td, "title", "和 PDF 里的字一致");
           const icon = RCView.icon(doc, "check");
           Object.assign(icon.style, { display: "inline-block", width: "1em", height: "1em", verticalAlign: "middle", color: "var(--rc-ok)" });
           td.firstChild.prepend(icon);
@@ -3182,7 +3184,7 @@ Object.assign(RCFig, {
     else if (F.cmp) s = this.checkLine(F);
     else if (F.mineru && F.mineru.err) {
       s = this.checkLine(F);
-      say.title = F.mineru.err;
+      RCView.attr(say, "title", F.mineru.err);
       act = F.mineru.kind === "mineru-token" ? RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-fix", text: "去设置", onclick: () => RCPane.open("mtoken") }) : RCView.btn(doc, { kind: "ghost", cls: "rc-tbl-run", icon: "update", text: "再核对一次", title: why, onclick: () => this.checkNumbers(view, th) });
     } else {
       s = F.pdfSame?.size ? `${F.pdfSame.size} 个数和 PDF 里的字一致。` : "数字是看图模型读的。";

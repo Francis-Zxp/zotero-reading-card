@@ -64,7 +64,7 @@
   const segments = pts => pts.slice(1).map((b, i) => box(pts[i], b));
   const sum = arr => arr.reduce((s, v) => s + v, 0);
 
-  function read(raw, warn) {
+  function read(raw, warn, plain = false) {
     const nodes = [], edges = [], groups = [], items = [];
     function each(k, max, fn) {
       const src = list(raw[k]), seen = new Set();
@@ -92,25 +92,47 @@
       nodes.push({ ...n, sub: str(v.sub), bullets: list(v.bullets).map(str),
         micro: v.shape === "decision" ? "" : one(["", "scale5", "scale7", "section", "aisle", "isovist", "sector120", "scatter"], v.micro),
         variable: v.shape !== "decision" && /^[XYMW][0-9₀-₉]{0,2}$/.test(str(v.variable)) ? str(v.variable) : "", group: str(v.group),
-        shape: one(["rect", "process", "concept", "decision"], v.shape),
+        shape: plain && v.shape === "storage" ? "storage" : one(["rect", "process", "concept", "decision"], v.shape),
         row: integer(v.row, 32), col: integer(v.col, 4), rowSpan: integer(v.rowSpan, 6), colSpan: integer(v.colSpan, 4) });
     });
     const ids = new Map(nodes.map(n => [n.id, n]));
+    const parents = new Set(), members = new Set();
     each("edges", 48, (v, e) => {
-      const from = str(v.from), to = str(v.to), kind = one(kinds, v.kind);
+      let from = str(v.from), to = str(v.to), kind = plain && v.kind === "part" ? "part" : one(kinds, v.kind);
       if (!ids.has(from) || (kind !== "moderate" && (!ids.has(to) || from === to))) { warn.push(e.p); return; }
       if (v.kind && kind !== v.kind) { warn.push(e.p + ".kind"); return; }
-      if (kind === "stage" || kind === "direct") {
-        const a = ids.get(from), b = ids.get(to);
-        if (a.row < b.row && a.group !== b.group && a.col > b.col + b.colSpan &&
-            groups.some(g => g.kind === "stream" && (g.id === a.group || g.id === b.group))) warn.push(e.p + ".backtrack");
+      const a = ids.get(from), b = ids.get(to);
+      if (!plain && (kind === "stage" || kind === "direct") && a.row < b.row && a.group !== b.group && a.col > b.col + b.colSpan &&
+          groups.some(g => g.kind === "stream" && (g.id === a.group || g.id === b.group))) warn.push(e.p + ".backtrack");
+      // 早期稿把子维度指回总构念。只认小字明确写出归属、没有检验标注的线。
+      if (plain && kind === "direct" && !str(v.label) && !str(v.sign) && !str(v.v) &&
+          [b.t + "组成维度", b.t + "的子维度"].includes(a.sub)) {
+        kind = "part";
+        [from, to] = [to, from];
+      }
+      if (kind === "part") {
+        if (members.has(from) || members.has(to) || parents.has(to)) { warn.push(e.p + ".kind"); return; }
+        parents.add(from);
+        members.add(to);
       }
       const sign = /[+−-]\s*(?:\d|\.)/.test(str(v.v)) ? "" : str(v.sign);
-      edges.push({ ...e, from, to, kind, label: str(v.label), sign, v: str(v.v),
-        strength: one(["", "weak", "strong"], v.strength) });
+      const edge = { ...e, from, to, kind, label: str(v.label), sign, v: str(v.v),
+        strength: one(["", "weak", "strong"], v.strength) };
+      // 有的旧图把某一组的系数标在入模或输出步骤上。保留原标注，不把它当成流程线的数。
+      if (plain && b && (edge.v || /(?:(?:β|系数)\s*=?|\bb\s*=)\s*[+−-]?[\d.]|^[+−-]?\d*\.\d+$/i.test(edge.label))) {
+        const steps = kind === "stage" || kind === "part" || [a, b].some(n => n.shape === "process" || /回归|拟合|建模|结论|\b(regression|conclusions?)\b/i.test(n.t));
+        const flow = ["研究流程", "系统架构"].includes(raw.type);
+        const variables = /^[XMW]/.test(a.variable) && /^[MY]/.test(b.variable);
+        if (steps || flow && !variables) {
+          const mark = [edge.label, edge.sign, edge.v].filter(Boolean).join(" ");
+          edge.detail = a.t + "与" + b.t + "之间的系数归属不明，请核实原标注“" + mark + "”。";
+          edge.label = edge.sign = edge.v = "";
+        }
+      }
+      edges.push(edge);
     });
     const kept = edges.filter(e => {
-      if (e.kind !== "moderate" || edges.some(q => q.kind !== "moderate" && q.id === e.to)) return true;
+      if (e.kind !== "moderate" || edges.some(q => q.kind !== "moderate" && q.kind !== "part" && q.id === e.to)) return true;
       // 控制项连到检查步骤时，保留归属关系，不能臆造一条被调节的路径。
       if (ids.has(e.to) && e.to !== e.from && ids.get(e.from).role === "control") {
         e.kind = "check"; return true;
@@ -124,7 +146,7 @@
       if (!page || !quote) warn.push(q.p + ".source");
       const words = (q.kind ? [q.label, q.sign, q.v] : [q.variable, q.t, q.sub, ...q.bullets]).filter(Boolean).join(" ");
       const context = !q.kind && nodes.some(n => n !== q && n.t === q.t) ? groups.find(g => g.id === q.group)?.t : "";
-      const symbol = q.kind === "association" || q.kind === "check" ? "—" : q.kind === "both" ? "↔" : "→";
+      const symbol = q.kind === "part" ? "包含" : q.kind === "association" || q.kind === "check" ? "—" : q.kind === "both" ? "↔" : "→";
       const target = q.kind === "moderate" && kept.find(e => e.id === q.to);
       const to = target ? [ids.get(target.from).t, "→", ids.get(target.to).t].join(" ") : ids.get(q.to)?.t;
       const text = q.kind ? [ids.get(q.from).t, symbol, to, words, q.kind === "ns" ? "n.s." : ""].filter(Boolean).join(" ") : [context, q.variable, q.t].filter(Boolean).join(" ");
@@ -1315,6 +1337,11 @@
         const detail = key === "micro" ? n.micro : (key === "variable" || key?.startsWith("bullets.")) && res.texts.some(t => t.p === p);
         out.add(detail ? p : base);
       } else if (k === "edges") {
+        const part = res.parts?.find(e => e.p === base);
+        if (part) {
+          for (const n of res.nodes) if (n.id === part.to) out.add(n.p);
+          continue;
+        }
         // 几条假设合成一条线时，每一条都指到那条线。
         const drawn = res.edges.find(e => e.p === base || e.paths?.includes(base));
         if (drawn) out.add(drawn.p);
@@ -1720,6 +1747,6 @@
     best.candidates = candidates;
     return best;
   }
-  root.AtlasFrame = { render, locate, score };
+  root.AtlasFrame = { render, locate, score, read };
   if (typeof module !== "undefined") module.exports = root.AtlasFrame;
 })(typeof window !== "undefined" ? window : globalThis);

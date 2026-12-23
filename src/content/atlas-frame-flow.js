@@ -58,7 +58,13 @@
         result.warnPaths.push(d.target);
       }
     }
-    const changes = [...checked.fixes, ...result.fixes].map(f => ({ ...f, target: remap(f.path) }));
+    const read = Q.measured(source);
+    if (!again) for (const f of read) {
+      const e = result.raw.edges[+f.path.split(".")[1]];
+      e.kind = "ns";
+      e.sign = "";
+    }
+    const changes = [...checked.fixes, ...result.fixes].map(f => ({ ...f, target: remap(f.path) })).concat(read);
     if (!again) {
       if (dropped.size && raw.lessonPaths) result.raw.lessonPaths = list(raw.lessonPaths).map(remap);
       Object.assign(raw, result.raw);
@@ -67,5 +73,10 @@
       warn: result.warn, warnPaths: result.warnPaths.map(remap), evidence, skipped: checked.skipped + result.skipped + advice.skipped };
   }
 
-  root.AtlasFrameFlow = { types: Q.types, build, check };
+  function render(raw, options) {
+    const engine = raw.look === "art" ? root.AtlasDraw : raw.look === "plain" ? root.AtlasPlain : root.AtlasFrame;
+    return engine.render(raw, options);
+  }
+
+  root.AtlasFrameFlow = { types: Q.types, build, check, render };
 })(typeof window !== "undefined" ? window : globalThis);

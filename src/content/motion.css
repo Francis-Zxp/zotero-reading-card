@@ -10,9 +10,15 @@
 
 /* 菜单从按钮那一侧展开；反馈条、小条、读图框从下面浮上来 */
 .rc[data-rc-motion="rich"] .rc-menu { animation: rc-pop 160ms var(--rc-out); }
-.rc[data-rc-motion="rich"] :is(.rc-feed, .rc-toast, .rc-dock-connect, .rc-fig-tray, .rc-suggestion) { animation: rc-ai-rise 220ms var(--rc-out) backwards; }
-.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(2) { animation-delay: 40ms; }
-.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(3) { animation-delay: 80ms; }
+.rc[data-rc-motion="rich"] :is(.rc-feed, .rc-toast, .rc-dock-connect, .rc-fig-tray) { animation: rc-ai-rise 220ms var(--rc-out) backwards; }
+.rc[data-rc-motion="rich"] .rc-latest { animation: rc-ai-rise 160ms var(--rc-out); }
+.rc[data-rc-motion="rich"] :is(.rc-chat-act.fresh > button, .rc-suggestion) { animation: rc-ai-rise 200ms cubic-bezier(.22,1,.36,1) backwards; }
+.rc[data-rc-motion="rich"] .rc-chat-act.fresh > :nth-child(2) { animation-delay: 45ms; }
+.rc[data-rc-motion="rich"] .rc-chat-act.fresh > :nth-child(3) { animation-delay: 90ms; }
+.rc[data-rc-motion="rich"] .rc-suggestion { animation-delay: 135ms; }
+.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(2) { animation-delay: 180ms; }
+.rc[data-rc-motion="rich"] .rc-suggestion:nth-child(3) { animation-delay: 225ms; }
+.rc[data-rc-motion="rich"] .rc-chat-act { transition: opacity 150ms; }
 
 /* 核对过：勾是一笔画出来的 */
 .rc[data-rc-motion="rich"] .rc-ok[data-ring="done"] .rc-ok-ck path,
@@ -32,6 +38,21 @@
 /* AI 在读、在写 */
 .rc-q.reading > .rc-qh > .rc-no { color: var(--rc-ai); }
 .rc[data-rc-motion="rich"] .rc-turn.rc-ai-in { animation: rc-ai-rise var(--d2) var(--rc-out); }
+.rc[data-rc-motion="rich"] .rc-chat-meta .rc-orb { transition: transform 260ms var(--rc-out); }
+.rc[data-rc-motion="rich"] .rc-chat-meta.busy[data-rc-visible="1"] .rc-orb { animation: rc-wake 1.4s cubic-bezier(.45,0,.55,1) infinite; }
+@keyframes rc-wake { 0%, 100% { transform: scale(.92); } 50% { transform: scale(1.08); } }
+.rc[data-rc-motion="rich"] .rc-chat-meta.busy[data-rc-visible="1"] .rc-ai-st-t::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 28%, color-mix(in srgb, var(--rc-stage) 35%, transparent), transparent 72%);
+  animation: rc-shimmer 2.2s linear infinite;
+}
+.rc-chat-intro .rc-orb:not([data-rc-visible="1"]) *,
+.rc-chat-intro .rc-orb:not([data-rc-visible="1"]) *::before,
+.rc-chat-intro .rc-orb:not([data-rc-visible="1"]) *::after,
+.rc-chat-meta:not(.busy[data-rc-visible="1"]) .rc-orb *,
+.rc-chat-meta:not(.busy[data-rc-visible="1"]) .rc-orb *::before,
+.rc-chat-meta:not(.busy[data-rc-visible="1"]) .rc-orb *::after,
+.rc[data-rc-hidden] *, .rc[data-rc-hidden] *::before, .rc[data-rc-hidden] *::after { animation-play-state: paused !important; }
 .rc[data-rc-motion="rich"] .rc-skeleton i { position: relative; overflow: hidden; }
 .rc[data-rc-motion="rich"] .rc-skeleton[data-rc-visible="1"] i::after {
   content: ""; position: absolute; inset: 0;
@@ -64,18 +85,20 @@
 @keyframes rc-ai-blink { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
 
 /* 动效档位只影响本插件。克制只留淡入淡出，关闭时立即切到最终状态。 */
-.rc[data-rc-motion="subtle"] :is(.rc-menu, .rc-feed, .rc-toast, .rc-dock-connect, .rc-harvest.fresh, .rc-turn.rc-ai-in, .rc-nt.open > .rc-nt-b, .rc-s-ed, .rc-s-list) {
+.rc[data-rc-motion="subtle"] :is(.rc-menu, .rc-feed, .rc-toast, .rc-dock-connect, .rc-harvest.fresh, .rc-turn.rc-ai-in, .rc-nt.open > .rc-nt-b, .rc-s-ed, .rc-s-list, .rc-latest, .rc-chat-act.fresh, .rc-suggestion) {
   animation: rc-ai-fade 120ms ease-out;
 }
-.rc[data-rc-motion="subtle"] .rc-ring { animation: none !important; }
-.rc[data-rc-motion="subtle"] .rc-list > .rc-q { transition-duration: var(--d1); }
-.rc[data-rc-motion="subtle"] :is(.rc-btn, .rc-ico, .rc-title, .rc-ring, .rc-s-chev, .rc-s-knob), .rc[data-rc-motion="subtle"] .rc-rail-i::before, .rc[data-rc-motion="subtle"] .rc-rail-i::after { transition: none; }
+.rc[data-rc-motion="subtle"] :is(.rc-ring, .rc-live, .rc-orb, .rc-orb *), .rc[data-rc-motion="subtle"] .rc-orb *::before, .rc[data-rc-motion="subtle"] .rc-orb *::after { animation: none !important; }
+.rc[data-rc-motion="subtle"] *, .rc[data-rc-motion="subtle"] *::before, .rc[data-rc-motion="subtle"] *::after { transition: none !important; }
+.rc[data-rc-motion="subtle"] :is(.rc-list > .rc-q, .rc-qmore, .rc-figv-ov, .morph:not(.start) .rc-drawer),
+.rc[data-rc-motion="subtle"] .rc-bar::after,
+.rc[data-rc-motion="subtle"] :is(.rc-q:not(.active), .morph:not(.start) > .rc-sheet, .rc-send)::before { transition: opacity 120ms !important; }
 .rc[data-rc-motion="off"], .rc[data-rc-motion="off"] *, .rc[data-rc-motion="off"] *::before, .rc[data-rc-motion="off"] *::after {
   animation: none !important;
   transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .rc, .rc *, .rc *::before, .rc *::after {
+  .rc:not([data-rc-motion="subtle"]), .rc:not([data-rc-motion="subtle"]) *, .rc:not([data-rc-motion="subtle"]) *::before, .rc:not([data-rc-motion="subtle"]) *::after {
     animation: none !important;
     transition: none !important;
   }
