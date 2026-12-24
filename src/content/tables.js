@@ -3,7 +3,8 @@ var RCTables = (() => {
   "use strict";
   const title = /^(table|表|표)\s*([A-Z]?\d+(?:[.-]\d+)*|[IVXLCDM]+)(?![A-Z0-9])/i;
   const mention = /^(?:shows?|lists?|reports?|presents?|summari[sz]es?|provides?|compares?|illustrates?|displays?|gives?|describes?|contains?|is|was|and|in|for|we)\b|^(?:所示|显示|列出|给出|中的|に示|[的为をでは]|에서|은|는)/i;
-  const note = /^(?:(?:notes?|sources?|notation)(?:\(s\))?\s*[.：:]|【?注(?:[】.:：\s]|$)|資料|출처|주[:：]|[*∗†‡\ufffd]+\s*(?:[:：]|p\s*[<=]|[a-z])|ANOVA:|[a-z][\w.-]* indicates\b|(?:values|data) are (?:mean|median|n\s*\(|presented|shown|expressed)|\(?continued(?: on next page)?\s*\)?$)/i;
+  const says = /^(?:highlights|categori[sz]es|confirms|includes|outlines|demonstrates|indicates|depicts|reveals|offers|explains|specifies)\b|^[a-z]{4,}s\s+(?:the|an?|our|all|some|how|that|which|these|both|each|several|two|three)\b/;
+  const note = /^(?:(?:notes?|sources?|notation)(?:\(s\))?\s*[.：:]|【?注(?:[】.:：\s]|$)|資料|출처|주[:：]|[*∗†‡□\ufffd]+\s*(?:[:：]|p\s*[<=]|[a-z])|ANOVA:|[a-z][\w.-]* indicates\b|(?:values|data) are (?:mean|median|n\s*\(|presented|shown|expressed)|\(?continued(?: on next page)?\s*\)?$)/i;
   const number = /^[<>=≤≥±+−\-\u0001\ufffd]?\s*\.?\d/;
   const mid = b => (b.x + b.r) / 2;
   const text = row => row.cells.map(b => b.s).join(" ");
@@ -14,7 +15,7 @@ var RCTables = (() => {
     const t = s.trim().normalize("NFKC"), m = t.match(title);
     if (!m) return "";
     const rest = t.slice(m[0].length).trim();
-    if (mention.test(rest) || /^(?:[)）]|['’]s\b|below\b|above\b|是|为)/i.test(rest)) return "";
+    if (mention.test(rest) || says.test(rest) || /^(?:[)）]|['’]s\b|below\b|above\b|是|为)/i.test(rest)) return "";
     // 表号结束了上一句话，同一行接着出现主谓句或倒装句。
     if (/^\.\s+(?:(?:we|they|this|it)\s+|not only\s+(?:did|do|does|is|are|was|were|can|has|have)\b)/i.test(rest)) return "";
     return m[1] + " " + m[2];
@@ -24,12 +25,14 @@ var RCTables = (() => {
   function pieces(line, i, cs, turn) {
     const h = line.fh, out = [], origin = cs[0].x0;
     let b, space = false;
-    for (const c of cs) {
+    for (const [k, c] of cs.entries()) {
       if (/\s/.test(c.c)) { space = true; continue; }
       const x = turn ? line.base + c.x0 - origin : c.x0, r = x + c.x1 - c.x0;
       let ch = c.c;
       // U+FFFD 本身不是负号。只认这种数学字体的宽、矮字框，且下文还要验证数字位置。
       if (ch === "\ufffd" && Math.abs((r - x) / h - .77) < .04 && Math.abs((c.y1 - c.y0) / h - .9) < .05) ch = "\u0001";
+      // 脚注星号常用没登记的字体，读出来是 U+FFFD。后面不挨着数字就不会改变数值，写成 □ 照常归格；挨着数字的可能是负号或小于号，仍算认不出。
+      if (ch === "\ufffd" && !/^[\s.]*\d/.test(cs.slice(k + 1, k + 5).map(d => d.c).join(""))) ch = "□";
       // 出版社的等号字形宽而矮，且位于括号中的统计量或表注缩写之后。普通的数字 5 原样留着。
       if (ch === "5" && space && r - x > .78 * h && c.y1 - c.y0 < .8 * h &&
           (/\([nNM]\s*$/.test(b?.s) || (note.test(b?.s) && /\b[A-Z]{2,}$/.test(b.s)))) ch = "=";
@@ -97,7 +100,8 @@ var RCTables = (() => {
           last.s += (b.x - last.r > .18 * row.h ? " " : "") + b.s;
           last.r = b.r;
           last.ids = [...last.ids || [last.i], b.i];
-        } else merged.push({ ...b });
+          last.parts.push(b);
+        } else merged.push({ ...b, parts: [b] });
       }
       row.cells = merged;
     }
@@ -819,6 +823,39 @@ var RCTables = (() => {
     return [pipe(rows[0]), pipe(rows[0].map(() => "---")), ...rows.slice(1).map(pipe)].join("\n");
   }
 
+  // 行列拿不准时的底线：每个词组按它在纸上的左右位置排开，同一横坐标的永远落在同一列字符上。只挪空白，不丢字、不判断归哪一格。
+  function layout(rows) {
+    const boxes = rows.flatMap(r => r.cells), left = Math.min(...boxes.map(b => b.x)), q = .3 * median(rows.map(r => r.h));
+    const at = b => Math.round((b.x - left) / q), stop = [];
+    for (const r of rows) for (const [j, b] of r.cells.entries()) if (j) (stop[at(b)] ||= []).push([at(r.cells[j - 1]), r.cells[j - 1].s.length + 2]);
+    const col = [0], n = Math.max(...boxes.map(at));
+    for (let k = 1; k <= n; k++) col[k] = Math.max(col[k - 1], ...(stop[k] || []).map(([p, w]) => p < k ? col[p] + w : 0));
+    return rows.map(r => r.cells.reduce((s, b) => (s && s.length >= col[at(b)] ? s + "  " : s.padEnd(col[at(b)])) + b.s, "").trimEnd()).join("\n");
+  }
+
+  // 整行的字都排进去了，原行才拿走。同一行号里还有别的字时原行照留，宁可重复。
+  function whole(boxes, rows) {
+    const need = new Map(), got = new Set(rows.flatMap(r => r.cells.flatMap(b => b.parts || [b])));
+    for (const b of boxes) for (const id of b.ids || [b.i]) need.set(id, (need.get(id) ?? true) && got.has(b));
+    return [...need].filter(x => x[1]).map(x => x[0]).sort((a, b) => a - b);
+  }
+
+  // 从表题往下（或往上）一直取到下一张图表、连着的正文或一大片空白。取多了只是多带几行正文，取少了的行仍留在原处。
+  const prose = r => r && r.cells.length === 1 && r.cells[0].s.length > 45 && !/\d\s+[<−-]?\.?\d+(?:\.\d+)?\s+[<−-]?\.?\d/.test(r.cells[0].s);
+  function reach(rows, at, dir) {
+    const out = [], base = rows[at].h;
+    let wide = 0;
+    for (let k = at + dir, prev = rows[at]; rows[k]; prev = rows[k], k += dir) {
+      const r = rows[k], s = text(r);
+      if (label(s) || /^(?:fig(?:ure)?\.?\s*\d|[图図]\s*\d)/i.test(s) || Math.abs(prev.y - r.y) > (out.length ? 4.5 : 5.5) * Math.max(base, prev.h)) break;
+      if (wide >= 2 && prose(r) && prose(rows[k + dir]) && !rows.slice(Math.max(0, Math.min(k, k + 6 * dir)), Math.max(k, k + 6 * dir) + 1).some(x => x.cells.length > 2)) break;
+      if (r.cells.length > 1) wide++;
+      out.push(r);
+    }
+    while (out.length && prose(out.at(-1)) && out.at(-1).h > 1.04 * median(out.map(r => r.h))) out.pop();
+    return dir < 0 ? out.reverse() : out;
+  }
+
   // 每个原行号只能整行替换。逐字符清点次数，换行和分列允许改变原先的阅读顺序。
   function inventory(s) {
     return [...s.replace(/\s/g, "").replace(/[\u0001−]/g, "-")].sort().join("");
@@ -827,7 +864,7 @@ var RCTables = (() => {
   function find(P) {
     const lines = P.lines.map(() => []);
     for (const ch of P.chars) lines[ch.line].push(ch);
-    const result = [];
+    const result = [], again = new Map();
     const cache = new Map();
     for (const [i, cs] of lines.entries()) {
       const raw = cs.map(c => c.c).join("").trim();
@@ -836,6 +873,10 @@ var RCTables = (() => {
       if (!name) continue;
       if (/^table\s*[A-Z0-9.]+\.$/i.test(raw) && i && /\b(in|see|of|from|as|appendix\s+\w+,)\s*$/i.test(lines[i-1].map(c => c.c).join("")) &&
           Math.abs(P.lines[i - 1].base - P.lines[i].base) < 1.6 * P.lines[i].fh) continue;
+      // “…were also presented in / Table 1. Pylorus preserving…”：上一行没说完，表号只是句子的一部分。
+      const p = P.lines[i - 1], l = P.lines[i];
+      if (p && !p.odd && !l.odd && Math.abs(p.fh - l.fh) < .04 * l.fh && p.base - l.base > .8 * l.fh && p.base - l.base < 1.6 * l.fh &&
+          /[a-z,]\s+(?:in|see|of|from|as|by|with|and|to)\s*$/.test(lines[i - 1].map(c => c.c).join(""))) continue;
       // 横放的文字段在 airDoc 中各自成行：基线是横坐标，段首 x 是行距方向，段内宽度仍然有效。
       const turn = !!P.lines[i].odd && P.lines.filter(l => l.odd).length > P.lines.length / 2;
       if (!cache.has(turn)) cache.set(turn, lines.flatMap((v, k) =>
@@ -874,6 +915,15 @@ var RCTables = (() => {
       const indexes = [...ids].sort((a, b) => a - b);
       const y0 = Math.min(...indexes.map(k => P.lines[k].y0)), y1 = Math.max(...indexes.map(k => P.lines[k].y1));
       const caption = captions.map(text).join(" ");
+      const loose = () => {
+        const down = reach(rows, at, 1), up = reach(rows, at, -1), wide = r => r.filter(x => x.cells.length > 1).length;
+        const mine = new Set([...body, ...notes]);
+        const more = wide(down) >= 2 || wide(down) >= wide(up) ? down : up;
+        const all = (wide(more) >= wide([...mine]) ? more : [...new Set([...more, ...mine])]).filter(r => !captions.includes(r)).sort((a, b) => b.y - a.y);
+        // 一行只有一个词组的表（问卷、清单）也算有内容。
+        if (wide(all) < 2 && all.filter(r => !prose(r)).length < 4) return;
+        return { text: layout(all), lines: whole(boxes, all.concat(captions)), caption };
+      };
       const table = { label: name, caption, y0, y1, lines: indexes, rows: [], head: 0, note: notes.map(text).join("\n"), md: "", sure: false };
       const g = grid(body, caption);
       // rows 保留原图左上格，原文核对只数一次。仅在给 AI 的副本展开已验证的组名。
@@ -897,7 +947,17 @@ var RCTables = (() => {
         if (inventory(source) !== inventory(caption + g.rows.flat().join("") + table.note)) table.reason = "原文字符没有逐一归格";
         else Object.assign(table, g, { md: markdown(printed, g.head), sure: true });
       }
+      // 文字层叠了两份时两份的字会粘在一起，按原文一行一行给反而清楚。
+      if (/^字符重叠/.test(table.reason || "")) table.twice = true;
+      else if (!table.sure && !(table.loose = loose())) {
+        // 没有一行字可排：表题落在页尾时表在下一页，其余的是一张图片。
+        const foot = P.view[1] + .18 * (P.view[3] - P.view[1]);
+        if (reach(rows, at, 1).filter(r => !captions.includes(r) && !prose(r)).length > 1) table.plain = true;
+        else if (!turn && a.y < foot) table.next = true;
+        else table.image = true;
+      }
       result.push(table);
+      again.set(table, loose);
     }
     // 同一页的重复文字层可能印了两次相同表题。分处两地的同号真表仍要保留，one 不能猜。
     const unique = result.filter((t, i) => !result.some((u, j) => i !== j && u.label === t.label &&
@@ -906,9 +966,25 @@ var RCTables = (() => {
     for (const t of unique) if (unique.some(u => u !== t && u.lines.some(i => t.lines.includes(i)))) {
       t.sure = false;
       t.reason = "两张表的范围重叠";
+      // 两张表都认领了同一片数据，归格结果不可信。各自从自己的表题重新往下取，按位置排开。
+      t.loose ||= again.get(t)() || { text: [t.md, t.note].filter(Boolean).join("\n"), lines: t.lines, caption: t.caption };
       t.md = "";
     }
     return unique;
+  }
+
+  // 表题印在上一页末尾、表从这一页开头接着排。
+  function top(P, caption) {
+    const lines = P.lines.map(() => []);
+    for (const ch of P.chars) lines[ch.line].push(ch);
+    const turn = P.lines.filter(l => l.odd).length > P.lines.length / 2;
+    const boxes = lines.flatMap((v, k) => v.length && !turn === !P.lines[k].odd ? pieces(P.lines[k], k, v, turn) : []), rows = baselines(boxes);
+    const from = rows.findIndex(r => r.cells.length > 1 && r.cells.length + (rows[rows.indexOf(r) + 1]?.cells.length || 0) > 4);
+    // 页眉可以是一两行长句，连着三行就是正文了。
+    if (from < 0 || from > 6 || rows.slice(0, from).filter(prose).length > 2 || rows.slice(0, from).some(r => label(text(r)))) return;
+    const body = [rows[from], ...reach(rows, from, 1)];
+    if (body.filter(r => r.cells.length > 1).length < 3) return;
+    return { text: layout(body), caption, lines: whole(boxes, body) };
   }
 
   function one(P, name) {
@@ -917,5 +993,5 @@ var RCTables = (() => {
     const matches = find(P).filter(t => key(t.label) === id);
     return matches.length === 1 ? matches[0] : null;
   }
-  return { find, one };
+  return { find, one, top };
 })();

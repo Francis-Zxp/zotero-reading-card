@@ -1,6 +1,6 @@
-@import url("base.css?v=1.9.2");
-@import url("orb.css?v=1.9.2");
-@import url("motion.css?v=1.9.2");
+@import url("base.css?v=1.9.3");
+@import url("orb.css?v=1.9.3");
+@import url("motion.css?v=1.9.3");
 /* 只给 Zotero 这一份：它把插件的样式倒着插进设置窗口，交给它四份，底样就排到最后去了。
    设置页（Zotero 设置 → 读论文提问卡）。从上到下一栏：节名写在上面，一节一张白卡，一行一件事。
    左边只有一条线（节名、每行的名字、输入框都从卡里 16 px 起），右边只有一条线（值、开关、按钮）。

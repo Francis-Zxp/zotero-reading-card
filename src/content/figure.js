@@ -553,6 +553,53 @@ var RCFig = {
     if (r.finish === "length") throw Object.assign(new Error(o.max ? "回答达到上限，没写完。请缩小框选范围。" : "读图回答达到上限，没写完。请分块框选，或在文字模型的“更多设置”里调大“最长回复”再试。"), { rcKind: "fig-length" });
     return r;
   },
+  /* 1.9.3：有的 PDF 把表格做成图片，文字层里只有标题。把那一页画出来请看图模型抄成表，每张只读一次，结果存在本机 */
+  tableFile(att) {
+    return PathUtils.join(ReadingCard.airDir("图片表格"), `${att.libraryID}_${att.key}.json`);
+  },
+  async tableShot(att, doc, i, t) {
+    const file = this.tableFile(att), id = [doc.fp, i, t.label].join("|");
+    const old = await IOUtils.readJSON(file).catch(() => ({}));
+    return { file, id, t, md: old[id], url: old[id] ? "" : await doc.shot(i) };
+  },
+  // 返回和 list 一样长的数组：读出来的是整段文字，没读出来的是空。一次最多同时读 3 张。
+  // 最多让提问等 60 秒，没读完的在后台接着读：读完存好，并放进 late，下一句追问时补给 AI。
+  async readTables(list, stopped, on, late = []) {
+    const out = list.map(() => ""), left = [...list.keys()], cfg = this.snap(), model = this.vmodel();
+    const wrap = (t, md) => `【${t.label}｜看图读出的表格】\n\n${md}\n\n原表是图片，数字由看图模型抄录，引用前请对一眼原图。`;
+    const busy = (this._tables = this._tables || new Map()); // 正在读的：再问一次时接着等，不重复发图
+    let done = 0, over = false;
+    const work = async () => {
+      for (let k; (k = left.shift()) !== undefined && !(stopped && stopped()); ) {
+        const { t, shot } = list[k];
+        if (!shot) continue;
+        if (shot.md) { out[k] = wrap(t, shot.md); continue; }
+        const read = async () => {
+          const r = await this.see(shot.url, `这是论文的一页。把标题是“${(t.caption || t.label).slice(0, 160)}”的那张表逐格抄成 Markdown 表格。\n文字照原文语言抄，数字照原样抄，不翻译，不换算，不补全。合并格的内容写在左上那一格，其余留空。看不清的格写“?”。表注写在表格下面。\n只回表格和表注。这一页没有这张表就只回 NONE。`, { model, cfg });
+          const md = String(r.text || "").replace(/^\s*```\w*\n|\n```\s*$/g, "").trim();
+          if ((md.match(/^\s*\|.*\|\s*$/gm) || []).length < 3) return "";
+          // 连着读几张时一张一张存，读进来的旧结果不丢。
+          await (this._saving = (this._saving || Promise.resolve()).then(async () => {
+            const old = await IOUtils.readJSON(shot.file).catch(() => ({}));
+            await IOUtils.makeDirectory(ReadingCard.airDir("图片表格"), { createAncestors: true, ignoreExisting: true });
+            await IOUtils.writeUTF8(shot.file, JSON.stringify({ ...old, [shot.id]: md }), { tmpPath: shot.file + ".tmp" });
+          }).catch((e) => Zotero.logError(e)));
+          return md;
+        };
+        if (!busy.has(shot.id)) busy.set(shot.id, read().catch((e) => Zotero.logError(e)).finally(() => busy.delete(shot.id)));
+        const md = await busy.get(shot.id);
+        if (md && over) late.push(wrap(t, md));
+        else if (md) out[k] = wrap(t, md);
+        if (on && !over) on(++done, list.length);
+      }
+    };
+    const all = Promise.all([work(), work(), work()]);
+    if (on && list.some((x) => x.shot?.url)) on(0, list.length);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000 && !(stopped && stopped()) && !(await Promise.race([all.then(() => true), Zotero.Promise.delay(300)])));
+    over = true;
+    return out.slice();
+  },
   // 模型回的字里拿出 JSON（可能包在代码块里、前后有话）
   json(text) {
     const t = String(text || "");

@@ -506,7 +506,7 @@ var RCAtlas = {
         if (Date.now() - said < 200 && i < n) return;
         said = Date.now();
         step({ text: `读全文，${i} / ${n} 页…` });
-      });
+      }, true);
       if (p.err) throw Object.assign(new Error(p.err), { rcKind: "paper" });
       const pages = [];
       const source = p.source ?? p.text;

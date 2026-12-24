@@ -64,7 +64,7 @@
 “用黄色标出研究目的，用蓝色标出方法”。AI 找到原句就标进 PDF，下面列出原句、中文意思和页码，点一行翻过去，一下能撤销。问“在什么位置”就只列原句，先不动 PDF。表格里的数也能标，要一字不差才标。
 <br><br>
 <strong>表格按行列读</strong><br>
-PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回去再发给 AI，拿不准的保留原文并说明。
+PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回去再发给 AI，拿不准的按原页的位置排开并说明。表是图片时，由你选的看图模型来读。
 <br><br>
 <strong>原文和页码一起进来</strong><br>
 在 PDF 里选中一句，点题号就贴进卡片。画过的高亮按颜色归到对应的题，点一下填进去。
@@ -109,7 +109,7 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 
 ### 需要什么
 
-- **Zotero 7 到 11**。1.9.2 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
+- **Zotero 7 到 11**。1.9.3 在 Zotero 10 和 Zotero 11 上都从头到尾测过。
 - **插件界面为中文**。不接 AI 也可以读论文、填卡和导出。
 
 ## 自动更新
@@ -162,7 +162,7 @@ You close a paper and realize you can’t explain what the authors found. **Read
 
 ### Installation
 
-Works with **Zotero 7 to 11** (1.9.2 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
+Works with **Zotero 7 to 11** (1.9.3 was tested from end to end on Zotero 10 and Zotero 11). The plugin interface is in **Chinese**. AI is optional.
 
 1. Download the latest `reading-card-<version>.xpi` from [Releases](https://github.com/Francis-Zxp/zotero-reading-card/releases/latest).
 2. In Zotero, go to **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, select the downloaded file and confirm.

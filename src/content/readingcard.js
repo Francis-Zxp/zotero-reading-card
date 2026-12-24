@@ -8619,6 +8619,25 @@ var ReadingCard = {
     P.rotate = Number(page.rotate) || 0;
     return P;
   },
+  // 把一页画成图，给看图模型读没有文字层的表。画布和参数都建在阅读器自己的窗口里，pdf.js 才认。
+  async airShot({ reader, pdf }, i) {
+    const win = reader._internalReader._primaryView._iframeWindow;
+    const page = this.airRaw(await pdf.getPage(i + 1));
+    const view = (scale) => this.airRaw(page.getViewport(Components.utils.cloneInto({ scale }, win)));
+    const one = view(1), viewport = view(2000 / Math.max(one.width, one.height));
+    const canvas = this.airRaw(win.document.createElement("canvas"));
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const opt = this.airRaw(Components.utils.cloneInto({}, win));
+    // 按打印的方式画：平常的画法靠屏幕刷新推进，标签页在后台时一直不动。
+    Object.assign(opt, { canvas, canvasContext: canvas.getContext("2d"), viewport, background: "#fff", intent: "print" });
+    const task = this.airRaw(page.render(opt)), done = await Promise.race([task.promise.then(() => true), Zotero.Promise.delay(10000)]);
+    if (!done) {
+      task.cancel();
+      throw new Error("第 " + (i + 1) + " 页 10 秒没画出来");
+    }
+    return String(canvas.toDataURL("image/png"));
+  },
   airRaw(o) {
     try {
       return o && o.wrappedJSObject ? o.wrappedJSObject : o;
@@ -8712,7 +8731,7 @@ var ReadingCard = {
       for (const i of list) if (i >= 0 && i < n && !c.pages.has(i)) c.pages.set(i, await this.airPage(pdf, i));
     };
     const pm = { n, labels: c.labels, zot: this.airZot(att, c.readerLabels || c.labels), printed: null };
-    const doc = { n, opened: R.opened, tabID: R.tabID, pm, page: (i) => c.pages.get(i) || null };
+    const doc = { n, fp, opened: R.opened, tabID: R.tabID, pm, page: (i) => c.pages.get(i) || null, shot: (i) => this.airShot(R, i) };
     if (lazy) {
       await load([...Array(Math.min(12, n)).keys()]);
       pm.printed = RCAir.printedOffset([...c.pages.values()]);
