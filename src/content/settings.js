@@ -77,7 +77,7 @@ var RCSet = {
     input.id = id;
     const err = E("div", { class: "rc-s-ferr", role: "alert", hidden: true, id: id + "-e" });
     const h = E("div", { class: "rc-s-fh", text: hint || "", hidden: !hint });
-    const f = E("div", { class: "rc-s-f" }, E("label", { class: "rc-s-fl", for: id, text: label }), E("div", { class: "rc-s-fc" }, E("div", { class: "rc-s-fi" }, input, side || null), h, err, ...after));
+    const f = E("div", { class: "rc-s-f" }, E("label", { class: "rc-s-fl", for: id, text: label }), E("div", { class: "rc-s-fc" }, E("div", { class: "rc-s-fi" }, input._box || input, side || null), h, err, ...after));
     input._err = err;
     input._hint = h;
     input._f = f;
@@ -85,12 +85,6 @@ var RCSet = {
   },
   input(view, cls, attrs) {
     return this.E(view, "input", { class: "rc-input rc-s-in " + cls, spellcheck: "false", autocomplete: "off", ...attrs });
-  },
-  // 密码框不再自己加“看一眼”按钮：Zotero（Firefox）的密码框里自己有一个（两个眼睛很难看）。留一个空壳，调用的地方不用改
-  peek(view) {
-    const x = this.E(view, "span", { class: "rc-s-nopeek", hidden: true });
-    x._sync = () => {};
-    return x;
   },
   ferr(input, msg) {
     if (!input || !input._err) return;
@@ -165,7 +159,7 @@ var RCSet = {
       const host = view.doc.getElementById("rc-prefs-body");
       if (!host?.isConnected) continue;
       if (Object.values(s.run).some(Boolean) || s.pick?.btn.disabled || s.vPick?.btn.disabled) return "正在测试或保存设置";
-      if (this.dirtyText(view) || (s.vModel && this.dirtyVision(view)) || s.mToken?.value.trim() ||
+      if (this.dirtyText(view) || (s.vModel && this.dirtyVision(view)) || s.mToken?.fresh() ||
           (s.tpEd && !s.tpEd.hidden && s.tpIn.value.trim() !== ReadingCard.topic())) return "设置页有未保存的内容";
       const a = view.doc.activeElement;
       if (a && host.contains(a) && /^(input|textarea)$/.test(a.localName)) return "正在填写设置";
@@ -174,11 +168,11 @@ var RCSet = {
   },
   build(view, host) {
     const E = (...a) => this.E(view, ...a);
-    view.s = { open: null, run: {}, seq: { text: 0, vision: 0 }, tok: false, keyText: false, keyV: false, loaded: false };
+    view.s = { open: null, run: {}, seq: { text: 0, vision: 0 }, tok: false, keyText: undefined, keyV: undefined, keyL: undefined, loaded: false }; // undefined：还没读到
     host.classList.add("main-section");
     // 只换我们自己的几节，Zotero 插的 h1 留着
     for (const n of [...host.children]) if (n.tagName && n.tagName.toLowerCase() !== "h1") n.remove();
-    host.append(this.secAI(view), this.secAppearance(view), this.secCard(view), this.secUpdate(view), this.secAbout(view));
+    host.append(...[this.secAI(view), this.secListen(view), this.secAppearance(view), this.secCard(view), this.secUpdate(view), this.secAbout(view)].filter(Boolean));
     RCView.bindTips(view, host);
     const refresh = () => this.paintAppearance(view);
     RCTheme.attach(host, refresh);
@@ -194,7 +188,12 @@ var RCSet = {
     }
     const win = view.doc.defaultView;
     // 别处改了（卡片菜单换了交给 AI 的方式、研究题目……）：回到这个窗口时重画
-    const onFocus = () => !view.dead && this.paint(view, true);
+    // 连接在卡片里换过了：这一页没有改到一半的字，就跟着换成新的
+    const onFocus = () => {
+      if (view.dead) return;
+      if (view.s.base && view.s.rev !== RCAI.trev() && view.s.form === this.formKey(view)) this.fillText(view), this.fillVision(view);
+      this.paint(view, true);
+    };
     win.addEventListener("focus", onFocus);
     win.addEventListener("unload", () => win.removeEventListener("focus", onFocus), { once: true });
     if (RCAI.cfg().ok) ReadingCard.setPref("ai.ever", true); // 1.5.1 升级上来、已经连着的：也算“连上过”
@@ -218,7 +217,7 @@ var RCSet = {
   },
   onSearch(view, term) {
     const s = view.s;
-    const has = (el) => !!el && el.textContent.toLowerCase().includes(term.toLowerCase());
+    const has = (el) => !!el && ((el.dataset?.words || "") + el.textContent).toLowerCase().includes(term.toLowerCase()); // 听读那两块展开时才画，先按 data-words 找
     if (!term) {
       const k = s._beforeSearch;
       if (!k) return;
@@ -229,9 +228,9 @@ var RCSet = {
       return;
     }
     if (!s._beforeSearch) s._beforeSearch = { open: s.open, adv: !s.adv.hidden, tg: !s.tgList.hidden };
-    const role = has(s.edText) ? "text" : has(s.edVision) ? "vision" : has(s.edTable) ? "table" : null;
+    const role = has(s.edText) ? "text" : has(s.edVision) ? "vision" : has(s.edTable) ? "table" : has(s.edVoice) ? "voice" : has(s.edScript) ? "script" : null;
+    if (role === "text" && has(s.adv)) this.adv(view, true); // 先摊开里面的，外面一次长到位
     if (role && s.open !== role) this.openEd(view, role, false);
-    if (role === "text" && has(s.adv)) this.adv(view, true);
     if (has(s.tgList)) this.openTarget(view, true);
   },
   // 重画总览和各行（refresh：再读一次密码库里有没有密钥、令牌）
@@ -241,10 +240,21 @@ var RCSet = {
       const pseq = (view.s.pseq = (view.s.pseq || 0) + 1);
       const c = RCAI.cfg();
       const vb = RCFig.vbase ? RCFig.vbase() : "";
+      const voice = view.s.rVoice ? RCListen.usable().catch(() => false) : null; // 朗读桥没开时要等两秒才知道，下面几行不等它
       const [a, b, t] = await Promise.allSettled([c.base ? RCAI.key(c.base) : "", vb ? RCAI.key(vb, "v") : "", typeof RCMinerU !== "undefined" ? RCMinerU.token() : ""]);
       if (view.dead || pseq !== view.s.pseq) return; // 后面又刷新过：这次的结果过期了
+      // 存着的放进格子里，显示成圆点。正在填新的、地址已经改成别的，就不动
+      const show = (input, r, here) => { if (r.status === "fulfilled" && here && !input.fresh() && input._kept !== (r.value || "")) input.keep(r.value); };
+      show(view.s.key, a, this.norm(view.s.base.value) === this.norm(c.base));
+      show(view.s.vKey, b, !vb || this.norm(view.s.vBase.value) === this.norm(vb)); // 没有“另一个服务”了，它的密钥也删了：不再显示
+      show(view.s.mToken, t, true);
       view.s.keyText = a.status === "fulfilled" ? !!a.value : null;
       view.s.keyV = b.status === "fulfilled" ? !!b.value : null;
+      voice?.then((on) => {
+        if (view.dead || pseq !== view.s.pseq) return;
+        view.s.keyL = !!on;
+        this.paintRows(view);
+      });
       view.s.tokErr = t.status !== "fulfilled";
       if (!view.s.tokErr) view.s.tok = !!t.value;
       view.s.loaded = true;
@@ -266,47 +276,59 @@ var RCSet = {
   },
 
   /* ---------- 第一节：AI 与模型 ---------- */
+  // 一行：做什么、现在用什么、能不能用。点一下在下面展开它的编辑区
+  mrow(view, role, name, does) {
+    const E = (...a) => this.E(view, ...a);
+    const b = E("button", { type: "button", class: "rc-s-mrow", "data-role": role, "aria-expanded": "false" });
+    b._v1 = E("span", { class: "rc-s-mv1" });
+    b._v2 = E("span", { class: "rc-s-mv2" });
+    b._st = E("span", { class: "rc-s-st" });
+    b._act = E("span", { class: "rc-s-act" }, (b._actT = E("span")), this.icon(view, "chevron", "rc-s-chev"));
+    b.append(
+      E("span", { class: "rc-s-mrole" }, E("span", { class: "rc-s-mname", text: name }), E("span", { class: "rc-s-mdo", text: does })),
+      E("span", { class: "rc-s-mval" }, b._v1, b._v2),
+      b._st,
+      b._act
+    );
+    b.addEventListener("click", () => this.openEd(view, view.s.open === role ? null : role, true));
+    return b;
+  },
   secAI(view) {
     const E = (...a) => this.E(view, ...a);
     const s = view.s;
-    const mrow = (role, name, does) => {
-      const b = E("button", { type: "button", class: "rc-s-mrow", "data-role": role, "aria-expanded": "false" });
-      b._v1 = E("span", { class: "rc-s-mv1" });
-      b._v2 = E("span", { class: "rc-s-mv2" });
-      b._st = E("span", { class: "rc-s-st" });
-      b._act = E("span", { class: "rc-s-act" }, (b._actT = E("span")), this.icon(view, "chevron", "rc-s-chev"));
-      b.append(
-        E("span", { class: "rc-s-mrole" }, E("span", { class: "rc-s-mname", text: name }), E("span", { class: "rc-s-mdo", text: does })),
-        E("span", { class: "rc-s-mval" }, b._v1, b._v2),
-        b._st,
-        b._act
-      );
-      b.addEventListener("click", () => this.openEd(view, s.open === role ? null : role, true));
-      return b;
-    };
-    s.rText = mrow("text", "文字模型", "核对、导读、追问");
-    s.rVision = mrow("vision", "看图模型", "读图、译图里的字");
-    s.rTable = mrow("table", "核对数字", "可选");
+    s.rText = this.mrow(view, "text", "文字模型", "核对、导读、追问");
+    s.rVision = this.mrow(view, "vision", "看图模型", "读图、译图里的字");
+    s.rTable = this.mrow(view, "table", "核对数字", "可选");
     s.edText = this.edText(view);
     s.edVision = this.edVision(view);
     s.edTable = this.edTable(view);
     s.group = E("div", { class: "rc-s-group rc-s-models" }, s.rText, s.edText, s.rVision, s.edVision, s.rTable, s.edTable);
     return this.sec(view, "rc-s-aisec", "AI 与模型", "API,密钥,key,接口,中转站,OpenAI,服务地址,模型,文字模型,看图模型,图表,翻译,翻译成,目标语言,语言,language,温度,最长回复,附加参数,更多设置,思考,关掉思考,另一个服务,带入,Translate,MinerU,令牌,token,表格,核对数字", s.group);
   },
+  slide: (el, h) => RCView.slide({ motion: RCMotion }, el, h),
   // 展开哪一个编辑区（同一时间只展开一个）；focus：要不要把光标放进第一格
   openEd(view, role, focus) {
     const s = view.s;
     s.open = role;
-    for (const [r, row, ed] of [["text", s.rText, s.edText], ["vision", s.rVision, s.edVision], ["table", s.rTable, s.edTable]]) {
+    let grow = null;
+    for (const x of [s.key, s.vKey, s.mToken]) x.shut(); // 收起来的时候眼睛闭上
+    if (typeof RCListen !== "undefined") RCListen.quiet(); // 换到别的一块，试听就停
+    for (const [r, row, ed] of [["text", s.rText, s.edText], ["vision", s.rVision, s.edVision], ["table", s.rTable, s.edTable], ["voice", s.rVoice, s.edVoice], ["script", s.rScript, s.edScript]]) {
+      if (!row) continue;
       const on = r === role;
       row.setAttribute("aria-expanded", String(on));
       row.classList.toggle("on", on);
+      if (!on) this.slide(ed, true);
+      else if (ed.hidden) grow = ed;
       RCView.hide(ed, !on);
     }
     this.paintRows(view);
     if (role === "vision") this.paintVisionMode(view);
+    if (role === "voice" || role === "script") this.fillListen(view, role);
+    if (grow) RCMotion.unfold(grow);
+    if (role === "voice" || role === "script") return;
     if (focus && role) {
-      const el = { text: s.base.value ? (s.key.placeholder.startsWith("已保存") ? s.model : s.key) : s.base, vision: s.vModel, table: s.mToken }[role];
+      const el = { text: s.base.value ? (s.key.value ? s.model : s.key) : s.base, vision: s.vModel, table: s.mToken }[role];
       view.doc.defaultView.setTimeout(() => !view.dead && el && el.focus(), 60);
     }
   },
@@ -352,6 +374,38 @@ var RCSet = {
     else this.st(view, s.rTable._st, "ok", "能核对");
     RCView.txt(s.rTable._actT, s.open === "table" ? "收起" : s.tok ? "修改" : "设置");
     s.rTable._v1.classList.toggle("none", !s.tok);
+    if (!s.rVoice) return;
+    // 听读
+    const T = RCListen.tts(), G = RCListen.ENGINES[T.k], own = RCListen.pref("model") || c.model;
+    RCView.txt(s.rVoice._v1, [G.name, (G.VOICES[T.a] || RCListen.mine()[T.a])?.[0]].filter(Boolean).join(" · "));
+    RCView.txt(s.rVoice._v2, T.k === "bridge" ? "免费，经本机的朗读桥" : this.host(T.base));
+    if (s.keyL === undefined) this.st(view, s.rVoice._st, "run", "检查中");
+    else if (!s.keyL) this.st(view, s.rVoice._st, "warn", G.page ? "需要密钥" : "先选朗读桥");
+    else this.st(view, s.rVoice._st, "ok", "能念");
+    RCView.txt(s.rVoice._actT, s.open === "voice" ? "收起" : "修改");
+    RCView.txt(s.rScript._v1, own || "用文字模型");
+    RCView.txt(s.rScript._v2, RCListen.pref("bridge") ? "麦克风已接上" : "麦克风还没接");
+    if (RCAI.ready()) this.st(view, s.rScript._st, "ok", "能写稿");
+    else this.st(view, s.rScript._st, "warn", "等文字模型");
+    RCView.txt(s.rScript._actT, s.open === "script" ? "收起" : "修改");
+    s.rScript._v1.classList.toggle("none", !own);
+  },
+
+  /* ---- 听读：声音，写稿和麦克风。格子和条目栏里的“听读”是同一套（listen-voice.js、listen-ui.js） ---- */
+  secListen(view) {
+    if (typeof RCListen === "undefined") return null;
+    const E = (...a) => this.E(view, ...a), s = view.s, ed = (role, words) => E("div", { class: "rc-s-ed", "data-for": role, "data-words": words, hidden: true });
+    s.rVoice = this.mrow(view, "voice", "声音", "念稿子、念回答");
+    s.edVoice = ed("voice", "声音,音色,语音,朗读,真人,试听,主讲,语气,MOSS,Qwen,OpenRouter,微软,Emma,Brian,晓晓,云希,");
+    s.rScript = this.mrow(view, "script", "写稿和麦克风", "模型、提示词、朗读桥");
+    s.edScript = ed("script", "写稿,听读稿,提示词,麦克风,听写,朗读桥,存在本机的声音,清空,");
+    return this.sec(view, "rc-s-listensec", "听读", "听读,声音,音色,语音,朗读,播客,双人导读,试听,MOSS,Qwen,OpenRouter,微软,写稿,提示词,麦克风,听写,朗读桥,密钥", E("div", { class: "rc-s-group rc-s-models" }, s.rVoice, s.edVoice, s.rScript, s.edScript));
+  },
+  fillListen(view, role) {
+    const s = view.s, voice = role === "voice", ed = voice ? s.edVoice : s.edScript, line = (ed._say ||= RCListen.sayer(this.E(view, "p", { class: "rl-say", role: "status" })));
+    const say = Object.assign((text, kind) => { line(text, kind); if (!view.dead && kind !== "run") this.paint(view, true); }, { el: line.el });
+    line("");
+    ed.replaceChildren(...(voice ? RCListen.voiceForm(view.doc, { S: (ed._S ||= {}), say, redraw: () => { RCListen.morph(ed, () => this.fillListen(view, role)); this.paint(view, true); } }) : RCListen.moreForm(view.doc, say)), line.el);
   },
 
   /* ---- 文字模型的编辑区 ---- */
@@ -365,7 +419,7 @@ var RCSet = {
     s.temp = this.input(view, "rc-s-temp", { type: "text", inputmode: "decimal", placeholder: "留空，不发" });
     s.max = this.input(view, "rc-s-max", { type: "text", inputmode: "numeric", placeholder: "8192" });
     s.extra = E("textarea", { class: "rc-input rc-s-in rc-s-extra", rows: 3, spellcheck: "false", placeholder: '例如 {"thinking":{"type":"disabled"}}' });
-    s.keyPeek = this.peek(view, s.key);
+    RCView.secret(view.doc, s.key);
     s.pick = this.picker(view, s.model, "text");
     s.from = B({ kind: "ghost", cls: "rc-s-from", icon: "import", text: "从 Translate for Zotero 带入", hidden: true, title: "带入它的自定义接口：地址、模型和附加参数（密钥要你自己填一次）", onclick: () => this.fromTranslate(view) });
     s.advBtn = E("button", { type: "button", class: "rc-s-adv-b", "aria-expanded": "false" }, this.icon(view, "chevron", "rc-s-chev"), E("span", { text: "更多设置" }), (s.advMark = E("span", { class: "rc-s-adv-m", text: "已自定义", hidden: true })));
@@ -410,7 +464,7 @@ var RCSet = {
       { class: "rc-s-ed", "data-for": "text", hidden: true },
       E("div", { class: "rc-s-edh", hidden: true }, (s.fromSay = E("span", { class: "rc-s-fh", text: "在 Translate for Zotero 里填过自定义接口：" })), s.from),
       this.field(view, "服务地址", s.base, null, ""),
-      this.field(view, "密钥", s.key, s.keyPeek),
+      this.field(view, "密钥", s.key),
       this.field(view, "文字模型", s.model, s.pick.btn),
       s.pick.box,
       s.advBtn,
@@ -423,7 +477,7 @@ var RCSet = {
   },
   adv(view, open) {
     const s = view.s;
-    RCView.hide(s.adv, !open);
+    this.slide(s.adv, !open);
     s.advBtn.setAttribute("aria-expanded", String(!!open));
     s.advBtn.classList.toggle("open", !!open);
   },
@@ -439,9 +493,13 @@ var RCSet = {
     if (n === s._baseN) return;
     s._baseN = n;
     s.pick.reset();
-    if (s.key.value) s.key.value = "";
-    const c = RCAI.cfg();
-    s.key.placeholder = n && n === this.norm(c.base) && s.keyText ? "已保存（不改就留空）" : "粘贴服务给你的密钥";
+    this.recall(view, s.key, s.base);
+  },
+  // 换了服务地址：格子里那把先拿走（不能把 A 的密钥发给 B）。新地址以前存过，就把它自己的放回来
+  recall(view, input, at, slot) {
+    const n = this.norm(at.value);
+    input.keep("");
+    if (n) RCAI.key(at.value, slot).then((k) => { if (!view.dead && k && this.norm(at.value) === n && !input.value) input.keep(k); }, () => {});
   },
   // 已经连上、又改了东西：按钮上方写一句（测通过才换上，现在还在用原来的）
   draftNote(view) {
@@ -463,9 +521,9 @@ var RCSet = {
     s.temp.value = c.temp;
     s.max.value = c.base && c.max !== 8192 ? String(c.max) : "";
     s.extra.value = c.extraText;
-    s.key.value = "";
-    s.keyPeek._sync();
-    s.key.placeholder = "粘贴服务给你的密钥";
+    s.key.keep(""); // 存着的由 paint 读回来
+    s.rev = RCAI.trev();
+    s.form = this.formKey(view);
     RCView.hide(s.base._hint, !!c.base);
     RCView.txt(s.base._hint, "OpenAI 兼容接口。只填域名会补上 /v1。");
     const custom = !!(c.temp || c.extraText || (c.base && c.max !== 8192));
@@ -474,14 +532,6 @@ var RCSet = {
     RCView.hide(s.from, !!c.base || !RCAI.fromTranslate());
     RCView.hide(s.from.parentNode, s.from.hidden);
     RCView.hide(s.tOff, !c.ok);
-    if (c.base)
-      RCAI.key(c.base)
-        .then((k) => {
-          // 读回来时地址框已经改成别的了：不说“已保存”
-          if (view.dead || this.norm(s.base.value) !== this.norm(c.base) || s.key.value) return;
-          if (k) s.key.placeholder = "已保存（不改就留空）";
-        })
-        .catch(() => {});
     this.paintTextBtn(view);
   },
   readText(view) {
@@ -497,12 +547,13 @@ var RCSet = {
     const m = s.max.value.trim();
     return { base: s.base.value.trim(), model: s.model.value.trim(), temp: s.temp.value.trim(), max: m ? Number(m) : 8192, maxText: m, extraText, extra };
   },
+  formKey: (view) => JSON.stringify(["base", "model", "temp", "max", "extra"].map((k) => view.s[k].value).concat(view.s.key.fresh())),
   dirtyText(view) {
     const s = view.s;
     if (!s.base) return false;
     const c = RCAI.cfg();
     const d = this.readText(view);
-    return !!(s.key.value.trim() || d.base !== c.base || d.model !== c.model || d.temp !== c.temp || d.extraText !== c.extraText || (d.maxText ? d.max : 8192) !== c.max);
+    return !!(s.key.fresh() || d.base !== c.base || d.model !== c.model || d.temp !== c.temp || d.extraText !== c.extraText || (d.maxText ? d.max : 8192) !== c.max);
   },
   paintTextBtn(view) {
     const s = view.s;
@@ -570,9 +621,8 @@ var RCSet = {
     this.res(view, s.tRes, "run", ["正在发一句很短的话试试…"]);
     s.edText.classList.add("run");
     try {
-      // 存好的密钥只在地址没变时用（同一个服务）；换了地址就要重新填
-      let key = s.key.value.trim();
-      if (!key && this.norm(d.base) === this.norm(was.base)) key = await RCAI.key(d.base).catch(() => "");
+      // 没填新的，就用这个地址自己存着的那把
+      const key = s.key.fresh() || (await RCAI.key(d.base).catch(() => ""));
       if (!live()) return;
       if (RCAI.trev() !== rev) return this.res(view, s.tRes, "err", ["连接刚在别处改过，请重新测试。"]);
       if (!key) return fail(s.key, this.norm(d.base) === this.norm(was.base) ? "填上这个服务的密钥。" : "换了服务地址，要填这个服务的密钥。");
@@ -609,9 +659,8 @@ var RCSet = {
       if (view.dead) return;
       s.failText = false;
       this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
-      s.key.value = "";
-      s.keyPeek._sync();
-      s.key.placeholder = "已保存（不改就留空）";
+      s.key.keep(key);
+      s.key.shut();
       s.keyText = true;
       RCView.hide(s.tOff, false);
       RCView.hide(s.base._hint, true);
@@ -709,7 +758,7 @@ var RCSet = {
     this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
     s.failText = false;
     s.keyText = false;
-    s.key.placeholder = "粘贴服务给你的密钥";
+    s.key.keep("");
     RCView.hide(s.tOff, true);
     this.res(view, s.tRes, "info", [before === "api" ? "已断开：密钥删掉了，交给 AI 换回复制给网页 AI。" : "已断开：密钥删掉了。"]);
     this.paint(view);
@@ -862,17 +911,16 @@ var RCSet = {
     const s = view.s;
     const base = s.base.value.trim();
     if (!RCAI.url(base, "models")) return { err: "先填服务地址，再选模型。", at: s.base };
-    const key = s.key.value.trim();
+    const key = s.key.fresh(), moved = this.norm(base) !== this.norm(RCAI.cfg().base);
     if (key) return { base, key };
-    if (this.norm(base) !== this.norm(RCAI.cfg().base)) return { err: "换了服务地址，先填这个服务的密钥，才能看到模型列表。", at: s.key };
-    return RCAI.key(base).then((k) => (k ? { base, key: k } : { err: "先填密钥，才能看到模型列表。", at: s.key }));
+    return RCAI.key(base).then((k) => (k ? { base, key: k } : { err: moved ? "换了服务地址，先填这个服务的密钥，才能看到模型列表。" : "先填密钥，才能看到模型列表。", at: s.key }));
   },
   async srcVision(view) {
     const s = view.s;
     if (s.vmode === "sep") {
       const base = s.vBase.value.trim();
       if (!RCAI.url(base, "models")) return { err: "先填服务地址，再选模型。", at: s.vBase };
-      const key = s.vKey.value.trim() || (await RCAI.key(base, "v").catch(() => ""));
+      const key = s.vKey.fresh() || (await RCAI.key(base, "v").catch(() => ""));
       return key ? { base, key } : { err: "先填密钥，才能看到模型列表。", at: s.vKey };
     }
     const c = RCAI.cfg();
@@ -892,14 +940,14 @@ var RCSet = {
     s.vModel = this.input(view, "rc-s-vmodel", { type: "text", placeholder: "例如 gemini-4-carbon", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false" });
     s.vBase = this.input(view, "rc-s-vbase", { type: "url", placeholder: "https://api.example.com/v1" });
     s.vKey = this.input(view, "rc-s-vkey", { type: "password", placeholder: "粘贴服务给你的密钥" });
-    s.vKeyPeek = this.peek(view, s.vKey);
+    RCView.secret(view.doc, s.vKey);
     s.vPick = this.picker(view, s.vModel, "vision");
     s.segShared = E("button", { type: "button", class: "rc-seg2-b rc-s-seg-a", role: "radio", text: "与文字模型共用" });
     s.segSep = E("button", { type: "button", class: "rc-seg2-b rc-s-seg-b", role: "radio", text: "使用另一个服务" });
     s.segShared.addEventListener("click", () => this.setVMode(view, "shared"));
     s.segSep.addEventListener("click", () => this.setVMode(view, "sep"));
     s.vShared = E("div", { class: "rc-s-fh rc-s-vshared" });
-    s.vSep = E("div", { class: "rc-s-vsep", hidden: true }, this.field(view, "服务地址", s.vBase), this.field(view, "密钥", s.vKey, s.vKeyPeek));
+    s.vSep = E("div", { class: "rc-s-vsep", hidden: true }, this.field(view, "服务地址", s.vBase), this.field(view, "密钥", s.vKey));
     s.vRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
     s.vOff = B({ kind: "ghost", cls: "rc-s-voff", text: "不用看图模型", hidden: true, onclick: () => this.confirm(view, s.vBar, "清掉看图模型的设置：读图表就用不了了。", "清掉", () => this.clearVision(view), () => s.run.vision) });
     s.vYes = B({ kind: "primary", cls: "rc-s-vyes", icon: "image", text: "测试看图并保存", shortcut: "Enter", onclick: () => this.testVision(view) });
@@ -916,21 +964,14 @@ var RCSet = {
         }
       });
     }
-    // 另一个服务换了地址：刚填的密钥清掉，按新地址说密钥存没存
+    // 另一个服务换了地址：刚填的密钥清掉，新地址存过就放回来
     s.vBase.addEventListener("input", () => {
       this.paintVisionMode(view);
       const n = this.norm(s.vBase.value);
       if (n === s._vBaseN) return;
       s._vBaseN = n;
       s.vPick.reset();
-      if (s.vKey.value) s.vKey.value = "";
-      s.vKey.placeholder = "粘贴服务给你的密钥";
-      if (n)
-        RCAI.key(s.vBase.value, "v")
-          .then((k) => {
-            if (!view.dead && k && this.norm(s.vBase.value) === n && !s.vKey.value) s.vKey.placeholder = "已保存（不改就留空）";
-          })
-          .catch(() => {});
+      this.recall(view, s.vKey, s.vBase, "v");
     });
     s.vKey.addEventListener("input", () => s.vPick.reset());
     for (const x of [s.vModel, s.vBase, s.vKey]) x.addEventListener("input", () => this.vDraftNote(view));
@@ -976,15 +1017,8 @@ var RCSet = {
     s._vBaseN = this.norm(vb);
     s.vModel.value = RCFig.vmodel();
     s.vBase.value = vb;
-    s.vKey.value = "";
-    s.vKeyPeek._sync();
+    s.vKey.keep("");
     s.vmode = vb ? "sep" : "shared";
-    if (vb)
-      RCAI.key(vb, "v")
-        .then((k) => {
-          if (!view.dead && k) s.vKey.placeholder = "已保存（不改就留空）";
-        })
-        .catch(() => {});
     RCView.hide(s.vOff, !RCFig.vmodel());
     this.paintLang(view);
     this.paintVisionMode(view);
@@ -1062,7 +1096,7 @@ var RCSet = {
   dirtyVision(view) {
     const s = view.s;
     const sep = s.vmode === "sep";
-    return !!(s.vModel.value.trim() !== RCFig.vmodel() || (sep ? this.norm(s.vBase.value) : "") !== this.norm(RCFig.vbase()) || (sep && s.vKey.value.trim()));
+    return !!(s.vModel.value.trim() !== RCFig.vmodel() || (sep ? this.norm(s.vBase.value) : "") !== this.norm(RCFig.vbase()) || (sep && s.vKey.fresh()));
   },
   paintVisionBtn(view) {
     const s = view.s;
@@ -1106,7 +1140,7 @@ var RCSet = {
     this.res(view, s.vRes, "run", [`正在发一张示例小图给 ${RCAI.host(base || RCAI.cfg().base)}…`]);
     try {
       if (sep) {
-        key = s.vKey.value.trim() || (await RCAI.key(base, "v").catch(() => ""));
+        key = s.vKey.fresh() || (await RCAI.key(base, "v").catch(() => ""));
         if (!live()) return;
         if (!key) return fail(s.vKey, "填上这个服务的密钥。");
       }
@@ -1158,9 +1192,8 @@ var RCSet = {
       s.keyV = !!sep;
       this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
       if (sep) {
-        s.vKey.value = "";
-        s.vKeyPeek._sync();
-        s.vKey.placeholder = "已保存（不改就留空）";
+        s.vKey.keep(key);
+        s.vKey.shut();
       }
       const vert = got.labels.some((x) => /noise/i.test(x.text) && (x.angle === 90 || x.angle === -90));
       this.res(view, s.vRes, "ok", [`看图通过 · ${((Date.now() - t0) / 1000).toFixed(1)} 秒`, `读出 ${got.labels.length} 段字${vert ? "，竖着的字也认出来了" : ""}。已保存。`].concat(oldLeft ? ["原来那个服务的密钥没删掉，可以在 Zotero 的密码管理里删。"] : []));
@@ -1232,16 +1265,16 @@ var RCSet = {
     const B = (o) => RCView.btn(view.doc, o);
     const s = view.s;
     s.mToken = this.input(view, "rc-s-mtoken", { type: "password", placeholder: "粘贴 MinerU 的令牌" });
-    s.mPeek = this.peek(view, s.mToken);
+    RCView.secret(view.doc, s.mToken, "令牌");
     s.mRes = E("div", { class: "rc-s-res", role: "status", "aria-live": "polite", hidden: true });
     s.mOff = B({ kind: "ghost", cls: "rc-s-moff", text: "删掉令牌", hidden: true, onclick: () => this.confirm(view, s.mBar, "删掉以后，表格上的“核对数字”就用不了了。", "删掉", () => this.saveToken(view, "")) });
-    s.mYes = B({ kind: "primary", cls: "rc-s-myes", text: "保存令牌", shortcut: "Enter", disabled: true, onclick: () => this.saveToken(view, s.mToken.value.trim()) });
+    s.mYes = B({ kind: "primary", cls: "rc-s-myes", text: "保存令牌", shortcut: "Enter", disabled: true, onclick: () => this.saveToken(view, s.mToken.fresh()) });
     s.mBar = E("div", { class: "rc-s-bar" }, s.mOff, E("span", { class: "rc-grow" }), s.mYes);
-    s.mToken.addEventListener("input", () => (s.mYes.disabled = !s.mToken.value.trim()));
+    s.mToken.addEventListener("input", () => (s.mYes.disabled = !s.mToken.fresh()));
     s.mToken.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing && s.mToken.value.trim()) {
+      if (e.key === "Enter" && !e.isComposing && s.mToken.fresh()) {
         e.preventDefault();
-        this.saveToken(view, s.mToken.value.trim());
+        this.saveToken(view, s.mToken.fresh());
       }
     });
     const link = E("button", { type: "button", class: "rc-s-link", title: this.MINERU }, E("span", { text: "到 MinerU 的“API 管理”申请令牌" }), this.icon(view, "out", "rc-s-linki"));
@@ -1251,17 +1284,16 @@ var RCSet = {
       { class: "rc-s-ed", "data-for": "table", hidden: true },
       E("div", { class: "rc-s-note top" }, E("div", { text: "读表格以后，表格上面有一个“用 MinerU 核对数字”：点了，MinerU 免费再读一遍表里的数，和看图模型读的逐个对照；对不上的，再请看图模型对着原图复核。" }), E("div", { text: "文字格不比：看图模型读字、翻译本来就更准。不点就不用 MinerU。" })),
       E("div", { class: "rc-s-warn" }, this.icon(view, "up", "rc-s-warni"), E("span", { text: "点“核对数字”时，那张表格的图片会上传到 mineru.net。" })),
-      this.field(view, "MinerU 令牌", s.mToken, s.mPeek, "", link, E("div", { class: "rc-s-fh", text: "免费申请，每天的额度以 MinerU 页面为准。令牌存在 Zotero 的密码库里。" })),
+      this.field(view, "MinerU 令牌", s.mToken, null, "", link, E("div", { class: "rc-s-fh", text: "免费申请，每天的额度以 MinerU 页面为准。令牌存在 Zotero 的密码库里。" })),
       s.mRes,
       s.mBar
     );
   },
-  // 令牌那一格的样子：存了令牌就写“已保存”、出现“删掉令牌”（重开设置页时也这样；正在填新令牌时不动）
+  // 存了令牌才有“删掉令牌”（重开设置页时也这样）
   paintTable(view) {
     const s = view.s;
     if (!s.mToken) return;
     RCView.hide(s.mOff, !s.tok);
-    if (!s.mToken.value) s.mToken.placeholder = s.tok ? "已保存（换新令牌就填在这里）" : "粘贴 MinerU 的令牌";
   },
   async saveToken(view, t) {
     const s = view.s;
@@ -1276,14 +1308,14 @@ var RCSet = {
     } finally {
       s.run.table = false;
       this.lock(view, [s.mToken, s.mOff], false);
-      s.mYes.disabled = !s.mToken.value.trim();
+      s.mYes.disabled = !s.mToken.fresh();
     }
     s.tok = !!t;
     s.tokErr = false;
     this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
     RCAI.bump();
-    s.mToken.value = "";
-    s.mPeek._sync();
+    s.mToken.keep(t);
+    s.mToken.shut();
     s.mYes.disabled = true;
     this.paintTable(view);
     this.res(view, s.mRes, t ? "ok" : "info", [t ? (RCFig.ready() ? "令牌存好了。读表格以后，点表格上的“用 MinerU 核对数字”就会用它。" : "令牌存好了。设好看图模型以后就能核对。") : "令牌删掉了。表格只由看图模型读一遍。"]);
@@ -1338,9 +1370,9 @@ var RCSet = {
       E(
         "div",
         { class: "rc-s-bar" },
-        RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpclear", text: "清空", onclick: () => ((s.tpIn.value = ""), s.tpIn.focus()) }),
+        RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpclear", text: "清空", onclick: () => ((s.tpIn.value = ""), (s.tpYes.disabled = !ReadingCard.topic()), s.tpIn.focus()) }),
         E("span", { class: "rc-grow" }),
-        RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-s-tpno", icon: "close", text: "取消", shortcut: "Escape", onclick: () => this.openTopic(view, false) }),
+        RCView.btn(view.doc, { kind: "ghost", cls: "rc-s-tpno", text: "取消", shortcut: "Escape", onclick: () => this.openTopic(view, false) }),
         (s.tpYes = RCView.btn(view.doc, { kind: "primary", cls: "rc-s-tpyes", text: "保存", shortcut: "Enter", disabled: true, onclick: () => this.saveTopic(view) }))
       )
     );
@@ -1391,7 +1423,7 @@ var RCSet = {
   },
   openTarget(view, on) {
     const s = view.s;
-    RCView.hide(s.tgList, !on);
+    this.slide(s.tgList, !on);
     s.tgRow.setAttribute("aria-expanded", String(!!on));
     s.tgRow.classList.toggle("open", !!on);
   },
@@ -1446,7 +1478,7 @@ var RCSet = {
   },
   openTopic(view, on) {
     const s = view.s;
-    RCView.hide(s.tpEd, !on);
+    this.slide(s.tpEd, !on);
     s.tpRow.setAttribute("aria-expanded", String(!!on));
     s.tpRow.classList.toggle("open", !!on);
     if (on) {
@@ -1542,7 +1574,7 @@ var RCSet = {
         b.click();
       },
     }, ...buttons);
-    const names = { sun: "日光橙", cobalt: "钴蓝", teal: "青绿", berry: "莓粉", grape: "葡萄紫", graphite: "石墨" };
+    const names = { sun: "日光橙", cobalt: "钴蓝", teal: "青绿", berry: "莓粉", graphite: "石墨" };
     s.accentName = E("span", { class: "rc-s-rd" });
     s.swatches = Object.entries(names).map(([id, name]) => {
       const b = E("button", {
@@ -1641,7 +1673,7 @@ var RCSet = {
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,米白,羊皮纸,护眼绿,夜灯,玻璃,毛玻璃,自选颜色,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
+    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,米白,羊皮纸,雾绿,护眼绿,绿色,夜灯,玻璃,毛玻璃,自选颜色,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
       E("div", { class: "rc-s-group" }, s.show,
         block("rc-s-lookb", "背景", s.lookNote, s.lookTiles, s.lookEd),
         block("rc-s-faceb", "字体", s.faceNote, s.faceTiles, s.faceEd),
@@ -1730,7 +1762,7 @@ var RCSet = {
     if (sel) s.sec3.querySelector(sel)?.focus({ preventScroll: true });
   },
   customColor(view, open) {
-    RCView.hide(view.s.customEd, !open);
+    this.slide(view.s.customEd, !open);
     RCView.attr(view.s.custom, "aria-expanded", String(open));
   },
   paintAppearance(view) {
@@ -1747,7 +1779,14 @@ var RCSet = {
     RCView.txt(s.accentName, custom ? hex : s.swatches.find((b) => b.dataset.accent === pref).getAttribute("aria-label"));
     const orb = RCTheme.orbOptions();
     for (const b of s.orbs) selected(b, b.dataset.orb === orb.choice);
-    RCView.hide(s.orbCustom, orb.choice !== "custom");
+    // 两个颜色格排在同一行的右边：它们淡入，左边那排滑过去让开
+    const side = s.orbs[0].parentNode, own = orb.choice === "custom";
+    if (s.orbCustom.hidden === own) {
+      const at = side.getBoundingClientRect?.();
+      RCView.hide(s.orbCustom, !own);
+      if (at?.width) RCMotion.flip(side, at, 320, RCMotion.standard);
+      if (own) RCMotion.animate(s.orbCustom, [{ opacity: 0 }, { opacity: 1 }], 240);
+    }
     s.orbPair.forEach((input, i) => {
       if (input.value.toUpperCase() !== orb.pair[i]) input.value = orb.pair[i];
       s.orbCustom.style.setProperty(i ? "--rc-s-last" : "--rc-s-first", orb.pair[i]);
@@ -1807,6 +1846,8 @@ var RCSet = {
         none: u.why ? missing : "已是最新。",
         ready: latest ? `新版本 ${latest} 已就绪` + (u.why ? ` · ${u.why}` : "。") : "新版本已就绪。",
         installing: "正在换新版…",
+        skipped: (u.why || "这一版退回过，跳过") + "。",
+        "needs-zotero": (u.why || "新版本需要更高版本的 Zotero") + "。",
       }[st] || (u.why ? "没做成：" + u.why : "");
     const last = Number(ReadingCard.pref("update.lastCheck", 0)) || 0;
     let when = "";
@@ -1906,10 +1947,11 @@ var RCSet = {
     const s = view.s;
     if (!f) return;
     if (f === "look") return void view.doc.defaultView.setTimeout(() => !view.dead && s.sec3?.scrollIntoView({ block: "start", behavior: "smooth" }), 150);
-    const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table" }[f] || "text";
+    const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table", voice: "voice", listen: "script" }[f] || "text";
+    if (f === "extra" || f === "temp") this.adv(view, true);
     if (f === "guide") this.openGuide(view, true);
     else this.openEd(view, role, false);
-    if (f === "extra" || f === "temp") this.adv(view, true);
+    if (role === "voice" || role === "script") return void view.doc.defaultView.setTimeout(() => !view.dead && (role === "voice" ? s.rVoice : s.rScript).scrollIntoView({ block: "start", behavior: "smooth" }), 150);
     const el = { key: s.key, base: s.base, model: s.model, extra: s.extra, temp: s.temp, vmodel: s.vModel, mtoken: s.mToken, guide: s.gdRow }[f] || s.model;
     view.doc.defaultView.setTimeout(() => {
       if (view.dead) return;

@@ -1,6 +1,6 @@
 /* 同一个强调色算出浅、深两套。CSS 随系统切换，换色时只更新根上的变量。 */
 var RCTheme = (() => {
-  const presets = { sun: "#EA6A1F", cobalt: "#2563EB", teal: "#0D9488", berry: "#DB2777", grape: "#7C3AED", graphite: "#3F3F46" };
+  const presets = { sun: "#EA6A1F", cobalt: "#2563EB", teal: "#0D9488", berry: "#DB2777", graphite: "#3F3F46" };
   const cool = ["#34D399", "#22D3EE", "#3B82F6"];
   const warm = ["#22D3EE", "#FACC15", "#FDBA74"];
   const flow = ["#14D8FA", "#844AFF", "#FB50BF"];
@@ -9,6 +9,7 @@ var RCTheme = (() => {
 
   function normalize(v) {
     if (typeof v !== "string") return "sun";
+    if (v === "grape") return "#7C3AED"; // 1.9.4 起不再推荐紫色，以前选过的照旧用
     if (Object.hasOwn(presets, v)) return v;
     return /^#[\da-f]{6}$/i.test(v) ? v.toUpperCase() : "sun";
   }
@@ -156,8 +157,8 @@ var RCTheme = (() => {
     const v = hex(value);
     const graphite = v === presets.graphite;
     const glow = warmGlow(v) ? warm : cool;
-    // 三套浅色纸里护眼绿最深，其他外观仍按 Zotero 原有的底色配。
-    const bg = looks[look]?.tone === "light" ? "#CFE8CC" : "#ECEDEF";
+    // 三套浅色纸里羊皮纸最深，其他外观仍按 Zotero 原有的底色配。
+    const bg = looks[look]?.tone === "light" ? "#F0EADD" : "#ECEDEF";
     return { light: palette(v, false, glow, bg), dark: palette(graphite ? "#E4E4E7" : v, true, glow, "#434447") };
   }
   /* ================= 背景、字体、字号 =================
@@ -166,7 +167,7 @@ var RCTheme = (() => {
     zotero: { label: "跟随 Zotero" },
     almond: { label: "米白", tone: "light" },
     parchment: { label: "羊皮纸", tone: "light" },
-    sage: { label: "护眼绿", tone: "light" },
+    sage: { label: "雾绿", tone: "light" },
     night: { label: "夜灯", tone: "dark" },
     glass: { label: "玻璃" },
     custom: { label: "自选颜色" },

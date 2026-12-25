@@ -6,8 +6,9 @@ var RCMotion = (() => {
   const get = () => normalize(ReadingCard.pref("motion", "rich"));
   const set = (v) => ReadingCard.setPref("motion", normalize(v));
   const spring = "linear(0, .38 14%, .82 32%, 1.04 52%, 1.015 72%, 1)";
-  const enter = "cubic-bezier(.05,.7,.1,1)";
-  const standard = "cubic-bezier(.2,0,0,1)";
+  // 和 base.css 的 --rc-out、--rc-move 是同一对：出现和离开用前一条，整块的移动、长高变矮用后一条
+  const enter = "cubic-bezier(.16,1,.3,1)";
+  const standard = "cubic-bezier(.32,.72,0,1)";
   const span = (el) => el.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
 
   function cancel(state) {
@@ -32,7 +33,7 @@ var RCMotion = (() => {
       media,
       animations: new Set(),
       visibility() {
-        if (root.ownerDocument.hidden) root.setAttribute("data-rc-hidden", "");
+        if (root.ownerDocument.hidden) { root.setAttribute("data-rc-hidden", ""); cancel(state); } // 看不见时直接到位，回来不补放半截
         else root.removeAttribute?.("data-rc-hidden");
       },
       observe() {
@@ -304,7 +305,7 @@ var RCMotion = (() => {
     if (s) play(s, el, [{ opacity: .78 }, { opacity: 1 }], 120, standard);
   }
   // 先记下原位置，再改布局，最后传入原来的 getBoundingClientRect()。
-  function flip(el, before, duration = 320) {
+  function flip(el, before, duration = 320, easing = spring) {
     const s = active(el);
     if (!s) return;
     if (s.mode === "subtle") return fade(s, el);
@@ -313,7 +314,68 @@ var RCMotion = (() => {
     const dx = before.left - after.left + (before.width - after.width) / 2;
     const dy = before.top - after.top + (before.height - after.height) / 2;
     const from = "translate(" + dx + "px," + dy + "px) scale(" + before.width / after.width + "," + before.height / after.height + ")";
-    return play(s, el, [{ transform: from }, { transform: "none" }], duration, spring);
+    return play(s, el, [{ transform: from }, { transform: "none" }], duration, easing);
+  }
+
+  /* ---- 离开 ----
+     原件照常立刻藏起来或者拆掉，别处的代码和读屏软件看到的都是“已经没了”；另留一个影子，把最后一下做完。
+     在藏之前调用。离开比出现快，不和下一步抢 */
+  const ghosts = new WeakMap();
+  const drop = (el) => { ghosts.get(el)?.remove(); ghosts.delete(el); };
+  function ghost(s, el, frames, duration, easing) {
+    const g = el.cloneNode(true);
+    drop(el);
+    for (const n of [g, ...g.querySelectorAll("[id], [name], [data-rc-busy]")]) for (const k of ["id", "name", "data-rc-busy"]) n.removeAttribute(k); // 影子不算“还没保存”，也不和原件的单选抢
+    // 影子里的输入框和小图照原样画。密钥不抄，只画一样多的点
+    const now = el.querySelectorAll("input, textarea, select, canvas");
+    g.querySelectorAll("input, textarea, select, canvas").forEach((x, i) => {
+      if (x.localName === "canvas") now[i].width && now[i].height && x.getContext("2d").drawImage(now[i], 0, 0);
+      else x.value = x.type === "password" ? "x".repeat(now[i].value.length) : now[i].value;
+    });
+    g.inert = true;
+    g.setAttribute("aria-hidden", "true");
+    g.classList.add("rc-leaving");
+    el.after(g);
+    g.scrollTop = el.scrollTop;
+    ghosts.set(el, g);
+    play(s, g, frames, duration, easing, () => g.remove(), { fill: "forwards" }); // 正忙的时候晚拿掉一会儿，也停在看不见的样子
+  }
+  const shown = (el) => !el.ownerDocument.hidden && !!el.offsetHeight;
+  function leave(el, y = 4) {
+    const s = active(el);
+    if (!s || !shown(el)) return;
+    if (s.mode === "subtle") return ghost(s, el, [{ opacity: 1 }, { opacity: 0 }], 120, enter);
+    ghost(s, el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(" + y + "px) scale(.985)" }], 160, enter);
+  }
+  /* ---- 长高、变矮 ----
+     一块东西出现或收起，下面的内容跟着让开或补上，不跳一下。字一直按原来的宽排，只是露出多少，所以不会重新折行。
+     克制档不动高矮，直接到位 */
+  const EDGES = ["paddingTop", "paddingBottom", "marginTop", "marginBottom", "borderTopWidth", "borderBottomWidth"];
+  const flat = { height: "0px", minHeight: "0px", opacity: 0, overflow: "clip", ...Object.fromEntries(EDGES.map((k) => [k, "0px"])) };
+  function tall(el) {
+    const c = el.ownerDocument.defaultView.getComputedStyle(el);
+    return { height: el.offsetHeight + "px", minHeight: "0px", opacity: +c.opacity, overflow: "clip", ...Object.fromEntries(EDGES.map((k) => [k, c[k]])) };
+  }
+  const rich = (el) => { const s = active(el); return s?.mode === "rich" && shown(el) ? s : null; };
+  function unfold(el, done, place) { // 露出来以后调用。收到一半又打开，从那一半接着长。place：影子清掉以后先摆位置，回 false 就不长了
+    const s = rich(el), g = ghosts.get(el), from = s && g?.isConnected ? tall(g) : flat;
+    drop(el);
+    if (place?.() === false) return;
+    if (s) return play(s, el, [from, tall(el)], 240, standard, done);
+    done?.();
+  }
+  function fold(el) { // 藏起来以前调用
+    const s = rich(el);
+    if (s) ghost(s, el, [tall(el), flat], 200, standard);
+  }
+  // 换了里面的内容：整块的高度慢慢过去。上一次还没走完：从这会儿的高度接着走，先撤掉它，才量得到新的高度
+  const sizing = new WeakMap();
+  function resize(el, change, duration = 320) {
+    const s = rich(el), a = s && el.offsetHeight;
+    sizing.get(el)?.cancel();
+    change();
+    const b = s && el.offsetHeight;
+    if (a && b && a !== b) return sizing.set(el, play(s, el, [{ height: a + "px", overflowY: "clip" }, { height: b + "px", overflowY: "clip" }], duration, standard)).get(el);
   }
   // 滑块按格数定位，没挂到页面或字号变了也不用量。位移交给 CSS，连点时从半路转向。
   function segment(seg, selected) {
@@ -333,7 +395,7 @@ var RCMotion = (() => {
     const s = active(slab);
     if (!s) return;
     if (s.mode === "subtle") return fade(s, slab);
-    return play(s, slab, [{ transform: "none" }, { transform: "scaleX(1.14)", offset: .38 }, { transform: "none" }], 220, "ease-in-out");
+    return play(s, slab, [{ transform: "none" }, { transform: "scaleX(1.06)", offset: .4 }, { transform: "none" }], 240, "ease-in-out");
   }
   function burst(el) {
     const s = active(el);
@@ -400,7 +462,7 @@ var RCMotion = (() => {
       if (now && b.size && now !== b.size) play(s, b.title, [{ transform: "translateY(" + (b.at - at) + "px) scale(" + b.size / now + ")" }, { transform: "none" }], 320, standard);
       if (b.on || !b.el.classList.contains("active")) return;
       for (const el of b.el.querySelectorAll(".rc-qs, .rc-lab, .rc-figs, .rc-mine, .rc-answer, .rc-stitch, .rc-notes, .rc-chips, .rc-qfoot, .rc-hint, .rc-eg, .rc-srcbox, .rc-guess, .rc-topicline"))
-        if (el.offsetHeight) play(s, el, [{ opacity: 0 }, { opacity: 1 }], 200, standard, null, { delay: 110, fill: "backwards" });
+        if (el.offsetHeight) play(s, el, [{ opacity: 0 }, { opacity: 1 }], 240, enter, null, { delay: 60, fill: "backwards" });
     });
   }
   // 白卡从上一题滑到这一题。题目那一块自己也在移，所以从它的旧位置算起；滑的时候在别的题的字下面走
@@ -422,5 +484,5 @@ var RCMotion = (() => {
     if (!s || s.mode !== "rich") return;
     return play(s, path, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], 420, standard, null, { delay: 160, fill: "backwards" });
   }
-  return { get, set, attach, detach, animate, flip, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
+  return { get, set, attach, detach, animate, flip, leave, drop, unfold, fold, resize, standard, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
 })();

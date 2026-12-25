@@ -1,7 +1,8 @@
-@import url("base.css?v=1.9.3");
-@import url("orb.css?v=1.9.3");
-@import url("motion.css?v=1.9.3");
-/* 只给 Zotero 这一份：它把插件的样式倒着插进设置窗口，交给它四份，底样就排到最后去了。
+@import url("base.css?v=1.9.4");
+@import url("orb.css?v=1.9.4");
+@import url("motion.css?v=1.9.4");
+@import url("listen.css?v=1.9.4");
+/* 只给 Zotero 这一份：它把插件的样式倒着插进设置窗口，交给它几份，底样就排到最后去了。
    设置页（Zotero 设置 → 读论文提问卡）。从上到下一栏：节名写在上面，一节一张白卡，一行一件事。
    左边只有一条线（节名、每行的名字、输入框都从卡里 16 px 起），右边只有一条线（值、开关、按钮）。
    1.7 是节名一列、名字一列、值再一列，三条左边线把左边空出来一大块，字都挤到了右边。
@@ -62,7 +63,6 @@
 
 /* ---- 展开的编辑区：还在这张卡里，底浅一层。名字写在输入框上面，左右都顶到同一条线 ---- */
 .rc-s-ed { display: grid; gap: var(--s4); margin: 0 calc(8 * var(--px)) calc(8 * var(--px)); padding: var(--s4) calc(var(--in) - 8 * var(--px)); border-radius: var(--rc-r2); background: var(--rc-fill); }
-.rc-prefs[data-rc-motion="rich"] .rc-s-ed { animation: rc-ai-rise var(--d2) var(--rc-out); }
 .rc-s-edh { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
 .rc-s-note { display: grid; gap: 2px; }
 .rc-s-recipient { color: var(--rc-ink-2); }

@@ -1446,7 +1446,7 @@ var RCAtlas = {
       can: RCAI.ready(), textModel: RCAI.ready() ? RCAI.cfg().model : "", rawModel: this.rawModel(),
       base: RCAI.ready() ? RCAI.norm(RCAI.cfg().base) : "", cachedModels: this.cachedModels(), rev: RCAI.trev(),
       model: this.model(), models: RCAI.modelChoices("model"), editable: this.editable(item), count: this.count || {},
-      still: typeof RCMotion !== "undefined" && RCMotion.get() === "off", orb: RCTheme.blob(orb), follow: orb.follow,
+      still: typeof RCMotion !== "undefined" && RCMotion.get() === "off", calm: typeof RCMotion !== "undefined" && RCMotion.get() === "subtle", orb: RCTheme.blob(orb), follow: orb.follow,
     };
   },
   closed(P) {

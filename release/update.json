@@ -3,6 +3,16 @@
   "reading-card@local.zotero": {
    "updates": [
     {
+     "version": "1.9.4",
+     "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.9.4.xpi",
+     "update_hash": "sha256:991459212cd0fd4f37fe7660506650c6e1c3e7320a6c4c170098fdfda8e3ab99",
+     "applications": {
+      "zotero": {
+       "strict_min_version": "6.999"
+      }
+     }
+    },
+    {
      "version": "1.9.3",
      "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.9.3.xpi",
      "update_hash": "sha256:b5423a0e59b202db2f1b849538056d347de7acd19b43dba4fe535d08dd6a15c6",
@@ -56,16 +66,6 @@
      "version": "1.7.0",
      "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.7.0.xpi",
      "update_hash": "sha256:4c3e0f92001230f747c969d76722998f7c6d607c3406fef58ffa9e684dcd68f0",
-     "applications": {
-      "zotero": {
-       "strict_min_version": "6.999"
-      }
-     }
-    },
-    {
-     "version": "1.6.4",
-     "update_link": "https://raw.githubusercontent.com/Francis-Zxp/zotero-reading-card/main/release/reading-card-1.6.4.xpi",
-     "update_hash": "sha256:4c0b46bed7716a0b14345c3af060dfce008d65f6ee4c48817ab70608c7548bd4",
      "applications": {
       "zotero": {
        "strict_min_version": "6.999"

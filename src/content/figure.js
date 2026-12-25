@@ -553,20 +553,136 @@ var RCFig = {
     if (r.finish === "length") throw Object.assign(new Error(o.max ? "回答达到上限，没写完。请缩小框选范围。" : "读图回答达到上限，没写完。请分块框选，或在文字模型的“更多设置”里调大“最长回复”再试。"), { rcKind: "fig-length" });
     return r;
   },
-  /* 1.9.3：有的 PDF 把表格做成图片，文字层里只有标题。把那一页画出来请看图模型抄成表，每张只读一次，结果存在本机 */
+  /* 1.9.3：有的 PDF 把表格做成图片，文字层里只有标题。把那一页画出来请看图模型抄成表，每张只读一次，结果存在本机。
+     1.9.4：只能按位置排开的表也走这里，问到哪张读哪张。P 是那一页的字：裁出那张表、读完对数字 */
   tableFile(att) {
     return PathUtils.join(ReadingCard.airDir("图片表格"), `${att.libraryID}_${att.key}.json`);
   },
-  async tableShot(att, doc, i, t) {
-    const file = this.tableFile(att), id = [doc.fp, i, t.label].join("|");
-    const old = await IOUtils.readJSON(file).catch(() => ({}));
-    return { file, id, t, md: old[id], url: old[id] ? "" : await doc.shot(i) };
+  tableID: (doc, i, t) => [doc.fp, i, t.label].join("|"),
+  keptTables(att) {
+    return IOUtils.readJSON(this.tableFile(att)).catch(() => ({}));
+  },
+  async tableShot(att, doc, i, t, P) {
+    const id = this.tableID(doc, i, t), md = (await this.keptTables(att))[id], at = P ? RCTables.place(P, t) : {};
+    return { file: this.tableFile(att), id, t, P, md, url: md ? "" : await doc.shot(i, at.box, at.turn) };
+  },
+  tableText(t, md) {
+    return t.image ? `【${t.label}｜看图读出的表格】\n\n${md}\n\n原表是图片，数字由看图模型抄录，引用前请对一眼原图。` : `【${t.label}｜看图逐格抄下来的表格】\n\n${md}`;
+  },
+  // 抄下来的数字拿 PDF 里的字对一遍，结果写在表下面。抄成了别的表、多半是编的，当作没读出来
+  checkTable(md, P, t) {
+    if (t.image || !P) return md;
+    const c = RCTables.compare(md, P, t), few = (a) => a.slice(0, 8).join("、") + (a.length > 8 ? `等 ${a.length} 个` : "");
+    const blind = /认不出|无法辨认|读不出/.test(t.reason || ""); // 这张表的字在 PDF 里本来就是坏的，对不上不能怪看图
+    if (c.other || (c.n > 5 && c.near < 0.4 && c.total > 5 && !blind)) return "";
+    if (c.n < 3) return c.md + "\n\n这张表几乎没有数字，文字是看图抄下来的，引用原句前请对一眼原表。";
+    if (c.total < 3) return c.md + "\n\nPDF 里读不到这张表的数字，没法对，引用前请看一眼原表。";
+    if (c.n > 5 && c.near < 0.4) return c.md + `\n\nPDF 里这张表的字认不全，${c.n} 个数字只有 ${Math.round(c.n * c.near)} 个能对上，引用前请逐个看原表。`;
+    if (t.twice) c.lost = []; // 字叠了两份，一定有一半“没抄到”
+    const said = [
+      c.fixed.length && `照 PDF 里的字改了 ${c.fixed.length} 个（${few(c.fixed.map(([a, b]) => a + " 改成 " + b))}）`,
+      c.extra.length && `${few(c.extra)} 在 PDF 的字里找不到`,
+      c.lost.length && `PDF 里还有 ${few(c.lost)} 没抄到`,
+    ].filter(Boolean);
+    return c.md + "\n\n" + (said.length ? `数字和 PDF 里的字对过：${said.join("；")}。${c.extra.length || c.lost.length ? "用到这几个数时请看一眼原表。" : ""}` : `${c.n} 个数字和 PDF 里的字全部对得上。`);
+  },
+  THIS: /[这那该]\s*[张張个幅]?\s*图(?!书)|图(?:里|中|上|的)/,
+  THAT: /[这那该]\s*[张張个個]?\s*表(?![示明现达面情])|表格?(?:里|中|上)/,
+  /* 1.9.4：问题里点了图号、表号，先看那张再答。refs 来自 RCTables.refs，图、表各最多看 3 张。
+     图：文字模型只读得到图题。发出去的是图题旁边那一块，框得不准、模型说没看到时换成整页再看一次。同一张图、同一个问题只发一次。
+     表：全文里已经逐格还原的不用看。只按位置排开的、是图片的，裁下来逐格抄，抄完对数字，存在本机，以后不再发。 */
+  async look(att, refs, ask, { signal, on = () => {}, late } = {}) {
+    const doc = await ReadingCard.airDoc(att, [], true);
+    if (!doc) return null;
+    const all = [], todo = [], cache = (this._looks = this._looks || new Map());
+    const want = refs.filter((r) => r.kind === "表"), found = [], grids = [], none = [];
+    const page = async (i) => (i < doc.n ? doc.page(i) || (await doc.ensure(i)) || doc.page(i) : null);
+    try {
+      for (let i = 0; i < doc.n; i++) {
+        if (signal?.aborted) return null;
+        const P = await page(i), list = P ? RCTables.figs(P) : [];
+        for (const f of list) all.push({ ...f, i, P, crowd: list.length }); // 一页上题号特别多的，多半是图目录
+        if (P && want.length && RCTables.maybe(P)) for (const t of RCTables.find(P)) found.push({ no: RCTables.tableNo(t.label), i, P, t });
+      }
+      // “图 3-5”“表 1-2”不是一个编号，就当成几张
+      const span = (no) => { const m = no.match(/^(\d+)-(\d+)$/), n = m ? m[2] - m[1] : 0; return n > 0 && n < 30 ? Array.from({ length: n + 1 }, (_, k) => String(+m[1] + k)) : []; };
+      for (const r of want) {
+        const have = (no) => found.filter((x) => x.no === no), same = have(r.no), near = same.length ? same : have(/\d[A-Z]$/.test(r.no) ? r.no.slice(0, -1) : r.no + "A"), hit = near.length ? near : span(r.no).flatMap(have);
+        if (!hit.length) none.push(r);
+        for (const { i, P, t } of hit) {
+          if (t.sure || grids.length > 2 || grids.some((x) => x.at === t)) continue;
+          // 表题在页尾，表在下一页
+          const Q = t.next && (await page(i + 1)), top = Q && RCTables.top(Q, t.caption), k = Q ? i + 1 : i;
+          grids.push({ name: near.length ? r.name : "表 " + RCTables.tableNo(t.label), at: t, page: RCAir.pageName(doc.pm, k), i: k, P: Q || P, t: Q ? { label: t.label, caption: t.caption, lines: top?.lines || [], loose: top || null } : t });
+        }
+      }
+      const find = (no) => all.filter((f) => f.keys.includes(no)).sort((a, b) => a.crowd - b.crowd || a.i - b.i)[0];
+      for (const r of refs.filter((x) => x.kind === "图")) {
+        // “图 2a”没有单独的图题就看图 2，“图 2”只有 2a、2b 就看 2a
+        const hit = find(r.no) || (/\d[A-Z]$/.test(r.no) ? find(r.no.slice(0, -1)) : find(r.no + "A"));
+        const got = hit ? [[r.name, hit]] : span(r.no).map((n) => ["图 " + n, find(n)]);
+        if (!got.some(([, f]) => f)) none.push(r);
+        for (const [name, f] of got) if (f && todo.length < 3 && !todo.some((x) => x.f === f)) todo.push({ name, f, page: RCAir.pageName(doc.pm, f.i) });
+      }
+      // 正文里提过这个编号，就是插件没认出它印在哪儿，不能说论文里没有
+      const told = new Map();
+      for (let i = 0; none.length > told.size && i < doc.n; i++) {
+        const P = doc.page(i), said = P ? RCTables.refs(RCAI.lineText(P)) : [];
+        for (const r of none) if (!told.has(r) && said.some((x) => x.kind === r.kind && x.no === r.no)) told.set(r, RCAir.pageName(doc.pm, i));
+      }
+      const lost = [...told].map(([r, p]) => `【${r.name} 没认出来】第 ${p} 页的正文提到了${r.name}，插件没认出它印在哪一页。照正文里写到的回答，别说论文里没有这张${r.kind}；要用到${r.kind}里的内容时，告诉读者用“选择区域”框住它再问。`);
+      // 问的编号论文里没有：把真有的那几张告诉模型，免得它拿别的来凑
+      lost.push(...["表", "图"].map((kind) => {
+        const ask = none.filter((r) => r.kind === kind && !told.has(r)), has = [...new Set((kind === "表" ? found.map((x) => x.no) : all.flatMap((f) => f.keys)).filter(Boolean))].slice(0, 40);
+        return ask.length && has.length ? `【没找到${ask.map((r) => r.name).join("、")}】插件在这篇里认出来的${kind}有：${has.map((no) => kind + " " + no).join("、")}。多半是编号记错了：先说没找到，再看读者问的内容在哪一张里，写明那一张的编号。` : "";
+      }).filter(Boolean));
+      if (!todo.length && !grids.length) return lost.length ? { seen: [], parts: lost, text: lost.join("\n\n") } : null;
+      if (!this.ready()) return !todo.length && !lost.length ? null : { seen: [], text: lost.map((s) => s + "\n").join("") + todo.map((x) => `【${x.name} 在 p. ${x.page}】这次没有看图模型，读到的只有图题和正文里的描述。要用到图里的内容时直说看不到，并告诉读者：在设置里选好看图模型，或者用“选择区域”框住这张图再问。`).join("\n") };
+      on("看" + [...new Set([...todo, ...grids].map((x) => x.name))].join("、"));
+      const shots = await Promise.all(grids.map((x) => this.tableShot(att, doc, x.i, x.t, x.P).catch((e) => Zotero.logError(e))));
+      const copied = this.readTables(grids.map((x, k) => ({ t: x.t, shot: shots[k] })), () => !!signal?.aborted, null, late);
+      for (const x of todo) {
+        x.id = [att.libraryID, att.key, doc.fp, x.f.i, x.f.no, this.vmodel(), ask].join("|");
+        if (!cache.has(x.id)) [x.box, x.url] = await (async (box) => [box, await doc.shot(x.f.i, box)])(RCTables.area(x.f.P, x.f)).catch((e) => (Zotero.logError(e), [null, ""]));
+      }
+      const read = async (x) => {
+        const say = (url) => this.see(url, `这是论文里的一块，要看的是图题为“${x.f.text.slice(0, 200)}”的那张图。读者问：“${ask.slice(0, 400)}”\n只看图，把回答要用到的内容读出来，用中文，分条写短句。图表：是什么图，横轴、纵轴各是什么、单位和刻度范围，图例，各组或各条线读得出的数值，印着的显著性标记。照片、示意图：画了什么，各部分怎么连。\n印着的字和数字照抄。按柱高、点位估出来的数前面写“约”。看不清的写“看不清”。不评价，不补充图里没有的内容。如果这一块里没有这张图，只回“没看到图”。`, { signal, max: 1500 });
+        let r = await say(x.url);
+        if (x.box && /没看到图/.test(String(r.text || "").slice(0, 30))) r = await say(await doc.shot(x.f.i));
+        const s = String(r.text || "").trim();
+        return /^.{0,4}没看到图/.test(s) ? "" : s;
+      };
+      const done = await Promise.all(todo.map(async (x) => {
+        try {
+          if (!cache.has(x.id) && x.url) {
+            const s = await Promise.race([read(x), Zotero.Promise.delay(90000)]);
+            if (s) cache.set(x.id, s);
+          }
+        } catch (e) {
+          if (signal?.aborted) return "";
+          Zotero.logError(e);
+        }
+        return cache.get(x.id) || "";
+      }));
+      for (const k of cache.keys()) if (cache.size > 60) cache.delete(k);
+      const got = await copied;
+      if (signal?.aborted) return null;
+      const parts = [
+        ...lost,
+        ...todo.map((x, k) => (done[k] ? `【${x.name}｜看图模型读出的内容，p. ${x.page}】\n${done[k]}\n标“约”的是估读，写进回答时保留“约”。` : `【${x.name} 在 p. ${x.page}】这次没读出来，只有图题和正文里的描述。图里的内容直说没看清，请读者对原图，或者用“选择区域”框住再问。`)),
+        ...grids.map((x, k) => (got[k] ? `（p. ${x.page}）${got[k]}` : `【${x.name} 在 p. ${x.page}】这次没能逐格抄下来，论文里那一份${x.t.image ? "只有标题" : "是按位置排开的"}。哪一格拿不准就直说，请读者对原表。`)),
+      ];
+      const seen = [...todo.filter((x, k) => done[k]), ...grids.filter((x, k) => got[k])].map((x) => ({ name: x.name, page: x.page }));
+      return { seen: seen.filter((x, k) => seen.findIndex((y) => y.name === x.name && y.page === x.page) === k), parts, text: parts.join("\n\n") };
+    } finally {
+      if (doc.opened === "dup") ReadingCard.airUnopen({ tabID: doc.tabID, kind: "dup" });
+    }
   },
   // 返回和 list 一样长的数组：读出来的是整段文字，没读出来的是空。一次最多同时读 3 张。
   // 最多让提问等 60 秒，没读完的在后台接着读：读完存好，并放进 late，下一句追问时补给 AI。
   async readTables(list, stopped, on, late = []) {
     const out = list.map(() => ""), left = [...list.keys()], cfg = this.snap(), model = this.vmodel();
-    const wrap = (t, md) => `【${t.label}｜看图读出的表格】\n\n${md}\n\n原表是图片，数字由看图模型抄录，引用前请对一眼原图。`;
+    const wrap = (t, md) => this.tableText(t, md);
     const busy = (this._tables = this._tables || new Map()); // 正在读的：再问一次时接着等，不重复发图
     let done = 0, over = false;
     const work = async () => {
@@ -575,9 +691,10 @@ var RCFig = {
         if (!shot) continue;
         if (shot.md) { out[k] = wrap(t, shot.md); continue; }
         const read = async () => {
-          const r = await this.see(shot.url, `这是论文的一页。把标题是“${(t.caption || t.label).slice(0, 160)}”的那张表逐格抄成 Markdown 表格。\n文字照原文语言抄，数字照原样抄，不翻译，不换算，不补全。合并格的内容写在左上那一格，其余留空。看不清的格写“?”。表注写在表格下面。\n只回表格和表注。这一页没有这张表就只回 NONE。`, { model, cfg });
-          const md = String(r.text || "").replace(/^\s*```\w*\n|\n```\s*$/g, "").trim();
-          if ((md.match(/^\s*\|.*\|\s*$/gm) || []).length < 3) return "";
+          const r = await this.see(shot.url, `这是论文的一页，或者一页里的一块。把标题是“${(t.caption || t.label).slice(0, 160)}”的那张表逐格抄成 Markdown 表格。\n文字照原文语言抄，数字照原样抄，负号和小数末尾的 0 都留着，不翻译，不换算，不补全。公式和希腊字母用普通字符写。合并格的内容写在左上那一格，其余留空。看不清的格写“?”。表注写在表格下面。\n只回表格和表注。这里没有这张表就只回 NONE。`, { model, cfg });
+          const raw = String(r.text || "").replace(/^\s*```\w*\n|\n```\s*$/g, "").trim();
+          const md = (raw.match(/^\s*\|.*\|\s*$/gm) || []).length < 3 ? "" : this.checkTable(raw, shot.P, t);
+          if (!md) return "";
           // 连着读几张时一张一张存，读进来的旧结果不丢。
           await (this._saving = (this._saving || Promise.resolve()).then(async () => {
             const old = await IOUtils.readJSON(shot.file).catch(() => ({}));
@@ -769,8 +886,7 @@ var RCFig = {
   // 只在本机用原页核对。框里没有表号时，也得有且只有一张表的大半数字落在框里。
   pdfMatches(F, pt) {
     const T = F.res.table;
-    const label = [T.title?.text, F.src.ann.annotationComment, F.label].join(" ").normalize("NFKC")
-      .match(/(?:\btable|\btab\.|表|표)\s*(?:[a-z]?\d+(?:[.-]\d+)*(?![a-z0-9])|[ivxlcdm]+\b)/i)?.[0].replace(/^tab\./i, "Table");
+    const label = [T.title?.text, F.src.ann.annotationComment, F.label].flatMap((s) => RCTables.refs(s)).find((r) => r.kind === "表")?.name;
     const tables = label ? [RCTables.one(pt.page, label)] : RCTables.find(pt.page);
     const here = tables.filter(t => {
       if (!t) return false;
@@ -846,9 +962,8 @@ var RCFig = {
 Object.assign(RCFig, {
   // 图号只认标注评论或图题上的编号。没有编号时只报页码。
   name(src, res) {
-    const label = [src.label, res?.caption?.text, res?.table?.title?.text].join(" ");
-    const m = label.match(/(fig(?:ure)?\.?|table|tab\.|图|図|表)\s*(\d+[a-z]?)/i);
-    return m ? (/^(?:tab|表)/i.test(m[1]) ? "表 " : "图 ") + m[2] : res?.table ? "表格" : "图表";
+    const [r] = [src.label, res?.caption?.text, res?.table?.title?.text].flatMap((s) => RCTables.refs(s));
+    return r ? r.name : res?.table ? "表格" : "图表";
   },
   setAuto(on) {
     ReadingCard.setPref("fig.autoRead", on);
@@ -1316,9 +1431,9 @@ Object.assign(RCFig, {
   bindAnswer(th, turn, answer) {
     turn.text = answer;
     const q = String(th.msgs.at(-1)?.content || "");
-    const table = /(?:\btable|\btab\.|(?<!图)表)\s*(\d+[a-z]?)/gi;
-    const numbers = (s) => Array.from(s.matchAll(table), (m) => m[1].toLowerCase());
-    const figure = /(?:图|図|\bfig(?:ure)?\.?)\s*(\d+[a-z]?)/i;
+    const numbers = (s) => RCTables.refs(s).filter((r) => r.kind === "表" && !r.more).map((r) => r.no);
+    const figure = (s) => RCTables.refs(s).find((r) => r.kind === "图")?.no;
+    const shown = (n) => "表 " + n.replace(/(?<=\d)[A-Z]$/, (c) => c.toLowerCase());
     const cited = numbers(answer);
     const ids = new Set([...numbers(q), ...cited]);
     // 同时提到多张表时，不能把整段话挂在其中一张表上。
@@ -1326,8 +1441,8 @@ Object.assign(RCFig, {
       turn.text += "\n[需核实] 涉及多张表，请分别对照各表的页码和数据行。";
       return;
     }
-    const chartOnly = !cited.length && figure.test(answer);
-    if (chartOnly && this.name(th.fig.src, th.fig.res).toLowerCase() !== "图 " + answer.match(figure)[1].toLowerCase()) return;
+    const chartOnly = !cited.length && !!figure(answer);
+    if (chartOnly && figure(this.name(th.fig.src, th.fig.res)) !== figure(answer)) return;
     const id = chartOnly ? null : ids.values().next().value;
     const from = th.fig.src.ann.parentID;
     const tables = new Map();
@@ -1336,7 +1451,7 @@ Object.assign(RCFig, {
       const f = t.fig;
       if (!f?.res?.table || f.src.ann.deleted || t.rev !== th.rev) continue;
       if (t !== th && (!from || f.src.ann.parentID !== from)) continue;
-      if (chartOnly || (!id && t !== th && (th.fig.res.table || figure.test(q)))) continue;
+      if (chartOnly || (!id && t !== th && (th.fig.res.table || figure(q)))) continue;
       const n = numbers(f.res.table.title?.text || "")[0] || numbers(this.name(f.src, f.res))[0];
       if (id && id !== n) continue;
       const key = f.src.ann.id || f.src.ann;
@@ -1347,7 +1462,7 @@ Object.assign(RCFig, {
       tables.set(key, { f, n, ...hit });
     }
     if (id && tables.size !== 1) {
-      turn.text = `没有读到能唯一对应的表 ${id}，请框选原表核对。`;
+      turn.text = `没有读到能唯一对应的${shown(id)}，请框选原表核对。`;
       return;
     }
     if (tables.size > 1 || (!tables.size && missing)) {
@@ -1357,7 +1472,7 @@ Object.assign(RCFig, {
     const hit = tables.size === 1 ? tables.values().next().value : null;
     const F = hit?.f || th.fig;
     const { src, res } = F;
-    const name = hit?.n ? "表 " + hit.n : this.name(src, res);
+    const name = hit?.n ? shown(hit.n) : this.name(src, res);
     let position;
     try { position = JSON.parse(src.ann.annotationPosition || "null"); } catch (e) {}
     const page = src.page || src.ann.annotationPageLabel;
@@ -1378,8 +1493,8 @@ Object.assign(RCFig, {
     }
     // 只校正紧跟表号或在「p.N · 表 M」里的页码，保留同一句中图的页码。
     if (page && id) {
-      for (const m of [...turn.text.matchAll(table)].reverse()) {
-        if (m[1].toLowerCase() !== id) continue;
+      for (const m of [...turn.text.matchAll(/(?:\btable|\btab\.|(?<!图)表)\s*((?:[A-Z]{1,2}[.-]?)?\d+(?:[.–-]\d+)*[a-z]?|[IVX]+\b)/gi)].reverse()) {
+        if (RCTables.tableNo("表 " + m[1]) !== id) continue;
         const left = turn.text.slice(0, m.index), right = turn.text.slice(m.index + m[0].length);
         turn.text = left.replace(/\bp\.\s*\d+(\s*·\s*)$/i, (_, sep) => "p." + page + sep) + m[0] +
           right.replace(/^(\s*[（(·]?\s*)(?:p\.\s*\d+|第\s*\d+\s*页)/i, (_, sep) => sep + "p." + page);
@@ -1959,9 +2074,9 @@ Object.assign(RCFig, {
   },
   // 一块“选择区域”标注叫什么：看它的评论里有没有“图 3 / Fig. 3 / Table 2”，没有就用页码
   annLabel(ann) {
-    const m = String(ann.annotationComment || "").match(/(?:fig(?:ure)?\.?|table|tab\.|图|表)\s*\d+[a-z]?/i);
+    const [m] = RCTables.refs(ann.annotationComment);
     const pg = ann.annotationPageLabel || "";
-    return m ? m[0] + (pg ? `（第 ${pg} 页）` : "") : pg ? `第 ${pg} 页的一块` : "框选的一块";
+    return m ? m.text + (pg ? `（第 ${pg} 页）` : "") : pg ? `第 ${pg} 页的一块` : "框选的一块";
   },
   // 这篇 PDF 上最近框的那一块（卡片菜单里“读图表”用）
   lastImageAnn(att) {
@@ -2077,12 +2192,18 @@ Object.assign(RCFig, {
 
   // 卡片里的原点在框图左上角，PDF 在左下角。先还原为 PDF 坐标，再乘这一页的
   // viewport 矩阵。文字、底板和两者之间的空隙同步旋转、缩放。
-  pdfMatrix([a, b, c, d, e, f], [x0, y0, x1, y1], w, h) {
-    const sx = (x1 - x0) / w, sy = (y0 - y1) / h;
-    return [a * sx, b * sx, c * sy, d * sy, a * x0 + c * y1 + e, b * x0 + d * y1 + f];
+  // turn：这一页 PDF 自带的 /Rotate。截图是转正以后截的，左上角对着哪个角、往右往下各是哪个方向都跟着变。
+  pdfMatrix([a, b, c, d, e, f], [x0, y0, x1, y1], w, h, turn = 0) {
+    const W = x1 - x0, H = y1 - y0;
+    const [ox, oy, rx, ry, dx, dy] = {
+      90: [x0, y0, 0, H / w, W / h, 0],
+      180: [x1, y0, -W / w, 0, 0, H / h],
+      270: [x1, y1, 0, -H / w, -W / h, 0],
+    }[((turn % 360) + 360) % 360] || [x0, y1, W / w, 0, 0, -H / h];
+    return [a * rx + c * ry, b * rx + d * ry, a * dx + c * dy, b * dx + d * dy, a * ox + c * oy + e, b * ox + d * oy + f];
   },
   // 只重建排好版的字和同一段的底板。卡片上移到图外的内容（例如图注）不擦掉 PDF 原文。
-  pdfLayer(doc, ov, transform, rect, theme) {
+  pdfLayer(doc, ov, transform, rect, theme, turn) {
     const layer = doc.createElement("div");
     layer.className = "rc-pdf-fig";
     layer.setAttribute("aria-hidden", "true");
@@ -2090,7 +2211,7 @@ Object.assign(RCFig, {
     Object.assign(layer.style, {
       position: "absolute", left: "0", top: "0", zIndex: "4", width: w + "px", height: h + "px",
       pointerEvents: "none", userSelect: "none", overflow: "hidden", transformOrigin: "0 0",
-      transform: "matrix(" + this.pdfMatrix(transform, rect, w, h).join(",") + ")",
+      transform: "matrix(" + this.pdfMatrix(transform, rect, w, h, turn).join(",") + ")",
     });
     const words = new Set([...ov.querySelectorAll(".rc-figl, .rc-figd")].map(n => n._x));
     const paper = String(theme?.background || "");
@@ -2207,7 +2328,7 @@ Object.assign(RCFig, {
         const page = viewer._pages?.[pageIndex];
         if (!page?.div || !page.viewport?.transform) return this.pdfUnavailable();
         for (const ov of overlays) {
-          const layer = this.pdfLayer(w.document, ov, page.viewport.transform, rect, w.theme || viewer.pageColors);
+          const layer = this.pdfLayer(w.document, ov, page.viewport.transform, rect, w.theme || viewer.pageColors, page.pdfPageRotate || page.pdfPage?.rotate || 0);
           layers.push(layer);
           state.layers.set(layer, ov);
           page.div.append(layer);
@@ -2434,7 +2555,7 @@ Object.assign(RCFig, {
     const F = th.fig;
     const R = F.res;
     const kids = [];
-    const expand = RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-figv-big-b", icon: "expand", text: "放大", title: "放大图表", onclick: () => this.openBig(th) });
+    const expand = RCView.btn(view.doc, { kind: "ghost", cls: "rc-iconbtn rc-figv-big-b", icon: "window", text: "放大", title: "放大图表", onclick: () => this.openBig(th) });
     const detail = E("div", { class: "rc-fig-detail" }, view.chatFoot, this.autoOption(view));
     const row = R.labels.length || !R.table ? E("div", { class: "rc-fig-row" }) : null;
     if (row) {

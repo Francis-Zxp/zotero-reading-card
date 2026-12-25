@@ -253,7 +253,34 @@
     const modelFor = (s, art = isArt(s)) => art ? s.artModel : s.model;
     const dusk = win.matchMedia("(prefers-color-scheme: dark)"), less = win.matchMedia("(prefers-reduced-motion: reduce)");
     const calm = () => el.classList.contains("still") || less.matches;
-    const anim = (n, k, o) => (n && n.animate && !calm() ? n.animate(k, o) : null);
+    // 和卡片同一对曲线：出现、离开用 OUT，整块的移动用 MOVE。“克制”档只留淡入淡出
+    const OUT = "cubic-bezier(.16,1,.3,1)", MOVE = "cubic-bezier(.32,.72,0,1)";
+    const anim = (n, k, o) => {
+      if (!n?.animate || calm() || doc.hidden) return null;
+      if (el.classList.contains("calm")) {
+        if (k[0].opacity === undefined) return null;
+        k = k.map(({ opacity }) => ({ opacity }));
+      }
+      return n.animate(k, o);
+    };
+    // 菜单离开：原件立刻拆掉，留一个点不到的影子淡出
+    const gone = (n) => {
+      if (!n) return;
+      if (n.isConnected && n.offsetWidth && n.animate && !calm() && !doc.hidden) {
+        const g = n.cloneNode(true), was = n.querySelectorAll("select"), base = win.getComputedStyle(n).transform, at = !base || base === "none" ? "" : base + " ";
+        for (const x of [g, ...g.querySelectorAll("*")]) for (const { name } of [...x.attributes]) if (/^(?:id$|name$|data-)/.test(name)) x.removeAttribute(name); // 影子不带记号，别处找不到它
+        g.querySelectorAll("select").forEach((x, i) => { x.value = was[i].value; });
+        g.inert = true;
+        g.setAttribute("aria-hidden", "true");
+        g.className = n.className.replace("at-menu", "at-menu at-gone");
+        n.after(g);
+        g.scrollTop = n.scrollTop;
+        const a = anim(g, [{ opacity: 1, transform: at || "none" }, { opacity: 0, transform: at + "scale(.985)" }], { duration: 160, easing: OUT, fill: "forwards" });
+        if (a) a.onfinish = a.oncancel = () => g.remove();
+        else g.remove();
+      }
+      n.remove();
+    };
     const make = (cls, html) => {
       const n = doc.createElementNS(XH, "div");
       n.className = cls;
@@ -279,10 +306,12 @@
       sl.style.transform = `translateX(${x}px)`;
       sl.dataset.x = x;
       sl.dataset.w = w;
-      if (ow && (ox !== x || ow !== w)) anim(sl, [{ transform: `translateX(${ox}px) scaleX(${px(ow / w)})` }, { transform: `translateX(${x}px)` }], { duration: 380, easing: "cubic-bezier(.3,0,.1,1)" });
+      if (ow && (ox !== x || ow !== w)) anim(sl, [{ transform: `translateX(${ox}px) scaleX(${px(ow / w)})` }, { transform: `translateX(${x}px)` }], { duration: 320, easing: MOVE });
       const save = s.editable === false ? "" : s.saving ? `<button class="b solid" disabled="disabled">正在存…</button>` : !f || !f.saved ? `<button class="b solid" data-do="save">存进 Zotero</button>` : f.stale ? `<button class="b solid" data-do="save">更新附件</button>` : `<span class="at-saved">${ic.ok}已存进条目</span>`;
       const convert = s.kind === "frame" && f && !f.raw.look ? '<button class="b soft" data-do="plain" data-tip="沿用原图数据，不发请求">换成极简灰</button>' : "";
+      const at = acts.contains(doc.activeElement) && doc.activeElement.dataset.do; // 整排重画：光标还停在原来那个按钮上，Esc 才接着管用
       put(acts, view !== "fig" || !f || s.busy || preview ? "" : `${convert}${s.canUndo ? `<button class="b text" data-do="undo">${ic.turn}撤销</button>` : ""}<button class="b text" data-do="out" aria-expanded="${menu === "out"}">${ic.out}导出</button>${save}`);
+      if (at) $(`[data-do="${at}"]`, acts)?.focus({ preventScroll: true });
       popup(s);
     }
 
@@ -354,18 +383,19 @@
       if (!s.fig) placeModelMenu(m, s);
     }
     function popup(s) {
-      if (menu === "pics" && view === "fig" && $(".at-pics", el)) return; // 正在挑图：后台有更新、整页重画，小窗留着
+      if (menu === "pics" && view === "fig" && $(".at-pics:not(.at-gone)", el)) return; // 正在挑图：后台有更新、整页重画，小窗留着
       if (menu === "model" && s.can === false) { menu = ""; mdl = null; } // 在设置里断开了
       if (menu === "model" && view === "fig" && !s.busy) {
-        const cur = $(".at-menu.at-model", el), art = isArt(s), svc = s.base || "";
+        const cur = $(".at-menu.at-model:not(.at-gone)", el), art = isArt(s), svc = s.base || "";
         // 后台刷新时不毁掉已打开的搜索框和滚动位置
         if (cur && mdl && mdl.art === art && mdl.base === svc && !(mdl.error && mdl.rev !== s.rev)) { // 密钥改好了就重新取
           if (!mdl.list && s.cachedModels?.length) mdl.list = s.cachedModels;
           return paintModelMenu(cur, s);
         }
       }
-      const checked = menu === "out" && $('[data-field="caption"]')?.checked;
-      $(".at-menu")?.remove();
+      const checked = menu === "out" && $('.at-menu:not(.at-gone) [data-field="caption"]')?.checked, old = $(".at-menu:not(.at-gone)");
+      if (menu) old?.remove(); // 开着的重画，或者换成另一个
+      else gone(old);
       if (view !== "fig" || !menu) return;
       let m;
       if (menu === "redraw" && !s.busy) return controls(s);
@@ -435,13 +465,13 @@
           });
         }
       }
-      const base = menu === "model" && s.fig ? "translateX(-50%) " : "";
-      anim(m, [{ opacity: 0, transform: base + "scale(.97) translateY(4px)" }, { opacity: 1, transform: base || "none" }], { duration: 180, easing: "cubic-bezier(.05,.7,.1,1)" });
+      const base = menu === "model" && s.fig ? "translateX(-50%) " : "", up = !!base;
+      if (!old) anim(m, [{ opacity: 0, transform: base + `translateY(${up ? 4 : -4}px) scale(.97)` }, { opacity: 1, transform: base || "none" }], { duration: 200, easing: OUT });
     }
     const shut = (refocus = false) => {
       if (!menu) return false;
       const was = menu;
-      if (menu === "pics") $(".at-pics", el)?.remove();
+      if (menu === "pics") gone($(".at-pics:not(.at-gone)", el));
       menu = "";
       mdl = null;
       bar();
@@ -497,6 +527,8 @@
         b.dataset.on = String(wide);
         put(b, (wide ? ic.whole : ic.wide) + (wide ? "看整页" : "适合宽度"));
       }
+      const s = !size && st();
+      if (s && !s.busy && (!s.fig || isArt(s))) return Math.min(w, 720);
       return wide && !off ? w : all;
     }
     function render(kind, raw, lang, { clean, palette, caption, prefix } = {}) {
@@ -574,7 +606,7 @@
       const w = m.offsetWidth, h = m.offsetHeight;
       m.style.left = px(Math.max(12, Math.min(o.width - w - 12, a.left - o.left))) + "px";
       m.style.top = px(Math.max(60, Math.min(o.height - h - 12, a.top - o.top + Math.min(a.height, 40) + 8))) + "px";
-      anim(m, [{ opacity: 0, transform: "scale(.97) translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.05,.7,.1,1)" });
+      anim(m, [{ opacity: 0, transform: "translateY(-4px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: OUT });
       (async () => {
         for (const n of $$("[data-pic]", m)) {
           const k = n.dataset.pic;
@@ -666,7 +698,7 @@
       stage.append(t);
       const x = Math.max(8, Math.min(c.width - t.offsetWidth - 8, a.left - c.left + stage.scrollLeft)), above = a.top - c.top > 56;
       t.style.transform = `translate(${px(x)}px,${px(a.top - c.top + stage.scrollTop + (above ? -50 : a.height + 10))}px)`;
-      anim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 });
+      anim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: OUT });
     }
     function choose(p, collapse = false) {
       pick = p;
@@ -771,7 +803,7 @@
         noteBar.hidden = !say;
         if (say) {
           put(noteBar, `<span>${esc(say)}</span><button class="b text" data-do="dismiss" aria-label="知道了" data-tip="知道了">${ic.x}</button>`);
-          anim(noteBar, [{ opacity: 0, transform: "translateX(-50%) translateY(8px)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: 240, easing: "cubic-bezier(.05,.7,.1,1)" });
+          anim(noteBar, [{ opacity: 0, transform: "translateX(-50%) translateY(8px)" }, { opacity: 1, transform: "translateX(-50%)" }], { duration: 240, easing: OUT });
         }
       }
       dock.hidden = view !== "fig" || (!s.fig && !b);
@@ -887,7 +919,7 @@
           ? `<div class="at-find"><label>${ic.find}<input type="text" placeholder="找一种做法，比如：距离" value="${esc(word)}"/></label><span class="sp"></span><button class="b text" data-do="copyuse">复制成清单</button></div>${ks.map((k) => `<h3>${esc(k)}</h3>${hit.filter((u) => (u.k || "其他") === k).map(idea).join("")}`).join("")}${hit.length ? "" : `<p class="at-none">没有找到。换个词试试。</p>`}`
           : blank("画出来的每张图都会挑出几条能搬走的做法，攒在这里。")}</div>`);
       }
-      if (!lib.dataset.seen) $$(".at-card, .at-use .r, .at-todo .r", lib).slice(0, 14).forEach((n, i) => anim(n, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: i * 30, easing: "cubic-bezier(.05,.7,.1,1)", fill: "backwards" }));
+      if (!lib.dataset.seen) $$(".at-card, .at-use .r, .at-todo .r", lib).slice(0, 14).forEach((n, i) => anim(n, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: i * 30, easing: OUT, fill: "backwards" }));
       lib.dataset.seen = "1";
     }
     function go(v) {
@@ -906,7 +938,7 @@
       lib.hidden = v === "fig";
       stage.hidden = v !== "fig";
       paint();
-      if (v === "fig") anim(stage, [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+      if (v === "fig") anim(stage, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: OUT });
     }
 
     let was = "";
@@ -929,6 +961,7 @@
       if (!lang) lang = LANG.some(([k]) => k === s.lang) ? s.lang : "zh";
       el.classList.toggle("dark", s.dark === undefined ? dusk.matches : !!s.dark);
       el.classList.toggle("still", !!s.still);
+      el.classList.toggle("calm", !!s.calm);
       ["1", "2", "3", "4", "5"].forEach((n, i) => (s.orb && s.orb[i] ? el.style.setProperty("--orb-" + n, s.orb[i]) : el.style.removeProperty("--orb-" + n)));
       if (s.busy) { pick = menu = ""; mdl = null; open = more = false; active = undefined; side.scrollTop = 0; $(".at-tip", stage)?.remove(); }
       bar();
@@ -1034,7 +1067,7 @@
         const to = fit();
         sheet.style.width = to + "px";
         stage.scrollTop = wide ? 0 : y * stage.scrollHeight - stage.clientHeight / 2;
-        anim(sheet, [{ transform: `scale(${px(from / to)})` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
+        anim(sheet, [{ transform: `scale(${px(from / to)})` }, { transform: "none" }], { duration: 320, easing: MOVE });
         if (pick) mark(pick, true);
       },
       second: () => {

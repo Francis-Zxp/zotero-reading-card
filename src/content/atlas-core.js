@@ -107,6 +107,7 @@
 
   /* 富文本：**加粗**、{o:文字} 上色（o=orange t=teal y=ochre g=grey b=blue r=red） */
   const RICH = /\*\*(.+?)\*\*|\{([otgbry]):(.+?)\}/g;
+  const TAGGED = /\*\*(.+?)\*\*|\{([A-Za-z]\w{0,11}):(.+?)\}/g;
   const RICH_T = { o: "orange", t: "teal", g: "grey", b: "blue", y: "ochre" };
   // 显著性星号和加粗记号长得一样：没有开着的加粗、后面又是标点或结尾（或前面是数字），就当星号
   const stars = (s) => { let open = false; return String(s == null ? "" : s).replace(/\*{2,3}/g, (b, i, all) => { const next = all[i + b.length] || "", shut = !next || /[）)\]，,。；;、\s]/.test(next) || /\d/.test(all[i - 1] || ""); if (b.length === 2 && open) { open = false; return b; } if (b.length === 2 && !shut) { open = true; return b; } return b.split("").join("\u200b"); }); };
@@ -121,7 +122,7 @@
     if (i < s.length) out.push({ t: s.slice(i) });
     return out;
   }
-  const plain = (s) => stars(s).replace(RICH, (_, a, _b, c) => a || c);
+  const plain = (s) => stars(s).replace(TAGGED, (_, a, _b, c) => a || c);
 
   function text(x, y, s, o = {}) {
     const size = o.size || 13, weight = o.weight || 400, fill = o.fill || INK.ink, font = o.font || FONT;

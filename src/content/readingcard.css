@@ -1,11 +1,12 @@
-@import url("base.css?v=1.9.3");
-@import url("orb.css?v=1.9.3");
-@import url("dock.css?v=1.9.3");
-@import url("mark.css?v=1.9.3");
-@import url("figure.css?v=1.9.3");
-@import url("motion.css?v=1.9.3");
-@import url("lens.css?v=1.9.3");
-@import url("clean.css?v=1.9.3");
+@import url("base.css?v=1.9.4");
+@import url("orb.css?v=1.9.4");
+@import url("dock.css?v=1.9.4");
+@import url("mark.css?v=1.9.4");
+@import url("figure.css?v=1.9.4");
+@import url("motion.css?v=1.9.4");
+@import url("lens.css?v=1.9.4");
+@import url("clean.css?v=1.9.4");
+@import url("listen.css?v=1.9.4");
 /* 读论文提问卡 1.8 · 侧栏的页面：最上面一行、页眉、题目、没懂的地方、收获卡、悬停小窗、“Aa”。
    令牌和按钮在 base.css，坞、对话、批注在 dock.css，读图读表在 figure.css，动效在 motion.css，设置页在 prefs.css。
    一页只有两条左边线：记号（题号的圆圈、没懂的地方的圆圈）在 --g，字在 --g + --col。 */
@@ -82,7 +83,7 @@
 .rc-bar { position: sticky; top: 0; z-index: 6; flex: none; padding: 0 var(--g); background: var(--rc-ground); }
 /* 矮侧栏的核对清单展开时，让遍名和进度行（38 + 32）滚走，只吸住时间行，给被批的字和批注腾地方。 */
 .rc.short:has(.rc-tally:not([hidden])) .rc-bar { top: -70px; }
-.rc-bar::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--rc-line); opacity: 0; pointer-events: none; transition: opacity var(--d1); }
+.rc-bar::after { content: ""; position: absolute; inset: 100% 0 auto; height: calc(14 * var(--px)); background: linear-gradient(var(--rc-ground), color-mix(in srgb, var(--rc-ground) 0%, transparent)); opacity: 0; pointer-events: none; transition: opacity var(--d2); }
 .rc-bar.stuck::after { opacity: 1; }
 .rc[data-rc-look="glass"] .rc-bar { background: none; }
 .rc[data-rc-look="glass"] .rc-bar.stuck { background: linear-gradient(var(--rc-ground) 85%, transparent); }
@@ -183,8 +184,9 @@
 .rc-q.active .rc-title::after { content: ""; position: absolute; inset: min(0px, 50% - 16px) 0; }
 .rc-q:not(.active) .rc-title::after { content: ""; position: absolute; inset: min(-10 * var(--px), var(--l2) - 32px) 0 0 calc(-1 * var(--col)); } /* 整行都点得到 */
 .rc-q.todo:not(.active) .rc-title::after { bottom: calc(-10 * var(--px)); }
-.rc-q.todo:not(.active) .rc-title { color: var(--rc-ink-2); font-weight: 400; }
-.rc-q.todo:not(.active):hover .rc-title { color: var(--rc-ink); }
+.rc-q:not(.active) .rc-title { color: var(--rc-ink-2); font-weight: min(500, var(--rc-face-b, 600)); }
+.rc-q.todo:not(.active) .rc-title { font-weight: 400; }
+.rc-q:not(.active):hover .rc-title { color: var(--rc-ink); }
 .rc-qs { display: flex; align-items: center; flex: none; min-height: var(--l2); color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); }
 .rc-qs > * { margin-left: var(--s2); } /* 一样都没露出来时不占地方 */
 .rc-nb { white-space: nowrap; }
@@ -210,7 +212,7 @@
 .rc.all .rc-q:not(.active):not(.noted) .rc-answer { color: var(--rc-ink-2); white-space: pre-wrap; }
 .rc-q:not(.active):not(.noted) .rc-stitch { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-q:not(.active):not(.noted) .rc-stitch :is(.rc-st-unit, .rc-st-end) { display: inline; }
-.rc-q:not(.active):not(.noted) .rc-stitch :is(.rc-st-op, .rc-st-goal) { margin-left: .3em; }
+.rc-q:not(.active):not(.noted) .rc-stitch .rc-st-op + * { margin-left: .3em; }
 .rc-q:not(.active):not(.noted) .rc-stitch > :not(:first-child) { margin-left: .3em; }
 .rc.all .rc-q:not(.active):not(.noted) .rc-stitch { white-space: normal; }
 
@@ -252,7 +254,7 @@
 .rc-mine { min-height: calc(var(--l3) * 2 + 12 * var(--px)); max-height: calc(var(--l3) * 12); margin: calc(2 * var(--px)) calc(-10 * var(--px)) 0; width: calc(100% + 20 * var(--px)); padding: calc(6 * var(--px)) calc(10 * var(--px)); overflow: hidden auto; scrollbar-width: thin; }
 .rc-q .rc-mine:is(textarea, :hover, :focus, :focus-visible) { border-radius: var(--rc-r2); background: var(--rc-fill); box-shadow: none; transition: background-color var(--d2), box-shadow var(--d2); }
 .rc-q .rc-mine:hover:not(:focus) { background: var(--rc-fill-2); }
-.rc-q .rc-mine:is(:focus, :focus-visible) { background: color-mix(in srgb, var(--rc-accent) 4%, transparent); box-shadow: inset 0 0 0 calc(1.5 * var(--px)) color-mix(in srgb, var(--rc-accent) 62%, transparent); }
+.rc-q .rc-mine:is(:focus, :focus-visible) { background: color-mix(in srgb, var(--rc-accent) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc-accent) 46%, transparent); }
 .rc-q:not(.editing) .rc-mine, .rc-q.editing :is(.rc-answer, .rc-stitch), .rc-q.noted .rc-stitch { display: none; }
 .rc-q.stitched:not(.noted) .rc-answer { display: none !important; }
 .rc-q:not(.active) :is(.rc-lab, .rc-long, .rc-qfoot, .rc-hint, .rc-eg, .rc-teach, .rc-guess, .rc-topicline), .rc-q:not(.noted) .rc-guessline { display: none; }
@@ -419,6 +421,8 @@ button.rc-excerpt-open:hover { color: var(--rc-ink); }
 .rc-check .rc-hint { margin: 0; }
 .rc-paste-msg.err, .rc-rev-msg.err { color: var(--rc-err); }
 .rc-paste-prev, .rc-rev-prev { color: var(--rc-ink-2); font-size: var(--f1); line-height: var(--l1); overflow-wrap: anywhere; }
+.rc-rev-prev > div + div { margin-top: var(--s1); }
+.rc-rev-prev:not(.err) > div:first-child { color: var(--rc-ink); }
 .rc-ai-stat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); color: var(--rc-ink-3); font-size: var(--f1); }
 .rc-ai-stat .rc-btn { font-size: var(--f1); }
 .rc-ai-stat .rc-ico { display: none; }
@@ -439,12 +443,12 @@ button.rc-excerpt-open:hover { color: var(--rc-ink); }
 /* ===== 读完：能直接带去组会的一页。这时候没有正在写的题，所以不套白卡，靠大字、细线和留白分开 ===== */
 .rc-harvest { display: grid; margin: var(--s3) var(--g) var(--s6); }
 .rc.rc .rc-harvest:focus-visible { outline: 0; box-shadow: none; }
-.rc-hv-core { font-family: var(--rc-body); font-size: calc(26 * var(--px)); font-weight: var(--rc-face-b, 600); line-height: calc(37 * var(--px)); letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.rc-hv-core { font-family: var(--rc-body); font-size: calc(26 * var(--px)); font-weight: min(500, var(--rc-face-b, 600)); line-height: calc(38 * var(--px)); letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .rc-hv-core.long { font-size: calc(21 * var(--px)); line-height: calc(31 * var(--px)); }
 .rc-hv-core.far { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; font-size: var(--f4); line-height: var(--l4); }
 .rc-hv-stitch { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-top: calc(18 * var(--px)); font-family: var(--rc-body); font-size: var(--f3); line-height: calc(27 * var(--px)); }
 .rc-hv-stitch .rc-st-unit { gap: var(--s3); }
-.rc-hv-stitch .rc-st-part { font-weight: 600; }
+.rc-hv-stitch .rc-st-part { font-weight: 500; }
 .rc-hv-stitch .rc-st-end { font-size: var(--f3); }
 .rc-hv-stitch .rc-st-goal { font-weight: 400; }
 .rc-harvest > :is(.rc-hv-gc, .rc-hv-kv, .rc-hv-act):not(:first-child) { margin-top: calc(20 * var(--px)); padding-top: calc(18 * var(--px)); border-top: 1px solid var(--rc-line); }
@@ -519,7 +523,7 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
 /* ===== 专注：阅读器旁边只留提问卡 =====
    readingcard.js 在窗口上记 rc-focus，在真有一张卡、而且展开着的阅读器 item-details 上记 rc-focus-host；
    只有两样都在时才藏别的栏。笔记标签页、资料库、卡没读出来、分区收起时都不藏（审查 F2、R08）。Zotero 自己记的展开/收起不动。 */
-:root[rc-focus] item-details[rc-focus-host] .zotero-view-item > :not(item-pane-custom-section[data-pane*="reading-card"]) {
+:root[rc-focus] item-details[rc-focus-host] .zotero-view-item > :not(item-pane-custom-section[data-pane$="-reading-card"]) {
   display: none !important;
 }
 /* Zotero 自己那五行标题：我们那一行标题画出来了（rc-title-ready）才藏 */
@@ -527,12 +531,12 @@ item-details[rc-focus-host] #zoteropdftranslate-language {
   display: none !important;
 }
 /* 我们分区自己的标题：只在展开时藏，收起时还要能点开 */
-:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane*="reading-card"] > collapsible-section[open] > .head {
+:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane$="-reading-card"] > collapsible-section[open] > .head {
   display: none !important;
 }
 /* 专注时只剩提问卡。上下留白由卡片自己管，避免短卡多出滚动条、滚到底时坞又向上挪。 */
-:root[rc-focus] item-details[rc-focus-host] :is(.zotero-view-item, item-pane-custom-section[data-pane*="reading-card"]),
-:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane*="reading-card"] :is(collapsible-section[open], .body, [data-type="body"]) {
+:root[rc-focus] item-details[rc-focus-host] :is(.zotero-view-item, item-pane-custom-section[data-pane$="-reading-card"]),
+:root[rc-focus] item-details[rc-focus-host] item-pane-custom-section[data-pane$="-reading-card"] :is(collapsible-section[open], .body, [data-type="body"]) {
   padding-block: 0;
   margin-block: 0;
 }

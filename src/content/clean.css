@@ -140,7 +140,7 @@
   min-height: max(32px, calc(34 * var(--px)));
   padding: 0 var(--s3);
 }
-.rc-btn.rc-primary.rc-clean-go:disabled { background: var(--rc-fill); box-shadow: none; }
+.rc-btn.rc-primary.rc-clean-go:disabled { background: none; box-shadow: none; font-weight: 400; } /* 一样没选：只是一句话，不像能按的键 */
 
 /* 坞上方撤销条：位置与外观跟 .rc-feed 一致，但不随 15 秒反馈自动消失 */
 .rc-clean-bar {
@@ -207,7 +207,7 @@
 
 /* 动效：严格对齐 motion.js / motion.css，减少动态时只留淡入淡出 */
 .rc[data-rc-motion="rich"] .rc-clean-bar {
-  animation: rc-ai-rise 220ms var(--rc-out) backwards;
+  animation: rc-ai-rise var(--d2) var(--rc-out) backwards;
 }
 
 .rc[data-rc-motion="subtle"] .rc-clean-bar {

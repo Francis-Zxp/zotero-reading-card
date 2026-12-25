@@ -82,6 +82,12 @@ var RCClean = {
       choices: th.fig.choices ? this.clone(th.fig.choices) : null,
       mode: th.fig.mode || "",
       sel: th.fig.sel ?? -1,
+      w: th.fig.w || 0,
+      h: th.fig.h || 0,
+      png: th.fig.bytes ? RCFig.b64(th.fig.bytes) : "", // 原图：撤销后还能用 MinerU 核对数字
+      mineru: this.clone(th.fig.mineru ?? null),
+      cmp: this.clone(th.fig.cmp ?? null),
+      verdicts: this.clone(th.fig.verdicts || {}),
       src: th.fig.src ? { page: th.fig.src.page, pageIndex: th.fig.src.pageIndex, rect: th.fig.src.rect, annKey: th.fig.src.ann?.key || "", annLib: th.fig.src.ann?.libraryID || 0 } : null,
     } : null;
     return {
@@ -108,12 +114,18 @@ var RCClean = {
       turns: this.clone(th.turns || []),
       msgs: this.clone(th.msgs || []),
       plan: th.plan ? this.clone(th.plan) : null,
+      // 核对走到哪一步：哪几条处理过、标了哪些、当时的答案。漏掉就要重新核对
+      ...Object.fromEntries(["question", "answers", "review", "handled", "ticked", "drawn", "noDraw", "drawErr", "shut", "planAt", "pages"]
+        .filter((k) => th[k] !== undefined).map((k) => [k, this.clone(th[k])])),
       fig,
     };
   },
 
   restoreThread(raw) {
     const th = this.clone(raw);
+    th.id = RCChat._seq = (RCChat._seq || 0) + 1; // 每段对话一个新编号，两段恢复的不会互相顶
+    if (th.fig?.png) th.fig.bytes = Uint8Array.from(RCAI.win().atob(th.fig.png), (c) => c.charCodeAt(0));
+    if (th.fig) delete th.fig.png;
     if (th.attID) th.att = Zotero.Items.get(th.attID) || null;
     if (th.fig?.src?.annKey && th.fig.src.annLib) {
       th.fig.src.ann = Zotero.Items.getByLibraryAndKey(th.fig.src.annLib, th.fig.src.annKey) || th.fig.src;
@@ -423,6 +435,8 @@ var RCClean = {
         key: item.key,
         itemID: item.id,
         picks: chosen,
+        // 没写过的那一遍不在清单里，不影响“全清了”的判断
+        all: [1, 2, 3].every((n) => chosen.includes("p" + n) || !rowMap.has("p" + n)),
         card: {
           data: this.clone(d),
           pending: ReadingCard._pending?.get(pk) ? this.clone(ReadingCard._pending.get(pk)) : null,
@@ -507,8 +521,7 @@ var RCClean = {
 
       if (clearedPasses) {
         if (d.f.ai && typeof d.f.ai === "object") {
-          const allCleared = [1, 2, 3].every((n) => pickSet.has("p" + n));
-          if (allCleared) RCData.clearAI(d, now);
+          if (snap.all) RCData.clearAI(d, now);
           else d.f.ai.at = now;
         }
         RCData.setMeta(d, { okSig, na, doneAt }, now);
@@ -756,7 +769,7 @@ var RCClean = {
         }
 
         if (restoredPasses) {
-          if (old.f?.ai && [1, 2, 3].every((n) => pickSet.has("p" + n))) {
+          if (old.f?.ai && (snap.all ?? [1, 2, 3].every((n) => pickSet.has("p" + n)))) {
             // 清完以后又存过新终稿：新的留着，只补它没写的几问
             const fresh = freshAI ? d.f.ai : null;
             d.f.ai = this.clone(old.f.ai);

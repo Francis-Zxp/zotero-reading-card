@@ -43,7 +43,7 @@ async function startup({ id, version, rootURI }, reason) {
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
   // 论文图和大标签页共用同一份按需加载的脚本列表，atlas-core.js 在最前面
-  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js", "clean.js"])
+  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js", "clean.js", "listen.js", "listen-voice.js", "listen-live.js", "listen-ui.js"])
     try {
       rcLoad(rootURI + "content/" + f);
     } catch (e) {
@@ -56,6 +56,12 @@ async function startup({ id, version, rootURI }, reason) {
         "atlas-plain.js", "atlas-draw-svg.js", "atlas-draw.js");
       RCAtlas.register({ rootURI, version });
     }
+  } catch (e) {
+    Zotero.logError(e);
+  }
+  // “听读”排在提问卡前面：提问卡要是最后一栏，底下的输入区才贴得到底
+  try {
+    if (typeof RCListen !== "undefined") RCListen.register(id);
   } catch (e) {
     Zotero.logError(e);
   }

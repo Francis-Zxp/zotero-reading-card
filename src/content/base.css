@@ -21,8 +21,7 @@
   /* 快慢 */
   --d1: 120ms; --d2: 240ms; --d3: 420ms;
   --rc-out: cubic-bezier(.16, 1, .3, 1);
-  --rc-move: cubic-bezier(.4, 0, .1, 1);
-  --rc-in: cubic-bezier(.5, 0, .9, .3);
+  --rc-move: cubic-bezier(.32, .72, 0, 1);
   --rc-spring: linear(0, .38 14%, .82 32%, 1.04 52%, 1.015 72%, 1);
   /* 字体。--rc-sans 给按钮和小字，--rc-body 给题目和正文，--rc-serif 给论文里的话 */
   --rc-sans: var(--rc-face-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif);
@@ -85,7 +84,6 @@
   --rc-ink: #141413; --rc-ink-2: #3d3d3a; --rc-ink-3: #5e5d59;
   --rc-line: rgba(20, 20, 19, .10); --rc-line-2: #8c8a82; --rc-fill: rgba(20, 20, 19, .045); --rc-fill-2: rgba(20, 20, 19, .085);
   --rc-rail: #dfddd3; --rc-pri: #141413; --rc-on-pri: #faf9f5; --rc-shade: 20 20 19;
-  --rc-stage-lift: 0 0 0 1px var(--rc-line), 0 2px 4px rgb(var(--rc-shade) / .045), 0 14px 32px -12px rgb(var(--rc-shade) / .21);
 }
 .rc[data-rc-look="parchment"] {
   --rc-ground: #f0eadd; --rc-stage: #fbf8f1; --rc-dock: #fbf8f1; --rc-pop: #fdfbf6;
@@ -93,12 +91,14 @@
   --rc-line: rgba(43, 38, 32, .13); --rc-line-2: #877d70; --rc-fill: rgba(43, 38, 32, .05); --rc-fill-2: rgba(43, 38, 32, .095);
   --rc-rail: #d5cec2; --rc-pri: #2b2620; --rc-on-pri: #faf7f2; --rc-shade: 43 38 32;
 }
+/* 雾绿：底是 Notion 绿色块的 #EDF3EC，卡片全白，深绿只用在按钮上 */
 .rc[data-rc-look="sage"] {
-  --rc-ground: #cfe8cc; --rc-stage: #f1f8ef; --rc-dock: #f1f8ef; --rc-pop: #f7fbf6;
-  --rc-ink: #1b281f; --rc-ink-2: #3b4c40; --rc-ink-3: #4f6255;
-  --rc-line: rgba(27, 40, 31, .13); --rc-line-2: #718477; --rc-fill: rgba(27, 40, 31, .055); --rc-fill-2: rgba(27, 40, 31, .10);
-  --rc-rail: #afc9b0; --rc-pri: #1b281f; --rc-on-pri: #f3f8f3; --rc-shade: 27 40 31;
+  --rc-ground: #edf3ec; --rc-stage: #ffffff; --rc-dock: #ffffff; --rc-pop: #ffffff;
+  --rc-ink: #1c2620; --rc-ink-2: #3c4a41; --rc-ink-3: #526258;
+  --rc-line: rgba(28, 52, 38, .105); --rc-line-2: #7a8a7e; --rc-fill: rgba(33, 70, 48, .05); --rc-fill-2: rgba(33, 70, 48, .09);
+  --rc-rail: #d0decf; --rc-pri: #213e2c; --rc-on-pri: #ffffff; --rc-shade: 26 52 38;
 }
+.rc:is([data-rc-look="almond"], [data-rc-look="sage"]) { --rc-stage-lift: 0 0 0 1px var(--rc-line), 0 2px 4px rgb(var(--rc-shade) / .045), 0 14px 32px -12px rgb(var(--rc-shade) / .21); }
 /* 淡底上的小字、绿勾和蓝笔还要经得住写字时其余题目一起变淡。 */
 .rc:is([data-rc-look="almond"], [data-rc-look="parchment"], [data-rc-look="sage"]) {
   --rc-accent: var(--rc-accent-light, #d75a00); --rc-on-accent: var(--rc-on-accent-light, #000000);
@@ -288,6 +288,28 @@
 .rc-btn.rc-iconbtn > .rc-ico { color: inherit; }
 .rc-btn.rc-iconbtn:is(:hover:not(:disabled), [aria-expanded="true"], [aria-pressed="true"]) { background: var(--rc-fill); color: var(--rc-ink); }
 
+/* ---- 密钥那一格（RCView.secret）：小眼睛和复制坐在框里右端，格子空着时不出来 ---- */
+.rc-key { position: relative; display: flex; flex: 1 1 0; align-items: center; }
+.rc-key > input { flex: 1 1 0; }
+.rc .rc-key > input:not(:placeholder-shown) { padding-inline-end: calc(4px + var(--n, 2) * max(32px, 32 * var(--px))); animation: rc-key-shut var(--d2) ease-out; }
+.rc .rc-key.open > input:not(:placeholder-shown) { font: 400 var(--f1)/var(--l1) ui-monospace, Consolas, monospace; animation-name: rc-key-open; }
+@keyframes rc-key-shut { from { color: transparent; } }
+@keyframes rc-key-open { from { color: transparent; } }
+.rc-key-b { position: absolute; inset-inline-end: 2px; display: flex; }
+.rc-key > input:placeholder-shown + .rc-key-b { display: none; }
+.rc-key .rc-btn.rc-iconbtn { border-radius: calc(6 * var(--px)); box-shadow: none; color: var(--rc-ink-3); }
+.rc-key .rc-btn.rc-iconbtn:hover:not(:disabled), .rc-key.open .rc-btn.rc-key-eye { color: var(--rc-ink); }
+.rc-key .rc-btn.rc-key-copy.done > .rc-ico { color: var(--rc-ok); }
+/* 闭着是一道弯和三根睫毛；睁开时两道眼皮分开，瞳孔跟着出来 */
+.rc-lid { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.rc-lid > path { transform-origin: 8px 8px; transition: d var(--d2) var(--rc-move), transform var(--d2) var(--rc-move), opacity var(--d1); }
+.rc-lid > :is(.rc-lid-u, .rc-lid-l) { d: path("M1.8 5.9C3.4 8.3 5.5 9.5 8 9.5S12.6 8.3 14.2 5.9"); }
+.rc-key.open .rc-lid-u { d: path("M1.8 8C3.4 5.3 5.5 3.7 8 3.7S12.6 5.3 14.2 8"); }
+.rc-key.open .rc-lid-l { d: path("M1.8 8C3.4 10.7 5.5 12.3 8 12.3S12.6 10.7 14.2 8"); }
+.rc-key.open .rc-lid-h { opacity: 0; transform: translateY(-3px) scaleY(.4); }
+.rc-lid-p { opacity: 0; transform: translateY(2px) scale(.2); }
+.rc-key.open .rc-lid-p { opacity: 1; transform: none; transition-delay: 70ms; }
+
 /* 论文里的页码：左边一个小三角，指着 PDF 那一侧 */
 .rc-pgl {
   position: relative;
@@ -369,6 +391,8 @@
 .rc-mi-sec { display: contents; }
 .rc-ico-blank { visibility: hidden; }
 .rc-aihub > .rc-aihub-chev { transform: rotate(-90deg); }
+.rc-upd-chev { color: var(--rc-ink-3); transition: transform var(--d2) var(--rc-move); }
+[aria-expanded="true"] > .rc-upd-chev { transform: rotate(180deg); }
 
 /* ---- 读图和设置共用。滑块始终和第一格同宽，按所在格平移 ---- */
 .rc-seg2 {
@@ -409,7 +433,7 @@
 .rc-look-tile[aria-checked="true"] { color: var(--rc-ink); font-weight: 600; }
 .rc.rc-look-mini { position: relative; display: block; min-height: 0; width: 100%; height: calc(50 * var(--px)); margin: 0; overflow: hidden; border-radius: var(--rc-r2); box-shadow: inset 0 0 0 1px var(--rc-line); container-type: normal; }
 .rc:is(.rc-look-mini, .rc-s-show)[data-rc-look="glass"] { background: var(--rc-sky), var(--rc-ground); }
-.rc-look-tile[aria-checked="true"] > .rc-look-mini { outline: calc(2 * var(--px)) solid var(--rc-accent); outline-offset: calc(2 * var(--px)); }
+.rc-look-tile[aria-checked="true"] > .rc-look-mini { outline: calc(1.5 * var(--px)) solid var(--rc-ink); outline-offset: calc(1.5 * var(--px)); }
 /* 自选颜色：右上角一小圈色环，一眼知道点开是取色 */
 .rc-look-tile[data-look="custom"] > .rc-look-mini::after { content: ""; position: absolute; right: calc(5 * var(--px)); top: calc(5 * var(--px)); z-index: 1; width: calc(12 * var(--px)); height: calc(12 * var(--px)); border-radius: 50%; background: conic-gradient(#e0565b, #f0b429, #57b26a, #2f8bd6, #57b26a, #f0b429, #e0565b); box-shadow: 0 0 0 1.5px var(--rc-stage); }
 .rc-look-sheet { position: absolute; inset: calc(12 * var(--px)) calc(10 * var(--px)) 0; display: grid; align-content: start; gap: calc(4 * var(--px)); padding: calc(8 * var(--px)); border-radius: calc(6 * var(--px)) calc(6 * var(--px)) 0 0; background: var(--rc-stage); box-shadow: var(--rc-stage-lift); }

@@ -327,6 +327,7 @@ var RCUpdater = (function () {
         this.o.log("检查更新出错：" + (e.detail || e));
         if (this._dead) return this.state;
         if (!manual) this.schedule(this.num("retryMin", 10) * 60000); // 多半是安装包还没拷完：10 分钟后再看一次
+        if (this.state.status === "ready" && (this._pending || this._resume)) return this.state; // 更新的一版没下成，等着换的那一版还在
         return this.set({ status: "error", why: e.message || String(e) });
       } finally {
         this._checking = false;
@@ -854,7 +855,8 @@ var RCUpdater = (function () {
       this.addSkip(cur);
       await this.drop();
       this.setPref("justUpdated", JSON.stringify({ from: cur, to: inst.addon.version, notes: "退回到上一版", at: Date.now(), carry }));
-      inst.addListener({ onInstallFailed: (i) => this.failed(i, "退回失败") });
+      const lost = (i) => this.failed(i, "退回失败");
+      inst.addListener({ onInstallFailed: lost, onInstallCancelled: lost });
       this._applyingNow = inst.addon.version;
       inst.install();
       return { from: cur, to: inst.addon.version, file: cand.path };
