@@ -110,10 +110,18 @@
 .rc-orb[data-s="error"] { --c1: #C6CBD3; --c2: #9EA5B0; --c3: #A9AEB8; --c4: #D9A6A2; --c5: #C8CCD3; --sat: .9; animation: rc-orb-shake .42s ease-in-out 2; }
 .rc-orb[data-s="error"] .rc-eyes b { height: .15em; }
 @keyframes rc-orb-shake { 25% { transform: translateX(-.07em); } 75% { transform: translateX(.07em); } }
-/* 没连上：只剩一个圈 */
-.rc-orb[data-s="off"] :is(.rc-orb-aura, .rc-eyes) { display: none; }
-.rc-orb[data-s="off"] .rc-orb-body { inset: 8%; background: none; border: max(1.5px, .055em) solid currentColor; color: #A7ACB6; border-radius: 50%; filter: none; animation: none; }
-.rc-orb[data-s="off"] .rc-orb-body::before, .rc-orb[data-s="off"] .rc-orb-body::after { display: none; }
+/* 没连上：睡着了。颜色淡下来，不发光，闭着眼；鼠标移上去、菜单开着时睁开。
+   以前只画一个空圈，没填密钥的人以为图标没加载出来 */
+.rc-orb[data-s="off"] .rc-orb-aura { display: none; }
+.rc-orb[data-s="off"] .rc-orb-body { filter: blur(.034em) saturate(.6); opacity: .9; }
+.rc-orb[data-s="off"] :is(.rc-orb-body, .rc-eyes b), .rc-orb[data-s="off"] .rc-orb-body::before, .rc-orb[data-s="off"] .rc-orb-body::after { animation: none; }
+.rc-orb[data-s="off"]:not(.rc-orb-btn:is(:hover, [aria-expanded="true"]) > .rc-orb) .rc-eyes b {
+  width: .19em; height: .1em;
+  background: none; box-shadow: none;
+  border-bottom: .056em solid var(--eye);
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  filter: drop-shadow(0 0 .03em rgba(20, 24, 60, .62));
+}
 
 /* 看不见、克制或关闭动效时停住，停在当前的样子 */
 [data-rc-flow="paused"] .rc-orb, [data-rc-flow="paused"] .rc-orb *, [data-rc-flow="paused"] .rc-orb *::before, [data-rc-flow="paused"] .rc-orb *::after { animation-play-state: paused !important; }

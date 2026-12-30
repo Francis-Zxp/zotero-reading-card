@@ -194,6 +194,7 @@ var RCSet = {
       if (view.s.base && view.s.rev !== RCAI.trev() && view.s.form === this.formKey(view)) this.fillText(view), this.fillVision(view);
       this.paint(view, true);
     };
+    view.s.refresh = onFocus;
     win.addEventListener("focus", onFocus);
     win.addEventListener("unload", () => win.removeEventListener("focus", onFocus), { once: true });
     if (RCAI.cfg().ok) ReadingCard.setPref("ai.ever", true); // 1.5.1 升级上来、已经连着的：也算“连上过”
@@ -228,7 +229,7 @@ var RCSet = {
       return;
     }
     if (!s._beforeSearch) s._beforeSearch = { open: s.open, adv: !s.adv.hidden, tg: !s.tgList.hidden };
-    const role = has(s.edText) ? "text" : has(s.edVision) ? "vision" : has(s.edTable) ? "table" : has(s.edVoice) ? "voice" : has(s.edScript) ? "script" : null;
+    const role = has(s.edText) ? "text" : has(s.edVision) ? "vision" : has(s.edTable) ? "table" : has(s.edVoice) ? "voice" : has(s.edFace) ? "face" : has(s.edScript) ? "script" : null;
     if (role === "text" && has(s.adv)) this.adv(view, true); // 先摊开里面的，外面一次长到位
     if (role && s.open !== role) this.openEd(view, role, false);
     if (has(s.tgList)) this.openTarget(view, true);
@@ -240,7 +241,7 @@ var RCSet = {
       const pseq = (view.s.pseq = (view.s.pseq || 0) + 1);
       const c = RCAI.cfg();
       const vb = RCFig.vbase ? RCFig.vbase() : "";
-      const voice = view.s.rVoice ? RCListen.usable().catch(() => false) : null; // 朗读桥没开时要等两秒才知道，下面几行不等它
+      const voice = view.s.rVoice ? Promise.all([RCListen.usable().catch(() => false), RCListen.earKind().catch(() => "sys")]) : null; // 朗读桥没开时要等两秒才知道，下面几行不等它
       const [a, b, t] = await Promise.allSettled([c.base ? RCAI.key(c.base) : "", vb ? RCAI.key(vb, "v") : "", typeof RCMinerU !== "undefined" ? RCMinerU.token() : ""]);
       if (view.dead || pseq !== view.s.pseq) return; // 后面又刷新过：这次的结果过期了
       // 存着的放进格子里，显示成圆点。正在填新的、地址已经改成别的，就不动
@@ -250,9 +251,9 @@ var RCSet = {
       show(view.s.mToken, t, true);
       view.s.keyText = a.status === "fulfilled" ? !!a.value : null;
       view.s.keyV = b.status === "fulfilled" ? !!b.value : null;
-      voice?.then((on) => {
+      voice?.then(([on, ear]) => {
         if (view.dead || pseq !== view.s.pseq) return;
-        view.s.keyL = !!on;
+        Object.assign(view.s, { keyL: !!on, ear });
         this.paintRows(view);
       });
       view.s.tokErr = t.status !== "fulfilled";
@@ -313,7 +314,7 @@ var RCSet = {
     let grow = null;
     for (const x of [s.key, s.vKey, s.mToken]) x.shut(); // 收起来的时候眼睛闭上
     if (typeof RCListen !== "undefined") RCListen.quiet(); // 换到别的一块，试听就停
-    for (const [r, row, ed] of [["text", s.rText, s.edText], ["vision", s.rVision, s.edVision], ["table", s.rTable, s.edTable], ["voice", s.rVoice, s.edVoice], ["script", s.rScript, s.edScript]]) {
+    for (const [r, row, ed] of [["text", s.rText, s.edText], ["vision", s.rVision, s.edVision], ["table", s.rTable, s.edTable], ["voice", s.rVoice, s.edVoice], ["face", s.rFace, s.edFace], ["script", s.rScript, s.edScript]]) {
       if (!row) continue;
       const on = r === role;
       row.setAttribute("aria-expanded", String(on));
@@ -324,9 +325,10 @@ var RCSet = {
     }
     this.paintRows(view);
     if (role === "vision") this.paintVisionMode(view);
-    if (role === "voice" || role === "script") this.fillListen(view, role);
+    const ours = ["voice", "face", "script"].includes(role);
+    if (ours) this.fillListen(view, role);
     if (grow) RCMotion.unfold(grow);
-    if (role === "voice" || role === "script") return;
+    if (ours) return;
     if (focus && role) {
       const el = { text: s.base.value ? (s.key.value ? s.model : s.key) : s.base, vision: s.vModel, table: s.mToken }[role];
       view.doc.defaultView.setTimeout(() => !view.dead && el && el.focus(), 60);
@@ -378,13 +380,16 @@ var RCSet = {
     // 听读
     const T = RCListen.tts(), G = RCListen.ENGINES[T.k], own = RCListen.pref("model") || c.model;
     RCView.txt(s.rVoice._v1, [G.name, (G.VOICES[T.a] || RCListen.mine()[T.a])?.[0]].filter(Boolean).join(" · "));
-    RCView.txt(s.rVoice._v2, T.k === "bridge" ? "免费，经本机的朗读桥" : this.host(T.base));
+    RCView.txt(s.rVoice._v2, { bridge: "免费，经本机的朗读桥", free: "免费，装在这台电脑上" }[T.k] || this.host(T.base));
     if (s.keyL === undefined) this.st(view, s.rVoice._st, "run", "检查中");
-    else if (!s.keyL) this.st(view, s.rVoice._st, "warn", G.page ? "需要密钥" : "先选朗读桥");
+    else if (!s.keyL) this.st(view, s.rVoice._st, "warn", G.page ? "需要密钥" : T.k === "free" ? "还没下载" : "先选朗读桥");
     else this.st(view, s.rVoice._st, "ok", "能念");
     RCView.txt(s.rVoice._actT, s.open === "voice" ? "收起" : "修改");
+    RCView.txt(s.rFace._v1, RCListen.LOOKS[RCListen.lookKey()]?.name || "");
+    RCView.txt(s.rFace._v2, `浮窗：${RCListen.BARKINDS[RCListen.barKind()][0]}，${RCListen.capWay()[0]}`);
+    RCView.txt(s.rFace._actT, s.open === "face" ? "收起" : "修改");
     RCView.txt(s.rScript._v1, own || "用文字模型");
-    RCView.txt(s.rScript._v2, RCListen.pref("bridge") ? "麦克风已接上" : "麦克风还没接");
+    RCView.txt(s.rScript._v2, { free: "离线听写", bridge: "朗读桥听写", sys: "电脑自带的语音输入" }[s.ear] || (RCListen.ENGINES[s.ear] ? RCListen.ENGINES[s.ear].name + "听写" : ""));
     if (RCAI.ready()) this.st(view, s.rScript._st, "ok", "能写稿");
     else this.st(view, s.rScript._st, "warn", "等文字模型");
     RCView.txt(s.rScript._actT, s.open === "script" ? "收起" : "修改");
@@ -396,16 +401,25 @@ var RCSet = {
     if (typeof RCListen === "undefined") return null;
     const E = (...a) => this.E(view, ...a), s = view.s, ed = (role, words) => E("div", { class: "rc-s-ed", "data-for": role, "data-words": words, hidden: true });
     s.rVoice = this.mrow(view, "voice", "声音", "念稿子、念回答");
-    s.edVoice = ed("voice", "声音,音色,语音,朗读,真人,试听,主讲,语气,MOSS,Qwen,OpenRouter,微软,Emma,Brian,晓晓,云希,");
-    s.rScript = this.mrow(view, "script", "写稿和麦克风", "模型、提示词、朗读桥");
+    s.edVoice = ed("voice", "声音,音色,语音,朗读,朗读桥,真人,试听,主讲,语气,MOSS,DeepSeek,海星,暗潮,Qwen,OpenRouter,阿里,百炼,豆包,火山,谷歌,Gemini,离线,微软,Emma,Brian,晓晓,云希,");
+    s.rScript = this.mrow(view, "script", "写稿和说话提问", "模型、提示词、听写");
     s.edScript = ed("script", "写稿,听读稿,提示词,麦克风,听写,朗读桥,存在本机的声音,清空,");
-    return this.sec(view, "rc-s-listensec", "听读", "听读,声音,音色,语音,朗读,播客,双人导读,试听,MOSS,Qwen,OpenRouter,微软,写稿,提示词,麦克风,听写,朗读桥,密钥", E("div", { class: "rc-s-group rc-s-models" }, s.rVoice, s.edVoice, s.rScript, s.edScript));
+    return this.sec(view, "rc-s-listensec", "听读", "听读,声音,音色,语音,朗读,播客,双人导读,试听,MOSS,DeepSeek,海星,暗潮,Qwen,OpenRouter,阿里,豆包,谷歌,离线,微软,写稿,提示词,麦克风,听写,朗读桥,密钥", E("div", { class: "rc-s-group rc-s-models" }, s.rVoice, s.edVoice, s.rScript, s.edScript));
+  },
+  // 听读的样子也归外观管：背景、字体、强调色、动效两边共用，播放台穿哪一套、浮窗用哪一种在这里另挑
+  faceGroup(view) {
+    if (typeof RCListen === "undefined") return null;
+    const E = (...a) => this.E(view, ...a), s = view.s;
+    s.rFace = this.mrow(view, "face", "听读的样子", "播放台、论文上的浮窗");
+    s.edFace = E("div", { class: "rc-s-ed", "data-for": "face", "data-words": "听读的样子,主题,皮肤,边光,流光,像素潮,落点,字纹,星盘,浮窗,细条,卡片,字幕条,飞点,粒子,快慢,", hidden: true });
+    return E("div", { class: "rc-s-group rc-s-models" }, s.rFace, s.edFace);
   },
   fillListen(view, role) {
-    const s = view.s, voice = role === "voice", ed = voice ? s.edVoice : s.edScript, line = (ed._say ||= RCListen.sayer(this.E(view, "p", { class: "rl-say", role: "status" })));
+    const s = view.s, voice = role === "voice", ed = voice ? s.edVoice : role === "face" ? s.edFace : s.edScript, line = (ed._say ||= RCListen.sayer(this.E(view, "p", { class: "rl-say", role: "status" })));
     const say = Object.assign((text, kind) => { line(text, kind); if (!view.dead && kind !== "run") this.paint(view, true); }, { el: line.el });
+    Object.defineProperty(say, "by", { get: () => line.by });
     line("");
-    ed.replaceChildren(...(voice ? RCListen.voiceForm(view.doc, { S: (ed._S ||= {}), say, redraw: () => { RCListen.morph(ed, () => this.fillListen(view, role)); this.paint(view, true); } }) : RCListen.moreForm(view.doc, say)), line.el);
+    ed.replaceChildren(...(voice ? RCListen.voiceForm(view.doc, { S: (ed._S ||= {}), say, redraw: () => { const said = [line.el.textContent, line.el.dataset.k], { by } = line; RCListen.morph(ed, () => { this.fillListen(view, role); if (by === RCListen.engine()) line(...said); }); this.paint(view, true); } /* 正在合成、哪里没接通：重画以后还留着；是上一家的话就不留 */ }) : role === "face" ? RCListen.faceForm(view.doc, () => this.paintRows(view)) : RCListen.moreForm(view.doc, say)), line.el);
   },
 
   /* ---- 文字模型的编辑区 ---- */
@@ -459,6 +473,7 @@ var RCSet = {
     // 换了服务地址：刚填的密钥清掉（不能把 A 的密钥发给 B），上一个服务的模型列表作废
     s.base.addEventListener("input", () => this.baseChanged(view));
     s.key.addEventListener("input", () => s.pick.reset());
+    this.early(s.key, s.base);
     const ed = E(
       "div",
       { class: "rc-s-ed", "data-for": "text", hidden: true },
@@ -493,7 +508,12 @@ var RCSet = {
     if (n === s._baseN) return;
     s._baseN = n;
     s.pick.reset();
-    this.recall(view, s.key, s.base);
+    if (!s.key._early) this.recall(view, s.key, s.base);
+  },
+  // 地址还空着就先贴了密钥：填地址的这一回留着它。地址填好、离开那一格以后，再改地址就照旧收走
+  early(key, base) {
+    key.addEventListener("input", () => { if (!this.norm(base.value)) key._early = !!key.value.trim(); });
+    base.addEventListener("change", () => { if (this.norm(base.value)) key._early = false; });
   },
   // 换了服务地址：格子里那把先拿走（不能把 A 的密钥发给 B）。新地址以前存过，就把它自己的放回来
   recall(view, input, at, slot) {
@@ -522,6 +542,7 @@ var RCSet = {
     s.max.value = c.base && c.max !== 8192 ? String(c.max) : "";
     s.extra.value = c.extraText;
     s.key.keep(""); // 存着的由 paint 读回来
+    s.key._early = false;
     s.rev = RCAI.trev();
     s.form = this.formKey(view);
     RCView.hide(s.base._hint, !!c.base);
@@ -575,6 +596,7 @@ var RCSet = {
     RCView.hide(s.from, true);
     RCView.hide(s.from.parentNode, true);
     this.baseChanged(view);
+    s.key._early = false; // 先贴的密钥跟着这个地址；以后再换地址，照旧拿走
     this.res(view, s.tRes, "info", [t.extra ? "带入了地址、模型和附加参数。密钥要你自己填一次。" : "带入了地址和模型。密钥要你自己填一次。"]);
     this.paintTextBtn(view);
     this.paintRows(view);
@@ -584,6 +606,17 @@ var RCSet = {
   errField(view, kind) {
     const s = view.s;
     return { auth: s.key, nokey: s.key, addr: s.base, path: s.base, model: s.model, ctx: s.model, temp: s.temp, extra: s.extra }[kind] || null;
+  },
+  textSaved(first) {
+    // 断开过又接上，恢复原来的方式。断开期间自己换过的，就按自己选的。
+    if (first) {
+      const before = String(ReadingCard.pref("ai.tgBefore", "") || "");
+      if (before) ReadingCard.setAITarget(before);
+      else if (ReadingCard.pref("ai.ever", false) !== true) ReadingCard.setAITarget("api");
+      ReadingCard.setPref("ai.tgBefore", "");
+    }
+    ReadingCard.setPref("ai.ever", true);
+    ReadingCard.eachView((v) => RCChat.paintConnBtn(v));
   },
   async testText(view) {
     const s = view.s;
@@ -621,6 +654,7 @@ var RCSet = {
     this.res(view, s.tRes, "run", ["正在发一句很短的话试试…"]);
     s.edText.classList.add("run");
     try {
+      s.key._early = false; // 要发给这一家了，就是它的
       // 没填新的，就用这个地址自己存着的那把
       const key = s.key.fresh() || (await RCAI.key(d.base).catch(() => ""));
       if (!live()) return;
@@ -646,16 +680,7 @@ var RCSet = {
       if (saved === "moved") return view.dead || this.res(view, s.tRes, "err", ["连接刚在别处改过，请重新测试。"]);
       if (saved === "key") return view.dead || fail(s.key, "测试通过了，但密钥没能存进密码库。再试一次。");
       const first = !was.ok;
-      // 交给 AI 的方式：真第一次接上（从来没连上过），换成卡里直接问；断开过又接上，恢复断开前你用的；
-      // 断开期间你自己换过方式的，就按你换的；重新测试不改
-      if (first) {
-        const before = String(ReadingCard.pref("ai.tgBefore", "") || "");
-        if (before) ReadingCard.setAITarget(before);
-        else if (ReadingCard.pref("ai.ever", false) !== true) ReadingCard.setAITarget("api");
-        ReadingCard.setPref("ai.tgBefore", "");
-      }
-      ReadingCard.setPref("ai.ever", true);
-      ReadingCard.eachView((v) => RCChat.paintConnBtn(v));
+      this.textSaved(first);
       if (view.dead) return;
       s.failText = false;
       this.paint(view, true); // 在路上的那次刷新作废，重新读一遍
@@ -739,6 +764,7 @@ var RCSet = {
         before = String(ReadingCard.pref("aiTarget", "web") || "web");
         ReadingCard.setPref("ai.ever", true);
         ReadingCard.setPref("ai.ok", false);
+        if (typeof RCListen !== "undefined") RCListen.textChanged();
         RCAI.rememberModel("model", "");
         if (before === "api") ReadingCard.setAITarget("web");
         ReadingCard.setPref("ai.tgBefore", before);
@@ -912,7 +938,7 @@ var RCSet = {
     const base = s.base.value.trim();
     if (!RCAI.url(base, "models")) return { err: "先填服务地址，再选模型。", at: s.base };
     const key = s.key.fresh(), moved = this.norm(base) !== this.norm(RCAI.cfg().base);
-    if (key) return { base, key };
+    if (key) { s.key._early = false; return { base, key }; } // 发给过这一家，就是它的了
     return RCAI.key(base).then((k) => (k ? { base, key: k } : { err: moved ? "换了服务地址，先填这个服务的密钥，才能看到模型列表。" : "先填密钥，才能看到模型列表。", at: s.key }));
   },
   async srcVision(view) {
@@ -920,7 +946,8 @@ var RCSet = {
     if (s.vmode === "sep") {
       const base = s.vBase.value.trim();
       if (!RCAI.url(base, "models")) return { err: "先填服务地址，再选模型。", at: s.vBase };
-      const key = s.vKey.fresh() || (await RCAI.key(base, "v").catch(() => ""));
+      const own = s.vKey.fresh(), key = own || (await RCAI.key(base, "v").catch(() => ""));
+      if (own) s.vKey._early = false;
       return key ? { base, key } : { err: "先填密钥，才能看到模型列表。", at: s.vKey };
     }
     const c = RCAI.cfg();
@@ -971,8 +998,9 @@ var RCSet = {
       if (n === s._vBaseN) return;
       s._vBaseN = n;
       s.vPick.reset();
-      this.recall(view, s.vKey, s.vBase, "v");
+      if (!s.vKey._early) this.recall(view, s.vKey, s.vBase, "v");
     });
+    this.early(s.vKey, s.vBase);
     s.vKey.addEventListener("input", () => s.vPick.reset());
     for (const x of [s.vModel, s.vBase, s.vKey]) x.addEventListener("input", () => this.vDraftNote(view));
     // 1.6：翻译成哪种语言：一排可以点的语言，最后一个“其他…”自己写
@@ -1018,6 +1046,7 @@ var RCSet = {
     s.vModel.value = RCFig.vmodel();
     s.vBase.value = vb;
     s.vKey.keep("");
+    s.vKey._early = false;
     s.vmode = vb ? "sep" : "shared";
     RCView.hide(s.vOff, !RCFig.vmodel());
     this.paintLang(view);
@@ -1140,6 +1169,7 @@ var RCSet = {
     this.res(view, s.vRes, "run", [`正在发一张示例小图给 ${RCAI.host(base || RCAI.cfg().base)}…`]);
     try {
       if (sep) {
+        s.vKey._early = false;
         key = s.vKey.fresh() || (await RCAI.key(base, "v").catch(() => ""));
         if (!live()) return;
         if (!key) return fail(s.vKey, "填上这个服务的密钥。");
@@ -1511,15 +1541,16 @@ var RCSet = {
   },
   paintCard(view) {
     const s = view.s;
-    if (!s.tgRow) return;
+    if (!s?.tgRow) return;
     const t = ReadingCard.aiTarget();
     const ready = RCAI.ready() && s.keyText !== false && !(s.loaded && s.keyText === null);
-    RCView.txt(s.tgVal, { api: "卡里直接问", web: "复制给网页 AI", agent: "复制给本机 agent" }[t] || "复制给网页 AI");
-    RCView.txt(s.tgRow._d, t === "api" ? `用 ${RCAI.cfg().model}，回答写在卡里` : t === "agent" ? "复制的内容带 PDF 路径" : "复制的内容不带文件路径");
+    const none = t !== "api" && !ReadingCard.aiCopies(); // 从没选过：卡上的黑按钮写的是“连接 AI”，这里也别说已经选了复制
+    RCView.txt(s.tgVal, none ? "还没选" : { api: "卡里直接问", web: "复制给网页 AI", agent: "复制给本机 agent" }[t] || "复制给网页 AI");
+    RCView.txt(s.tgRow._d, none ? (ready ? "点开选一种" : "连上文字模型就在卡里直接问，也可以选复制") : t === "api" ? `用 ${RCAI.cfg().model}，回答写在卡里` : t === "agent" ? "复制的内容带 PDF 路径" : "复制的内容不带文件路径");
     RCView.hide(s.tgRow._d, false);
     for (const [b, k] of [[s.tgApi, "api"], [s.tgWeb, "web"], [s.tgAgent, "agent"]]) {
-      b.setAttribute("aria-checked", String(t === k));
-      b.classList.toggle("on", t === k);
+      b.setAttribute("aria-checked", String(!none && t === k));
+      b.classList.toggle("on", !none && t === k);
     }
     s.tgApi.disabled = !ready;
     RCView.txt(s.tgApi._d, ready ? `把论文正文和你的卡发给 ${this.host(RCAI.cfg().base)}，回答写在卡里。` : "先在上面连接文字模型。");
@@ -1673,7 +1704,7 @@ var RCSet = {
     s.motions = Object.entries({ rich: "丰富", subtle: "克制", off: "关闭" }).map(([id, name]) =>
       E("button", { class: "rc-seg2-b", type: "button", role: "radio", "data-motion": id, text: name, onclick: () => RCMotion.set(id) }));
     s.motionRow = this.row(view, { title: "动效", desc: " ", cls: "rc-s-motion-row", right: group("rc-seg2 rc-s-seg rc-s-motion", "动效", s.motions) });
-    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,米白,羊皮纸,雾绿,护眼绿,绿色,夜灯,玻璃,毛玻璃,自选颜色,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标",
+    const sec = this.sec(view, "rc-s-appearance", "外观", "背景,主题,纸,杏仁,米白,羊皮纸,雾绿,护眼绿,绿色,夜灯,玻璃,毛玻璃,自选颜色,字体,字号,大小,思源,宋体,楷体,文楷,强调色,自定义,颜色,色相,十六进制,动效,动画,减少动态效果,AI 小球,流光,自己选颜色,眼睛跟着鼠标,听读的样子,皮肤,边光,像素潮,落点,字纹,星盘,浮窗,细条,卡片,字幕条,飞点",
       E("div", { class: "rc-s-group" }, s.show,
         block("rc-s-lookb", "背景", s.lookNote, s.lookTiles, s.lookEd),
         block("rc-s-faceb", "字体", s.faceNote, s.faceTiles, s.faceEd),
@@ -1682,8 +1713,9 @@ var RCSet = {
         this.row(view, { cls: "rc-s-orb-row", title: "AI 小球",
           right: E("div", { class: "rc-s-color-inputs" }, group("rc-s-chips", "AI 小球", s.orbs), s.orbCustom) }),
         this.row(view, { cls: "rc-s-orb-follow", title: "眼睛跟着鼠标", right: s.orbFollow }),
-        s.motionRow));
-    sec.firstElementChild.append(E("small", { text: "改完就生效" }));
+        s.motionRow),
+      this.faceGroup(view));
+    sec.firstElementChild.append(E("small", { text: "提问卡和听读一起换，改完就生效" }));
     s.sec3 = sec;
     return sec;
   },
@@ -1947,12 +1979,13 @@ var RCSet = {
     const s = view.s;
     if (!f) return;
     if (f === "look") return void view.doc.defaultView.setTimeout(() => !view.dead && s.sec3?.scrollIntoView({ block: "start", behavior: "smooth" }), 150);
-    const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table", voice: "voice", listen: "script" }[f] || "text";
+    const role = { key: "text", base: "text", model: "text", extra: "text", temp: "text", vmodel: "vision", mtoken: "table", voice: "voice", face: "face", listen: "script" }[f] || "text";
     if (f === "extra" || f === "temp") this.adv(view, true);
     if (f === "guide") this.openGuide(view, true);
     else this.openEd(view, role, false);
-    if (role === "voice" || role === "script") return void view.doc.defaultView.setTimeout(() => !view.dead && (role === "voice" ? s.rVoice : s.rScript).scrollIntoView({ block: "start", behavior: "smooth" }), 150);
-    const el = { key: s.key, base: s.base, model: s.model, extra: s.extra, temp: s.temp, vmodel: s.vModel, mtoken: s.mToken, guide: s.gdRow }[f] || s.model;
+    const ours = { voice: s.rVoice, face: s.rFace, script: s.rScript }[role];
+    if (ours) return void view.doc.defaultView.setTimeout(() => !view.dead && ours.scrollIntoView({ block: "start", behavior: "smooth" }), 150);
+    const el = { key: !s.base || this.norm(s.base.value) ? s.key : s.base, base: s.base, model: s.model, extra: s.extra, temp: s.temp, vmodel: s.vModel, mtoken: s.mToken, guide: s.gdRow }[f] || s.model; // 地址还空着：先填地址
     view.doc.defaultView.setTimeout(() => {
       if (view.dead) return;
       el.focus();

@@ -123,6 +123,10 @@ var RCAI = {
     for (const k of ["base", "model", "temp", "extra"]) ReadingCard.setPref("ai." + k, String(c[k === "extra" ? "extraText" : k] ?? ""));
     ReadingCard.setPref("ai.max", Number(c.max) || 8192);
     ReadingCard.setPref("ai.ok", !!c.ok);
+    if (typeof RCListen !== "undefined") {
+      RCListen.textChanged();
+      for (const b of RCListen.bodies) RCListen.paint(b).catch((e) => Zotero.logError(e));
+    }
   },
 
   /* 服务地址 → 请求的网址。只写了域名的补 /v1；写到 /chat/completions 的照用；别的路径（/api/v3、/v1beta/openai）后面接 /chat/completions */
@@ -677,8 +681,35 @@ var RCAI = {
     }
     return lines.filter(Boolean).join("\n");
   },
+  JUNK: "这份 PDF 看着正常，里面存的字却是乱码，读不出来。换一份 PDF，或者先做一遍文字识别（OCR）。",
+  // 字体没带对照表的，存的是乱码；还有出版社塞进去防抓取的假文字。一页一页看：虚词几乎一个都没有，或者满是用不着的字符，
+  // 这一页就读不出来。一半以上的字都在这样的页里，才算整份读不出来
+  garbled(pages, cuts = []) {
+    const lists = (this._plain ||= ["the of and to in is for that with as are on by was this be from or an at were it which not", "der die und das den von zu ist mit des auf für eine nicht dem im", "le la les et des du est un une que dans pour par sur au en", "el los las de que en del por con para una se no os as um uma não com ao il di che per non della al",
+      "het een van dat de in op te zijn voor met", "dan yang di dengan untuk pada dari ini dalam adalah itu", "ve bir bu için ile olarak da ya", "na do się że jest nie od je se pro jako ve su za koji", "och att det som på av är för med og til er den en", "ja on ei että oli az és hogy nem egy", "și în pe cu din care este", "và của là có các cho được trong một những"].map((x) => new Set(x.split(" "))));
+    let bad = 0, all = 0, from = 0;
+    // 参考文献全是人名、刊名，虚词本来就少：不算。整份才几百个字的，虚词少说明不了什么：还得一个虚词都没有，字母也怪（全是带符号的、没有元音的）
+    const own = pages.map((p) => { let t = p; for (const [a, b] of cuts) { const x = Math.max(0, a - from), y = Math.min(p.length, b - from); if (x < y) t = t.slice(0, x) + " ".repeat(y - x) + t.slice(y); } from += p.length + 1; return t.normalize("NFC").replace(/\S*(?:@|:\/\/|www\.)\S*/g, " "); });
+    const whole = own.join(" "), sum = (re) => (whole.match(re) || []).length, W = sum(/[\p{Script=Latin}\p{M}]{2,}/gu), H = sum(/\p{Script=Han}/gu),
+      some = { latin: W > 150 || sum(/[^\x00-\xff]/gu) > whole.replace(/\s/g, "").length * 0.4 || sum(/(?<!\p{L})(?=\p{L})(?:(?![aeiouy])[a-z]){2,}(?!\p{L})/giu) > W / 2, han: H > 400 || !/[的是在了和有不一为以与為與之于於对對中及其年大人]/.test(whole) };
+    for (const t of own) {
+      const n = (re) => (t.match(re) || []).length, odd = n(/[\p{Co}\p{Cn}\ufffd\x00-\x08\x0e-\x1f]/gu), letters = n(/\p{L}/gu), size = letters + odd;
+      if (size < 120) continue;
+      all += size;
+      const words = t.toLowerCase().match(/[\p{Script=Latin}\p{M}]{2,}/gu) || [], latin = n(/\p{Script=Latin}/gu), han = n(/\p{Script=Han}/gu), kana = n(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu), hangul = n(/\p{Script=Hangul}/gu), rest = letters - latin - han - kana - hangul;
+      const known = !some.latin || words.length < 40 || Math.max(...lists.map((s) => words.filter((w) => s.has(w)).length)) >= words.length * 0.04;
+      const zh = !some.han || han < 80 || kana > han / 5 || n(/[的是在了和有不一为以与為與之于於對对中及其年大人]/g) >= han * 0.03;
+      // 真的韩文，收音多半是 ㄱㄴㄹㅁㅂㅅㅆㅇ 或者没有，少见的收音不到一成；乱码里的字是随便落的，要占七八成
+      const ko = hangul < 200 || (t.match(/[가-힣]/g) || []).filter((c) => [2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 18, 22, 23, 24, 25, 26, 27].includes((c.charCodeAt(0) - 0xac00) % 28)).length < hangul * 0.3;
+      // 别的文字：一页里总是集中在一两种；乱码是东一个西一个
+      const one = rest < 60 || ["Cyrillic", "Greek", "Arabic", "Hebrew", "Thai", "Devanagari", "Bengali", "Tamil", "Telugu", "Gujarati", "Gurmukhi", "Kannada", "Malayalam", "Sinhala", "Georgian", "Armenian", "Khmer", "Lao", "Myanmar", "Ethiopic", "Tibetan", "Mongolian"].map((s) => n(new RegExp(`\\p{Script=${s}}`, "gu"))).sort((a, b) => b - a).slice(0, 2).reduce((a, b) => a + b, 0) > rest * 0.8;
+      if (odd + (known ? 0 : latin) + (zh ? 0 : han) + (ko ? 0 : hangul) + (one ? 0 : rest) > size * 0.4) bad += size;
+    }
+    return bad > all / 2;
+  },
   // see：图片表格也读。只在真的要发问时开，看发送范围时不调用看图模型。
   async paper(item, body, stopped, on, see) {
+    const eyes = see && this.sees() ? { cfg: RCFig.snap(), model: RCFig.vmodel() } : null; // 读全文要一会儿：图只发给提问那一刻的看图服务
     const pdf = await ReadingCard.pdfFor(item, body);
     if (stopped && stopped()) throw this.err("stop");
     if (!pdf || !pdf.att) return { err: "这篇没有 PDF，或者文件不在这台电脑上。" };
@@ -707,7 +738,7 @@ var RCAI = {
         if (top) tables.unshift({ label: next.label, sure: false, lines: top.lines, loose: top });
         next = tables.find(t => t.next);
         for (const t of tables) if (!t.sure && !t.image && !t.next && kept[RCFig.tableID(doc, i, t)]) t.seen = RCFig.tableText(t, kept[RCFig.tableID(doc, i, t)]);
-        for (const t of tables) if (t.image) images.push({ i, t, line: this.imageLine(t), shot: see && images.length < 12 && this.sees() && await RCFig.tableShot(pdf.att, doc, i, t).catch(e => Zotero.logError(e)) });
+        for (const t of tables) if (t.image) images.push({ i, t, line: this.imageLine(t), shot: eyes && images.length < 12 && this.sees() && await RCFig.tableShot(pdf.att, doc, i, t).catch(e => Zotero.logError(e)) });
         const t = tables.length ? this.lineText(P, tables) : raw;
         const label = RCAir.pageName(doc.pm, i);
         const limit = this.MAX_PAPER - chars;
@@ -724,9 +755,10 @@ var RCAI = {
       }
     } finally {
       if (doc.opened === "dup") ReadingCard.airUnopen({ tabID: doc.tabID, kind: "dup" });
+      else if (doc.opened) ReadingCard.airRest?.(doc.tabID);
     }
     if (!parts.length) return { err: "这份 PDF 没有能读的字（可能是扫描件）。" };
-    if (see && this.sees()) for (const [x, md] of (await RCFig.readTables(images, stopped, typeof see === "function" ? see : null, late)).entries()) {
+    if (eyes && this.sees()) for (const [x, md] of (await RCFig.readTables(images, stopped, typeof see === "function" ? see : null, late, eyes)).entries()) {
       const { i, line } = images[x], k = pages.findIndex(p => p.i === i);
       if (md && k >= 0) parts[k] = parts[k].replace(line, () => md);
     }
@@ -737,7 +769,7 @@ var RCAI = {
     let text = parts.join("\n\n");
     if (raw !== source) text = text.replace(/^[^|\n].*$/gm, line => RCAir.asPrinted(line + "\n").trimEnd());
     if (partial) text += `\n\n（共 ${doc.n} 页，只附上能读到的 ${pages.length} 页${cut ? "，已截断" : ""}。）`;
-    return { att: pdf.att, n: doc.n, pages, chars, cut, text, source, images: images.length, late };
+    return { att: pdf.att, n: doc.n, pages, page: doc.page, chars, cut, text, source, images: images.length, late, junk: this.garbled(pages.map((p) => p.text), typeof RCListen !== "undefined" && RCListen.refs ? RCListen.refs(pages.map((p) => p.text).join("\n")) : []) ? this.JUNK : "" }; // junk：看图照样能用，念和问正文的地方自己拦
   },
 };
 
@@ -1606,7 +1638,7 @@ var RCChat = {
     if (view._submitFig) return "想先问什么？";
     if (view._quote) return "问这一条…";
     if (th?.task === "figure" && th.status === "run") return th.pending ? "读完就问上面这句" : "先写好，读完就问";
-    if (!th || view._free === th.id || !th.turns.some((x) => x.role === "ai" && x.status === "done")) return "没看懂就问";
+    if (!th || view._free === th.id || !th.turns.some((x) => x.role === "ai" && x.status === "done")) return RCAI.ready() ? "没看懂就问" : "连上 AI 就能问";
     return th.task === "figure" ? "接着问这张图…" : "接着问…";
   },
   paintButtons(view, act) {
@@ -1645,6 +1677,7 @@ var RCChat = {
     // 中间：打字的地方，或者正在做什么
     const busy = !view._submitFig && th && (run ? !this.canQueue(th) && !th.pending : th.planning || this.loud(th) || th.marking);
     const progress = busy ? this.sayOf(view, th) : null;
+    if (view.starters) view.starters.inert = !!view._connect; // 正在接 AI：输入框收着，点了示例问题也看不见填到哪去了
     const say = view._connect ? { t: "连上 AI 就能核对", s: "" } : run && this.drawerOpen(view) ? null : progress;
     if (view._connect?.ask) say.t = "连上 AI 就能问";
     RCView.hide(view.say, !say);
@@ -1781,7 +1814,7 @@ var RCChat = {
         const value = await doc.defaultView.navigator.clipboard.readText();
         if (live() && c.provider === provider && !c.saving) secret.value = value.trim(), secret.shut();
       } catch (e) {
-        if (live()) report("请在密钥框里按 Ctrl+V 粘贴。");
+        if (live()) report(`请在密钥框里按 ${Zotero.isMac ? "⌘V" : "Ctrl+V"} 粘贴。`);
       }
     } });
     const getKey = B({ cls: "rc-dock-get", text: "去拿密钥 ›", onclick: () =>
@@ -2006,7 +2039,7 @@ var RCChat = {
     const old = this.thread(item.id);
     if (old && old.status === "run") this.stop(item.id, "换成了新任务");
     const body = view.body;
-    const { model, base: url } = RCAI.cfg();
+    const { model, base: url } = RCAI.cfg(), eyes = typeof RCFig === "undefined" ? null : RCFig.eyes?.();
     const rev = RCAI.trev();
     const base = RCAI.norm(url);
     const th = {
@@ -2066,7 +2099,7 @@ var RCChat = {
       pp = { err: "读全文时出错了：" + (e && e.message ? e.message : e) };
     }
     if (th !== this.thread(item.id) || th.status !== "run") return;
-    if (pp.err) return this.fail(th, pp.err);
+    if (pp.err || pp.junk) return this.fail(th, pp.err || pp.junk);
     th.scope = pp.cut || pp.pages.length < pp.n ? pp.pages.length + "/" + pp.n + " 页" + (pp.cut ? "（已截断）" : "") : "全文";
     th.pages = pp.pages;
     th.att = pp.att;
@@ -2080,7 +2113,7 @@ var RCChat = {
       { role: "system", content: this.SYS },
       { role: "user", content: prompt },
     ];
-    this.ask(th, model);
+    this.ask(th, model, "", eyes);
   },
   wan(n) {
     return n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + " 万" : String(n);
@@ -2110,7 +2143,7 @@ var RCChat = {
     });
   },
   // 问题里（核对时是你写的答案里）点了图号，先看图，读出来的跟着这一句发出去、留在对话里，再问一句时还在。
-  async lookAt(th, q, check) {
+  async lookAt(th, q, check, eyes) {
     const last = th.msgs.at(-1);
     if (!th.att || !q || q.looked || last?.role !== "user" || typeof last.content !== "string" || typeof RCFig === "undefined" || typeof RCTables === "undefined") return;
     const text = q.task ? th.asked || "" : q.text;
@@ -2126,7 +2159,7 @@ var RCChat = {
     th.look = "找" + refs[0].name;
     this.emit(th.itemID, true);
     try {
-      const r = await RCFig.look(th.att, refs, ask, { signal: th.ac.signal, late: (th.late = th.late || []), on: (s) => {
+      const r = await RCFig.look(th.att, refs, ask, { signal: th.ac.signal, eyes, late: (th.late = th.late || []), on: (s) => {
         th.look = s;
         this.emit(th.itemID);
       } }).catch((e) => Zotero.logError(e));
@@ -2143,7 +2176,7 @@ var RCChat = {
     }
   },
   // 发一轮：AI 的那一段边收边画（最后一块是还没开始的 AI 占位块就用它）
-  async ask(th, model, patch = "") {
+  async ask(th, model, patch = "", eyes) {
     let turn = th.turns[th.turns.length - 1];
     if (patch && (th !== this.thread(th.itemID) || th.status === "run" || th.marking || turn?.marks?.proposal)) return;
     // 只有紧接着确认条的答复才是本地操作。不能把“可以”交给模型重新决定范围。
@@ -2204,11 +2237,15 @@ var RCChat = {
         turn.status = th.status = "done";
         return Promise.all([this.saveNote(th), changed && RCFig.storePatch(th)]);
       }
-      if (!vision && !turn.wantMarks) await this.lookAt(th, q, check);
+      if (!vision && !turn.wantMarks) await this.lookAt(th, q, check, eyes);
+      // 问的是图：正文里讲它的几句一起带上，回答才写得出它们的页码
+      const aside = vision && follow && !turn.wantMarks && typeof RCCite !== "undefined" ? await RCCite.aside(th, q.sent || q.text) : "";
+      check();
       // 附加要求和补问只用于发送，用户原话和对话历史保持不变。
       const messages = intent ? [...th.msgs.slice(0, -1),
-        { role: "user", content: (q.sent || q.text) + "\n\n" + (locate ? this.LOCATE_PROMPT : this.MARK_PROMPT) +
-          (context ? "\n本问沿用的对象见上一问（只取对象和配色）：" + JSON.stringify(context) : "") }] : th.msgs;
+        { role: "user", content: (q.sent || q.text) + aside + "\n\n" + (locate ? this.LOCATE_PROMPT : this.MARK_PROMPT) +
+          (context ? "\n本问沿用的对象见上一问（只取对象和配色）：" + JSON.stringify(context) : "") }] :
+        aside && typeof th.msgs.at(-1)?.content === "string" ? [...th.msgs.slice(0, -1), { role: "user", content: th.msgs.at(-1).content + aside }] : th.msgs;
       const opts = {
         ...(th.opts || {}), // 图表的对话：用看图模型
         model: th.model,
@@ -2961,9 +2998,10 @@ var RCChat = {
     if (!a) return;
     await this.go(th, { position: a.position }, view);
   },
-  async goPage(view, label, th = this.thread(view.itemID)) {
+  // i：看图问答里，正文的页不在 th.pages 里
+  async goPage(view, label, th = this.thread(view.itemID), i = th?.more?.get(label)?.i) {
     if (!th || !th.pages.length) return;
-    const hit = th.pages.find((p) => p.label === label) || th.pages.find((p) => String(p.i + 1) === label);
+    const hit = th.pages.find((p) => p.label === label) || (Number.isInteger(i) ? { i } : th.pages.find((p) => String(p.i + 1) === label));
     if (!hit) return;
     // 按页跳（Zotero 的阅读器用 pdf.js 把这一页滚到顶上）；定位一条指正时才按位置跳
     await this.go(th, { pageIndex: hit.i }, view);
@@ -3470,6 +3508,17 @@ var RCChat = {
   },
   unsent(th) {
     return !!th.pending || !!th.unsent || (this._drafts || []).some((e) => e.th === th && e.text.trim()); // 排着队的、没读成退回来的，也算
+  },
+  // 打了一半、排着队、没发成的问题：[[哪一篇, 那句话]…]。自动更新等它们，换了版这些字就没了。删掉的条目不算
+  unsentAny() {
+    const out = (this._drafts || []).filter((x) => x.text.trim() && ReadingCard.alive(x.id)).map((x) => [x.id, x.text]);
+    // 问某一张图、写了一半的：跟着那张图走
+    for (const x of this._figDrafts || []) {
+      const ann = x.text.trim() && Zotero.Items.get(Number(String(x.key).split(":")[1])), it = ann && ReadingCard.alive(ann.id) && ReadingCard.target(ann.parentItem);
+      if (it && ReadingCard.alive(it.id)) out.push([it.id, x.text]);
+    }
+    for (const [id, th] of this.threads()) if (ReadingCard.alive(id)) for (const t of [th, ...this.history(id)]) if (t.pending || t.unsent) out.push([id, t.pending || t.unsent]);
+    return out;
   },
   // 这几份里该给这张卡的是哪一份：自己写的；同一个窗口里关掉的那张卡写的；关掉的窗口写的
   ownDraft(view, all) {
@@ -4116,7 +4165,9 @@ var RCChat = {
   goFix(view, th, x) {
     (th.seen ||= {})[x.id] = true;
     this.emit(view.itemID, true);
-    return th.plan?.anns?.some((a) => a.ids.includes(x.id)) ? this.locate(view, x.id, th) : this.goPage(view, RCAir.pageText(x.page), th);
+    if (th.plan?.anns?.some((a) => a.ids.includes(x.id))) return this.locate(view, x.id, th);
+    const label = RCAir.pageText(x.page);
+    return x.quote && typeof RCCite !== "undefined" ? RCCite.open(view, th, null, label, [{ t: x.quote, w: 1 }]) : this.goPage(view, label, th);
   },
   // 照批注改你的答案：读错换那个词，漏看接在最后
   applyFix(view, th, x) {
@@ -4254,7 +4305,8 @@ var RCChat = {
     if (!sc || !row) return;
     if (view.chatWrap.classList.contains("open")) this.closeChat(view);
     this.sizeDrawer(view);
-    const top = RCView.barStop(view) + 12, end = Math.min(sc.getBoundingClientRect().bottom, view.dockWrap.getBoundingClientRect().top), bottom = end - 24; // 坞的上沿从那段渐隐算起，字停在 end 以上就不会淡
+    // 坞里的清单这会儿可能正在摊开，整张卡也可能还在窗口下面、坞没贴住底：都按停下来以后的样子算，不然滑到位了又被它盖住
+    const dock = RCMotion.settled(view.dockWrap, () => view.dockWrap.getBoundingClientRect()), top = RCView.barStop(view) + 12, end = Math.min(dock.top, sc.getBoundingClientRect().bottom - dock.height), bottom = end - 24; // 坞的上沿从那段渐隐算起，字停在 end 以上就不会淡
     const slide = b.block.getBoundingClientRect().top - view.root.getBoundingClientRect().top - b.block.offsetTop; // 白卡正滑过来：量的是它停下来的位置
     const rest = (el) => { const r = el?.getBoundingClientRect(); return r && { top: r.top - slide, bottom: r.bottom - slide, height: r.height }; };
     const from = rest(b.block), to = rest(row), mark = rest(b.answer.querySelector(".rc-mk.on"));
@@ -4591,9 +4643,9 @@ var RCChat = {
       else if (m[2]) el.append(RCView.el(doc, "code", { text: m[2] }));
       else {
         const label = m[4] || m[5];
-        const has = th && th.pages.some((p) => p.label === label);
+        const has = th && (th.pages.some((p) => p.label === label) || th.more?.has(label));
         if (has) {
-          const link = RCView.el(doc, "span", { class: "rc-pgl", "data-page": label, role: "link", tabindex: "0", text: m[3], title: `跳到第 ${label} 页`, onclick: () => this.goPage(view, label, th), onkeydown: (e) => {
+          const link = RCView.el(doc, "span", { class: "rc-pgl", "data-page": label, role: "link", tabindex: "0", text: m[3], title: `看第 ${label} 页的原句`, onclick: () => Promise.resolve(typeof RCCite === "undefined" ? this.goPage(view, label, th) : RCCite.open(view, th, link, label)).catch((e) => Zotero.logError(e)), onkeydown: (e) => {
             if (e.key === "Enter") {
               e.preventDefault();
               link.click();
@@ -4726,8 +4778,9 @@ var RCChat = {
 var RCPane = {
   ID: "readingcard-prefs",
   views: new Set(),
-  async register(rootURI, version) {
+  async register(rootURI) {
     Zotero.ReadingCardPane = this;
+    this.oldCSS = rootURI + "content/prefs.css";
     try {
       this.paneID = await Zotero.PreferencePanes.register({
         pluginID: "reading-card@local.zotero",
@@ -4735,9 +4788,10 @@ var RCPane = {
         src: rootURI + "content/prefs.xhtml",
         label: "读论文提问卡",
         image: rootURI + "content/icons/rc-20.svg",
-        stylesheets: [rootURI + "content/prefs.css" + (version ? "?v=" + encodeURIComponent(version) : "")], // 只给一份：它会倒着插
         scripts: [rootURI + "content/prefs-pane.js"],
       });
+      const win = Services.wm.getMostRecentWindow("zotero:pref");
+      if (Zotero.ReadingCardPane === this && win?.document.getElementById("rc-prefs-body")?._rcView?.dead) await this.load(win);
     } catch (e) {
       Zotero.logError(e);
     }
@@ -4746,6 +4800,9 @@ var RCPane = {
     if (view.dead) return;
     view.dead = true;
     this.views.delete(view);
+    RCStyles.remove(view.doc);
+    delete view.host._rcView;
+    view.host.replaceChildren();
     if (typeof RCTheme !== "undefined") for (const el of [view.host, view.s?.show]) if (el) RCTheme.detach(el);
     if (typeof RCMotion !== "undefined") RCMotion.detach(view.host);
   },
@@ -4757,14 +4814,19 @@ var RCPane = {
     if (Zotero.ReadingCardPane === this) delete Zotero.ReadingCardPane;
   },
   // 设置窗口打开这一页时（prefs.xhtml 的 onload）
-  load(win) {
+  async load(win) {
     const doc = win.document;
     const host = doc.getElementById("rc-prefs-body");
-    if (!host || host._rcView) return;
+    if (!host || (host._rcView && !host._rcView.dead)) return;
+    if (host._rcView) host.replaceChildren();
+    // 旧版交给 Zotero 插的那一份有时还在，里面的 import 也会跟着生效。
+    for (const s of doc.styleSheets || []) if (s.href && s.href.split("?")[0] === this.oldCSS) s.ownerNode?.remove();
     const view = { doc, host, dead: false, timers: new Set(), pane: true };
     host._rcView = view;
     this.views.add(view);
     win.addEventListener("unload", () => this.dispose(view), { once: true });
+    // Zotero 会倒着插 stylesheets。自己顺着放，最后才搭表单。
+    if (!(await RCStyles.add(doc, ["base", "orb", "motion", "listen", "looks", "prefs"])) || view.dead) return;
     // 设置窗口的字号和主窗口不一样：量一下，让这一页跟着它
     const size = parseFloat(win.getComputedStyle(host.parentNode).fontSize) || 13;
     host.style.setProperty("--px", size / 13 + "px");

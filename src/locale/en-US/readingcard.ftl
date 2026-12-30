@@ -6,3 +6,7 @@ readingcard-listen-header =
     .label = Listen
 readingcard-listen-sidenav =
     .tooltiptext = Listen
+readingcard-listen-full =
+    .tooltiptext = Fill the pane
+readingcard-listen-set =
+    .tooltiptext = Voice, look and settings

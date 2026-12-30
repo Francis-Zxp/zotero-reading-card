@@ -80,7 +80,7 @@ var RCMarkView = {
       for (const { x, message } of misses) {
         const at = x.page && th.pages.filter(p => p.label === String(x.page)).length === 1;
         details.append(E("div", { class: "rc-mark-line rc-mark-miss" }, E("span", { class: "rc-mark-reason", text: message }),
-          x.page ? at ? E("button", { type: "button", class: "rc-pgl", text: "p." + x.page, title: "跳到第 " + x.page + " 页", onclick: () => RCChat.goPage(view, String(x.page), th) }) : E("small", { text: "p." + x.page }) : null));
+          x.page ? at ? E("button", { type: "button", class: "rc-pgl", text: "p." + x.page, title: "看第 " + x.page + " 页最像的那句", onclick: (e) => (typeof RCCite === "undefined" ? RCChat.goPage(view, String(x.page), th) : RCCite.open(view, th, e.currentTarget, String(x.page), [{ t: String(x.exact || x.quote || x.text || ""), w: 1 }, { t: String(x.note || ""), w: 0.5 }])) }) : E("small", { text: "p." + x.page }) : null));
       }
       box.append(toggle, details);
     }
@@ -119,7 +119,7 @@ var RCMarkView = {
       const at = (cites || []).filter(c => c.page === page);
       link._cite = at[index];
       const c = link._cite;
-      link.setAttribute("aria-description", c?.quote ? [c.quote, c.note].filter(Boolean).join(" ") : "跳到第 " + page + " 页");
+      link.setAttribute("aria-description", c?.quote ? [c.quote, c.note].filter(Boolean).join(" ") : "看第 " + page + " 页的原句");
       if (!link.hasAttribute("aria-haspopup")) this.bindPage(view, th, link, page);
     }
   },
@@ -149,23 +149,43 @@ var RCMarkView = {
         close();
       } else if (e.key === "Enter" && e.target === link) close();
     };
+    // 正文里讲这张图的几句：一句一行，点哪句去哪句。有译文的先给看译文
+    const rows = (r) => r.list.map((one) => {
+      const u = r.K.list[one.j], b = E("button", { type: "button", class: "rc-cite-i", title: u.text, onclick: () => {
+        for (const x of b.parentNode.querySelectorAll("[aria-current]")) x.removeAttribute("aria-current");
+        b.setAttribute("aria-current", "true");
+        RCCite.step(view, th, r, one, b).catch((e) => Zotero.logError(e));
+      } }, E("small", { text: "p." + u.page }), E("span", { text: one.text }));
+      return b;
+    });
     const show = () => {
       stay();
       if (pop) return;
       view.chatSc.querySelector(".rc-mark-pop")?._close();
       const c = link._cite;
-      const jump = RCView.btn(view.doc, { kind: "ghost", text: c?.quote ? "跳过去" : "跳到第 " + page + " 页", onclick: () => {
-        close();
-        if (c?.quote && c.position) RCChat.go(th, { position: c.position }, view);
-        else RCChat.goPage(view, page, th);
-      } });
-      pop = E("span", { class: "rc-mark-pop", role: "dialog", "aria-label": "第 " + page + " 页",
+      const jump = RCView.btn(view.doc, { kind: "ghost", text: c?.quote ? "跳过去" : "跳到第 " + page + " 页", onclick: () => { close(); link.click(); } });
+      const mine = pop = E("span", { class: "rc-mark-pop", role: "dialog", "aria-label": "第 " + page + " 页",
         onpointerenter: stay, onpointerleave: leave, onfocusin: stay, onfocusout: leave, onkeydown: key },
         c?.quote ? E("span", { class: "rc-mark-pop-body" }, E("span", { class: "rc-mark-quote", text: c.quote }),
           c.note ? E("span", { class: "rc-mark-note", text: c.note }) : null) : null, jump);
       pop._close = close;
       link.after(pop);
       link.setAttribute("aria-expanded", "true");
+      place();
+      // 模型没给原句：在本机找，找到了先给看一眼。论文没打开、也没读过的不为这个去开
+      const att = (th.att || th.plan?.att)?.id;
+      if (!c?.quote && att && typeof RCCite !== "undefined" && typeof RCListen !== "undefined" && (RCListen.books.has(att) || RCListen.desk(att))) RCCite.find(th, link, page).then((r) => {
+        if (pop !== mine || !r) return;
+        const list = !!r.frame && r.list.length > 0, quote = !r.frame && r.js.length && !r.page ? r.K.list[r.js[0]] : null;
+        if (!list && !quote) return;
+        pop.classList.toggle("rc-cite", list);
+        pop.prepend(E("span", { class: "rc-mark-pop-body" }, ...(list ? [E("small", { class: "rc-cite-h", text: `正文里讲${r.name ? r.name + " " : "这张图"}的 ${r.list.length} 处` }), ...rows(r)] :
+          [r.rough ? E("small", { class: "rc-cite-h", text: "这一页上最像的一句" }) : null, E("span", { class: "rc-mark-quote", text: quote.table ? quote.text.split("\n")[0] : quote.text }), r.K.to[r.js[0]] ? E("span", { class: "rc-mark-note", text: r.K.to[r.js[0]] }) : null])));
+        RCView.txt(jump._label || jump, list ? "看图" : "跳过去");
+        place();
+      }).catch((e) => Zotero.logError(e));
+    };
+    const place = () => {
       const sc = view.chatSc.getBoundingClientRect(), a = link.getBoundingClientRect();
       // 窗口坐标换成定位容器内的坐标。只补容器自己滚过的距离。
       const parent = pop.offsetParent || view.chatSc, r = parent.getBoundingClientRect();
@@ -179,7 +199,7 @@ var RCMarkView = {
       pop.style.top = Math.round((up ? a.top - gap - pop.offsetHeight : a.bottom + gap) - top) + "px";
       pop.style.left = Math.round(sc.left + Math.max(gap, Math.min(a.left - sc.left, width - pop.offsetWidth - gap)) - left) + "px";
     };
-    link.removeAttribute("title");
+    for (const k of ["title", "data-tip"]) link.removeAttribute(k); // 有小窗了，不再叠一条提示
     link.setAttribute("aria-haspopup", "dialog");
     link.setAttribute("aria-expanded", "false");
     link.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") show(); });
@@ -187,6 +207,6 @@ var RCMarkView = {
     link.addEventListener("focus", show);
     link.addEventListener("blur", leave);
     link.addEventListener("keydown", key);
-    link.addEventListener("click", close);
+    link.addEventListener("click", () => { if (pop?.classList.contains("rc-cite")) stay(); else close(); }); // 列着几处的留着：一处处点过去看
   },
 };

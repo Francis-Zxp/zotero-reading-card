@@ -5,7 +5,7 @@ document.addEventListener(
   "load",
   (e) => {
     const t = e.target;
-    if (t && t.id === "rc-prefs-root" && Zotero.ReadingCardPane) Zotero.ReadingCardPane.load(window);
+    if (t && t.id === "rc-prefs-root" && Zotero.ReadingCardPane) Zotero.ReadingCardPane.load(window).catch((e) => Zotero.logError(e));
   },
   true
 );

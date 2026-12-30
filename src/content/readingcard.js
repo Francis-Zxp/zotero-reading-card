@@ -137,6 +137,54 @@ var RC_AI_INK = "#3a78c2";
 var RC_COLORS = { yellow: "#ffd400", green: "#5fb236", blue: "#2ea8e5", red: "#ff6666" };
 var RC_COLOR_NAMES = { yellow: "黄色", green: "绿色", blue: "蓝色", red: "红色" };
 var RC_HTML_NS = "http://www.w3.org/1999/xhtml";
+// 同版本的试用版也能原地替换。每份样式都带上这次启动的时间，按原来的顺序插，等齐再露面。
+var RCStyles = {
+  docs: new Map(),
+  start(version) {
+    this.tag = "?v=" + encodeURIComponent(version) + "&t=" + Date.now();
+  },
+  main(doc) {
+    if (this.docs.has(doc)) return;
+    doc.getElementById("readingcard-style")?.remove();
+    const wait = doc.createElementNS(RC_HTML_NS, "style");
+    wait.textContent = 'item-pane-custom-section:is([data-pane$="-reading-card"],[data-pane$="-reading-card-listen"]) [data-type="body"] { visibility: hidden !important; }';
+    doc.documentElement.append(wait);
+    this.add(doc, ["base", "orb", "dock", "mark", "figure", "motion", "lens", "clean", "listen", "looks", "readingcard"]).then(() => { wait.remove(); if (typeof RCListen !== "undefined") RCListen.styled?.(doc); });
+  },
+  async figure(doc) {
+    const host = doc.getElementById("rc-big");
+    if (!host) return false;
+    host.hidden = true;
+    for (const l of doc.querySelectorAll('link[href^="chrome://readingcard/content/"]')) l.remove();
+    if (!(await this.add(doc, ["base", "figure", "motion"]))) return false;
+    host.hidden = false;
+    return true;
+  },
+  add(doc, names) {
+    if (!this.tag) return Promise.resolve(false);
+    this.remove(doc);
+    const off = () => this.remove(doc), links = [];
+    this.docs.set(doc, { links, off });
+    doc.defaultView.addEventListener("unload", off, { once: true });
+    return Promise.all(names.map((name) => new Promise((done) => {
+      const l = doc.createElementNS(RC_HTML_NS, "link");
+      l.rel = "stylesheet";
+      l.href = "chrome://readingcard/content/" + name + ".css" + this.tag;
+      if (name === "readingcard") l.id = "readingcard-style";
+      l.onload = () => done();
+      l.onerror = () => { Zotero.logError(new Error("没读到样式 " + name)); done(); };
+      links.push({ l, done });
+      (doc.head || doc.documentElement).append(l);
+    }))).then(() => this.docs.get(doc)?.links === links);
+  },
+  remove(doc) {
+    const set = this.docs.get(doc);
+    if (!set) return;
+    this.docs.delete(doc);
+    doc.defaultView?.removeEventListener("unload", set.off);
+    for (const { l, done } of set.links) { l.onload = l.onerror = null; l.remove(); done(); }
+  },
+};
 var RC_SVG_NS = "http://www.w3.org/2000/svg";
 // 两次走表之间隔了 2 分钟以上，说明 Zotero 卡住了、被关掉了，或者电脑睡着了：这段不算进用时
 var RC_GAP = 2 * 60000;
@@ -2097,13 +2145,14 @@ var RCAir = {
   },
   /* 词的边界（复查：“the rapists”不能落在“therapists”里）。ci 是命中的第一个字（side = -1，看它前面）或最后一个字（side = 1，看它后面）。
      两边都是西文的字母或数字、在同一行、中间没有空隙，就是同一个词的中间；换行算边界，行末的连字符接着下一行的小写字母不算（断开的同一个词）。
-     中文、日文的字不看边界 */
+     中文、日文的字不看边界。“Non-smokers”里的“smokers”意思正好相反，也算同一个词的中间 */
   edge(P, ci, side) {
     const ch = P.chars[ci];
     const word = (c) => !!c && /[\p{L}\p{N}]/u.test(c) && !RCAir.cjk(c);
     let k = ci + side;
     while (P.chars[k] && /^\p{M}+$/u.test(P.chars[k].c)) k += side; // 跟在字后面的结合符号（重音、浊点）是这个字的一部分
     const nb = P.chars[k];
+    if (side < 0 && nb && /(?<!\p{L})non[-‐‑\u00ad]$/iu.test(P.chars.slice(Math.max(0, k - 4), k + 1).map((c) => c.c).join(""))) return false;
     if (!nb || !word(ch.c)) return true;
     const hy = (c) => /^[-‐‑­]$/.test(c || "");
     // 换行：前一行末尾是连字符、这一行开头是小写字母，是断开的同一个词
@@ -2180,6 +2229,7 @@ var RCAir = {
       if (fresh) {
         line = { base: f, fh, x1: e, odd, eol: false, y0: Infinity, y1: -Infinity, n: 0 };
         if (odd && !st.vertical && Math.abs(b) > Math.abs(a)) line.up = b > 0; // 横放的字：从下往上写，还是从上往下写
+        if (odd && !st.vertical && a > 0 && d > 0 && Math.abs(b) <= a * 0.02 && Math.abs(c) < d * 0.6) line.lean = d; // 照样横着排，只是把字压斜当斜体用的（韩文、日文论文里的 M、p 常这样）：听读要念。记的是真正的字号
         lines.push(line);
       }
       const li = lines.length - 1;
@@ -2526,6 +2576,8 @@ var RCAir = {
       if (pm.labels && pm.labels[i] != null) names.push(String(pm.labels[i]).normalize("NFKC").trim().toLowerCase());
       const z = String(pm.zot(i)).normalize("NFKC").trim().toLowerCase();
       if (z !== String(i + 1)) names.push(z); // 没改过的 Zotero 页码就是第几页，不算这一页的名字
+      const near = /[\p{L}\p{N}]/u.test(z) ? "" : RCAir.nearName(pm, i);
+      if (near) names.push(near);
       if (names.includes(bare) || nums.some((n) => names.includes(n))) set.add(i);
     }
     if (pm.printed !== null && pm.printed !== undefined)
@@ -2693,8 +2745,22 @@ var RCAir = {
   /* 跟人说第几页时用哪个数：PDF 自己的页码；没有的话页眉页脚里印的页码；都没有就是 Zotero 记的页码 */
   pageName(pm, p) {
     if (pm.labels && pm.labels[p]) return String(pm.labels[p]);
-    if (pm.printed !== null && pm.printed !== undefined) return String(p + 1 + pm.printed);
-    return String(pm.zot(p));
+    const n = pm.printed === null || pm.printed === undefined ? 0 : p + 1 + pm.printed;
+    if (n > 0) return String(n); // 印的第 1 页前面还有前言、封面：数出来是负的，不用
+    const z = String(pm.zot(p)).trim();
+    return /[\p{L}\p{N}]/u.test(z) ? z : RCAir.nearName(pm, p) || String(p + 1);
+  },
+  // 这一页没印页码（开篇那一页常常没有），Zotero 记成“-”：照最近一页印了的数过来。
+  // 数出来的号已经印在别的页上：这一张是夹进来的插页，跟着前一页叫“2a”
+  nearName(pm, p) {
+    const own = (q) => (q >= 0 && q < pm.n && /^\d{1,5}$/.exec(String(pm.zot(q)).trim())?.[0]) || "";
+    for (let k = 1; k <= 20; k++) for (const q of [p + k, p - k]) {
+      const v = own(q) ? String(+own(q) + p - q) : "0";
+      if (v <= 0) continue;
+      for (let d = 1; d <= 20; d++) if (own(p + d) === v || own(p - d) === v) { for (let b = 1; b <= 20; b++) if (own(p - b)) return own(p - b) + String.fromCharCode(96 + b); return ""; }
+      return v;
+    }
+    return "";
   },
   /* 图上的框：比例（左上角起）→ PDF 的用户空间。页面转过（/Rotate）也照显示出来的样子算；太小的框放大到 10 pt（Zotero 的下限） */
   figRect(view, rotate, r) {
@@ -3929,12 +3995,12 @@ var RCView = {
         RCView.fillAIMenu(view);
         view.aimenu.querySelector(cls)?.focus();
       };
-      if (typeof RCAI !== "undefined") kids.push(ready ?
-        RCView.mi(view, { cls: "rc-ai-api", icon: "chat", text: "换成卡里的 AI", onclick: () => {
-          ctx.setAITarget("api");
-          again(".rc-ai-task:not(:disabled)");
-        } }) :
-        row({ cls: "rc-ai-api rc-ai-connect", icon: "plug", text: "连接你自己的 AI", title: "打开 Zotero 设置，管理服务和模型" }, "", () => RCPane.open()));
+      const link = !ready && typeof RCAI !== "undefined" && row({ cls: "rc-ai-api rc-ai-connect", icon: "plug", text: "连接你自己的 AI", title: "打开 Zotero 设置，管理服务和模型" }, "", () => RCPane.open());
+      if (ready) kids.push(RCView.mi(view, { cls: "rc-ai-api", icon: "chat", text: "换成卡里的 AI", onclick: () => {
+        ctx.setAITarget("api");
+        again(".rc-ai-task:not(:disabled)");
+      } }));
+      else if (link) ReadingCard.aiCopies() ? kids.push(link) : kids.unshift(link, sep()); // 从没选过怎么问 AI 的人，先看见怎么接
       kids.push(RCView.mi(view, { cls: "rc-ai-swap", icon: "swap", text: agent ? "换成网页 AI" : "换成本机 agent", title: RCView.fname("网页 AI ↔ 本机 agent。本机 agent 会拿到", k, "的完整路径、Zotero 链接和条目 key"), onclick: () => {
         ctx.setAITarget && ctx.setAITarget(agent ? "web" : "agent");
         again(".rc-ai-swap");
@@ -4448,7 +4514,7 @@ var RCView = {
   tipShow(view, b) {
     if (view.dead || !b.isConnected || !b.getClientRects().length || (view.menuOpen && !view.menuOpen.menu.contains(b))) return;
     const el = b._tipAnchor || b, doc = view.doc, E = (...a) => RCView.el(doc, ...a), box = view.tipBox;
-    const shortcut = b.getAttribute("aria-keyshortcuts")?.replace(/Control/g, "Ctrl").replace(/Escape/g, "Esc");
+    const shortcut = b.getAttribute("aria-keyshortcuts")?.replace(/Control/g, Zotero.isMac ? "⌘" : "Ctrl").replace(/Escape/g, "Esc");
     const label = b.getAttribute("aria-label") || b._label?.textContent;
     const tip = b.getAttribute("data-tip");
     const o = b._tip ? b._tip() : { t: tip || label || b.textContent };
@@ -4541,7 +4607,7 @@ var RCView = {
   faceTiles(doc, o, pick) {
     const E = (...a) => RCView.el(doc, ...a);
     return Object.entries(RCTheme.faces).filter(([id]) => RCTheme.hasFace(id) || o.face === id).map(([id, x]) => {
-      const b = E("button", { type: "button", class: "rc-look-face", role: "radio", "data-face": id, "aria-checked": String(o.face === id), onclick: () => pick(id) }, E("span", { text: x.label }));
+      const b = E("button", { type: "button", class: "rc-look-face", role: "radio", "data-face": id, "aria-checked": String(o.face === id), onclick: () => pick(id) }, E("span", { text: x.label + (RCTheme.hasFace(id) ? "" : "（没装）") }));
       b.style.fontFamily = x.body || x.ui || "";
       return b;
     });
@@ -4690,7 +4756,7 @@ var RCView = {
       // 题目分成两段：“读之前先猜：”和后面那半句，第一屏放大时前半句浅一点
       const lead = k === "guess" && f.title.indexOf("：") > 0 ? f.title.slice(0, f.title.indexOf("：") + 1) : "";
       const title = E("h4", { class: "rc-title", tabindex: "0", role: "button" }, lead ? E("span", { class: "rc-title-lead", text: lead }) : null, E("span", null, ...RCView.titleParts(f.title.slice(lead.length)).map((s) => (s === "|" ? E("wbr") : /[，。；：！？、]$/.test(s) ? E("span", { class: "rc-nb", text: s }) : s)))); // 标点和前面那个字不拆开
-      const foldPage = f.src === false ? null : E("button", { type: "button", class: "rc-fold-page rc-pgl", hidden: true, title: "在 PDF 里看这一页", onclick: () => RCView.sourcePage(view, foldPage.dataset.page) });
+      const foldPage = f.src === false ? null : E("button", { type: "button", class: "rc-fold-page rc-pgl", hidden: true, title: "在 PDF 里看这一句", onclick: () => RCView.sourcePage(view, foldPage.dataset.page, RCView.quoted(view, k, foldPage.dataset.page), foldPage) });
       const fixes = E("span", { class: "rc-q-fix", hidden: true }); // 还有几处没处理的批注
       block.append(E("div", { class: "rc-qh" }, no, title, E("span", { class: "rc-qs" }, fixes, foldPage), more));
       const inner = E("div", { class: "rc-qb" });
@@ -4745,7 +4811,7 @@ var RCView = {
         // 论文说的：衬线，先露三行。再长一点就地展开，很长的另开一张纸读（RCView.reader），这一页不会被撑长。点一下能改
         const quote = E("span", { class: "rc-excerpt-t" });
         const open = E(ctx.editable ? "button" : "div", { class: "rc-excerpt-open", type: ctx.editable ? "button" : null, title: ctx.editable ? "点一下改原文" : null, onclick: ctx.editable ? editSrc : null }, quote);
-        const page = E("button", { class: "rc-source-page rc-pgl", type: "button", title: "在 PDF 里看这一页", onclick: () => RCView.sourcePage(view, page.dataset.page) });
+        const page = E("button", { class: "rc-source-page rc-pgl", type: "button", title: "在 PDF 里看这一句", onclick: () => RCView.sourcePage(view, page.dataset.page, RCView.quoted(view, k, page.dataset.page), page) });
         const size = E("span", { class: "rc-src-n" });
         const toggle = E("button", { class: "rc-excerpt-toggle", type: "button", hidden: true, "aria-expanded": "false", onclick: () => (excerpt._far ? RCView.reader(view, k, "src") : RCView.expandExcerpt(excerpt, !excerpt.classList.contains("expanded"))) }, E("span", { text: "展开" }), RCView.icon(doc, "chevron"));
         const head = E("div", { class: "rc-src-h" }, RCView.icon(doc, "quote"), E("b", { text: "原文" }), page, size, toggle);
@@ -4955,15 +5021,26 @@ var RCView = {
     for (const [k, b] of Object.entries(view.blocks || {})) if (b.tools) RCView.renderHighlightLink(view, k, b.tools);
   },
 
-  async sourcePage(view, label) {
-    const item = Zotero.Items.get(view.itemID);
-    const { att } = await ReadingCard.airPick(item, view.body);
+  // quote：那里写着的原文。有它就直接亮出那几句，没有就只翻页；from：点的那个按钮
+  async sourcePage(view, label, quote = "", from = null) {
+    const item = Zotero.Items.get(view.itemID), turn = (view._cited = (view._cited || 0) + 1); // 点下去就算数：读页码的工夫里又点了别处，这一次作罢
+    const { att } = await ReadingCard.airPick(item, view.body), more = () => ReadingCard.airAtts(item);
     const doc = att && await ReadingCard.airDoc(att, [], true);
-    const pages = doc ? RCAir.candidates(doc.pm, label) : [];
-    if (!view.dead && pages.length === 1) return RCChat.go({ att }, { pageIndex: pages[0] }, view);
-    if (doc?.opened) ReadingCard.airUnopen(doc);
-    if (!view.dead) RCView.feed(view, "没有找到唯一对应的 PDF 页面，请核对引文的页码。", false, true);
+    const pages = doc ? RCAir.candidates(doc.pm, label) : [], one = pages.length === 1, none = () => {
+      if (doc?.opened) ReadingCard.airUnopen(doc);
+      if (!view.dead) RCView.feed(view, "没有找到唯一对应的 PDF 页面，请核对引文的页码。", false, true);
+    };
+    if (!view.dead && view._cited !== turn) return;
+    if (!view.dead && att && typeof RCCite !== "undefined" && (one || quote)) {
+      const lit = await RCCite.quote(view, att, one ? pages[0] : pages, quote, from, more, one ? undefined : none, label);
+      if (doc?.opened && lit && lit !== att.id) ReadingCard.airUnopen(doc); // 原文在另一份里：为了认页码在后台开的这一页用不上了
+      return;
+    }
+    return !view.dead && one ? RCChat.go({ att }, { pageIndex: pages[0] }, view) : none();
   },
+
+  // 这一问的原文里，写着“（第 N 页）”的那几行
+  quoted: (view, k, label) => (typeof RCCite === "undefined" ? "" : RCCite.lines(view.ctx.data.f[k]?.src, label)),
 
   // 点中的可能是公式内或公式后的文本节点。选区偏移按整段原文的 UTF-16 长度计。
   caretAtClick(el, { clientX, clientY }) {
@@ -5476,7 +5553,7 @@ var RCView = {
     const d = view.ctx.data, raw = d.f[k][which].trim(), doc = view.doc, E = (...a) => RCView.el(doc, ...a);
     if (!raw || !view.readWrap) return;
     const page = which === "src" ? raw.match(/（第 ([^（）\n]+) 页）$/) : null, text = page ? raw.slice(0, page.index) : raw;
-    const go = page && E("button", { class: "rc-pgl", type: "button", title: "在 PDF 里看这一页", text: "p." + page[1], onclick: () => RCView.sourcePage(view, page[1]) });
+    const go = page && E("button", { class: "rc-pgl", type: "button", title: "在 PDF 里看这一句", text: "p." + page[1], onclick: () => RCView.sourcePage(view, page[1], RCView.quoted(view, k, page[1]), go) });
     const edit = view.ctx.editable && RCView.btn(doc, { kind: "ghost", cls: "rc-iconbtn rc-read-edit", icon: "pen", text: which === "src" ? "改原文" : "改我的话", onclick: () => {
       RCView.closeReader(view);
       const b = view.blocks[k];
@@ -5703,6 +5780,10 @@ var RCView = {
     RCView.attr(view.aiToggle, "aria-pressed", String(!shown));
     RCView.hide(view.aiClear, !view.ctx.editable);
   },
+  // 对话铺满的时候，卡在它底下，点不着也看不见：要在卡上贴东西，先把对话收起来
+  overChat(view) {
+    if (typeof RCChat !== "undefined" && view.chatWrap && RCChat.drawerOpen(view)) RCChat.closeChat(view);
+  },
   togglePaste(view) {
     if (view.pasteBox.hidden) RCView.openPaste(view);
     else RCView.closePaste(view);
@@ -5710,6 +5791,7 @@ var RCView = {
   openPaste(view) {
     if (!view.ctx.editable) return;
     if (view.revBox && !view.revBox.hidden) RCView.closeReview(view); // 1.4.2：和“导入 AI 指正”的框一次只开一个
+    RCView.overChat(view);
     RCView.disarmPaste(view);
     view.pasteBox.hidden = false;
     // 1.4：粘贴框开着时算“忙”，自动更新等它关了再换（数据与平台那一路看这个属性）
@@ -5842,6 +5924,7 @@ var RCView = {
   openReview(view) {
     if (!view.ctx.editable || !view.ctx.aiReview) return;
     if (!view.pasteBox.hidden) RCView.closePaste(view);
+    RCView.overChat(view);
     view.revBox.hidden = false;
     view.revBox.setAttribute("data-rc-busy", "导入框开着"); // 开着算“忙”：自动更新等它关了再换
     RCView.txt(view.revMsg, RCView.REV_HINT);
@@ -6280,7 +6363,7 @@ var RCView = {
     done.append(E("i", { class: "rc-done-box" }, q.done ? RCView.icon(doc, "check") : null));
     const page = E("input", { class: "rc-page", type: "text", placeholder: "页", title: "第几页", "aria-label": "页码", disabled: !ctx.editable });
     page.value = q.page;
-    const go = E("button", { type: "button", class: "rc-dgo rc-pgl", text: q.page ? "p." + q.page : "", title: "在 PDF 里看这一页", hidden: !q.page, onclick: () => RCView.sourcePage(view, cur().page) });
+    const go = E("button", { type: "button", class: "rc-dgo rc-pgl", text: q.page ? "p." + q.page : "", title: "在 PDF 里看这一句", hidden: !q.page, onclick: () => RCView.sourcePage(view, cur().page, cur().src || "", go) });
     page.addEventListener("input", () => {
       cur().page = page.value.trim().slice(0, 12);
       RCView.txt(go, cur().page ? "p." + cur().page : "");
@@ -6584,10 +6667,21 @@ var ReadingCard = {
     return "";
   },
 
+  // 条目还在（没删，也没进回收站）
+  alive(id) { const it = Zotero.Items.get(id); return !!it && !it.deleted && !it.parentItem?.deleted; },
+  // 提示里说的是哪一篇：题目的头十几个字
+  called(id) { const it = Zotero.Items.get(id), t = (it?.parentItem || it)?.getField?.("title") || ""; return t ? `“${t.length > 16 ? t.slice(0, 15) + "…" : t}”` : ""; },
+
   /* 现在能不能换新版：返回 "" 就是能；否则返回一句原因，卡上显示“等你停下来再换（…）”。
      忙：表在走；有没存上的字（还没存、自动重试中、冲突副本还没另存上）；卡里的输入框有焦点；界面上开着要人处理的东西（data-rc-busy：粘贴框开着、研究题目改了没保存） */
   updateBusy() {
     if (this.running()) return "计时中";
+    const heard = typeof RCListen !== "undefined" && RCListen.busyWhy(); // 正在念、正在写稿：换版会打断，写了一半的稿也白花钱
+    if (heard) return heard;
+    // 打了一半没发出去的话，换了版就没了：等着。一整天一个字都没动过，多半是忘了，不再为它一直不更新
+    const chat = typeof RCChat === "undefined" ? [] : RCChat.unsentAny(), left = [...chat, ...(typeof RCListen === "undefined" ? [] : RCListen.unasked())], said = left.map((x) => x.join("\n")).sort().join("\n\n");
+    if (said !== this._typed?.said) this._typed = { said, at: Date.now() };
+    if (left.length && Date.now() - this._typed.at < 864e5) return this.called(left[0][0]) + (chat.length ? "有一句问题还没发出去" : "听读里有一句还没问出去");
     if (this._loading.size) return "正在读卡";
     const busy = this.busyMark();
     if (busy) return busy;
@@ -6950,12 +7044,7 @@ var ReadingCard = {
     if (this._windows.has(win)) return;
     this._windows.add(win);
     win.MozXULElement.insertFTLIfNeeded("readingcard.ftl");
-    const link = win.document.createElementNS(RC_HTML_NS, "link");
-    link.id = "readingcard-style";
-    link.rel = "stylesheet";
-    // 1.4：地址带上版本号，自动更新换了版本，样式表不会用缓存里的旧的
-    link.href = "chrome://readingcard/content/readingcard.css" + (this.version ? "?v=" + encodeURIComponent(this.version) : "");
-    win.document.documentElement.append(link);
+    RCStyles.main(win.document);
     this.applyFocus(win);
     // 阅读器侧边按钮上的监听（专注时要看别的栏，先关专注）。1.4.1 起不再给侧边栏记号，换标签页也不用重算，原来的 tab 通知去掉了
     this.hookSidenav(win.document);
@@ -6966,7 +7055,7 @@ var ReadingCard = {
     if (typeof RCAtlas !== "undefined") RCAtlas.removeFromWindow(win);
     this.unhookSidenav(win);
     const doc = win.document;
-    doc.getElementById("readingcard-style")?.remove();
+    RCStyles.remove(doc);
     doc.querySelector('[href="readingcard.ftl"]')?.remove();
     doc.documentElement.removeAttribute("rc-focus");
     for (const e of doc.querySelectorAll("[rc-focus-host], [rc-title-ready]")) {
@@ -7054,6 +7143,8 @@ var ReadingCard = {
     if (this._readerHandler) Zotero.Reader.unregisterEventListener("renderTextSelectionPopup", this._readerHandler);
     if (this._paneID) Zotero.ItemPaneManager.unregisterSection(this._paneID);
     for (const win of Zotero.getMainWindows()) this.removeFromWindow(win);
+    RCStyles.tag = "";
+    for (const doc of RCStyles.docs.keys()) RCStyles.remove(doc);
   },
 
   /* ---------- 计时 ---------- */
@@ -7467,6 +7558,7 @@ var ReadingCard = {
   },
 
   async read(item) {
+    await this.askStray(item);
     const notes = [];
     for (const nid of item.isRegularItem() ? await this.children(item, "notes") : []) {
       const note = Zotero.Items.get(nid);
@@ -8012,7 +8104,9 @@ var ReadingCard = {
   /* 1.4（审查 K15），1.4.1 推广到 EPUB 和网页快照：这篇读的是哪一份附件。
      1. 阅读器里正在看的那一份（属于这篇，是 PDF、EPUB 或网页快照）；
      2. 卡就在附件上（还没有上级条目）：就是它自己；
-     3. 这篇的附件里先找 PDF，再找 EPUB，再找网页快照；同一种里 best（Zotero 认为最合适的那份）优先，没给就取第一份。
+     3. 这篇的附件里先找 PDF，再找 EPUB，再找网页快照；同一种里 best（Zotero 认为最合适的那份）优先。
+        没给就照 Zotero 的规矩挑：网址和条目一样的，再按谁先放进来的。getAttachments 是按标题排的，直接取第一份会把“Appendix”当成正文。
+        链接到别处的文件已经找不到了，同一种里又还有别的：不挑它。
      没有返回 null。只用同步的数据，界面画字时也能用 */
   fileFor(item, body, best) {
     const ra = this.readerItem(body);
@@ -8026,20 +8120,46 @@ var ReadingCard = {
     }
     if (this.isAtlas(best)) best = null;
     for (const k of this.READ_KINDS) {
-      if (best && this.kindOf(best) === k) return best;
-      const a = atts.find((x) => this.kindOf(x) === k);
-      if (a) return a;
+      const all = atts.filter((x) => this.kindOf(x) === k), here = all.filter((x) => !this.strayed(x)), a = here.length ? here : all;
+      if (best && this.kindOf(best) === k && !(here.length && this.strayed(best))) return best;
+      if (a.length) return a.length > 1 ? a.sort((x, y) => this.nearer(item, y) - this.nearer(item, x) || (x.dateAdded > y.dateAdded) - (x.dateAdded < y.dateAdded) || x.id - y.id)[0] : a[0];
     }
     return null;
   },
+  /* 链接文件（没存进 Zotero，只记着在哪）挪走了、换了电脑：找不到了。Zotero 问过一次就记着在不在；没问过的，连路径都拼不出来也算找不到。
+     存进 Zotero 的文件不算：可能只是还没同步下来 */
+  strayed(a) {
+    try {
+      if (a.attachmentLinkMode !== 2) return false;
+      const here = a.fileExistsCached?.();
+      return typeof here === "boolean" ? !here : !a.getFilePath();
+    } catch (e) {
+      return false;
+    }
+  },
+  // 挑之前先问清楚：挂着好几份、里面有链接文件的，看看它们还在不在。放在网络盘上又连不上的，最多等一秒半
+  async askStray(item) {
+    try {
+      if (!item?.isRegularItem?.()) return;
+      const l = (await this.children(item, "attachments")).map((id) => Zotero.Items.get(id)).filter((a) => a && !a.deleted && this.READ_KINDS.includes(this.kindOf(a)));
+      const lost = l.every((a) => this.strayed(a) || a.fileExistsCached?.() === false); // 上回问的时候都不在：盘可能刚插回来，再问一遍
+      const ask = l.length > 1 ? l.filter((a) => a.attachmentLinkMode === 2 && (lost || typeof a.fileExistsCached?.() !== "boolean") && a.getFilePath()) : [];
+      if (ask.length) await Promise.race([Promise.all(ask.map((a) => a.fileExists().catch(() => {}))), Zotero.Promise.delay(1500)]);
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+  // 和 Zotero 挑“最合适的附件”一样排：网址和条目相同的，带着别的网址的，没有网址的
+  nearer(item, att) { try { const u = att.getField("url"); return !u ? 0 : u === item.getField("url") ? 2 : 1; } catch (e) { return 0; } },
   // 论文图附件（旧标签“框架图”，也可能是 PDF）不能当论文读
   isAtlas(att) {
     try {
-      return !!att && !!att.isAttachment?.() && ["框架图", "结果总览图", "研究框架图"].some((tag) => att.hasTag(tag));
+      return !!att && !!att.isAttachment?.() && this.ATLAS.some((tag) => att.hasTag(tag));
     } catch (e) {
       return false; // 标签还没读进来
     }
   },
+  ATLAS: ["框架图", "结果总览图", "研究框架图"],
   /* 界面和交给 AI 的话里这篇的文件叫什么：PDF、EPUB、网页快照、原文件。一份都没有时照 1.4.0 叫 PDF */
   fileKind(item, body) {
     try {
@@ -8058,9 +8178,12 @@ var ReadingCard = {
      （1.4.0 挑 PDF 就是这样：最合适的那份是别的种类，就找第一份 PDF）。返回 { att, path }，没有或文件不在本机返回 null */
   async pdfFor(item, body) {
     try {
+      await this.askStray(item);
       let att = this.fileFor(item, body);
       if (att && item.isRegularItem() && att.id !== this.readerItem(body)?.id) att = this.fileFor(item, null, await item.getBestAttachment());
-      const path = att && (await att.getFilePathAsync());
+      let path = att && (await att.getFilePathAsync());
+      // 一问才知道这份链接文件不在了，还有别的在：用那一份
+      for (let next; att && !path && this.strayed(att) && (next = this.fileFor(item, body)) && next.id !== att.id; ) path = await (att = next).getFilePathAsync();
       return path ? { att, path } : null;
     } catch (e) {
       Zotero.logError(e);
@@ -8886,7 +9009,8 @@ var ReadingCard = {
     let a = ra && atts.find((x) => x.id === ra.id);
     if (!a && atts.length > 1) {
       try {
-        const best = await item.getBestAttachment();
+        await this.askStray(item);
+        const best = this.fileFor(item, null, await item.getBestAttachment());
         a = best && atts.find((x) => x.id === best.id);
       } catch (e) {}
     }
@@ -8921,6 +9045,7 @@ var ReadingCard = {
       }
     };
     if (!(Zotero.Reader._readers || []).some(live)) {
+      if ((await att.fileExists?.()) === false) return null; // 文件不在这台电脑上：不去开一个空的标签页
       opened = Zotero.getMainWindows().some((w) => w.Zotero_Tabs?.getTabIDByItemID?.(att.id)) ? "dup" : "new";
       tabID = await open();
       if (!tabID) return null;
@@ -8931,6 +9056,8 @@ var ReadingCard = {
       if (tabID && tabs?._tabs) {
         const tab = tabs._tabs.find((t) => t.id === tabID);
         if (!tab || tab.data?.itemID !== att.id) return null; // 用户关掉了，不能再开
+        // Zotero 只留五个读好的阅读器，每分钟、每次切标签，都从最久没看的卸起。后台这一个从没看过，会第一个被卸掉，读到一半就断：给它记一个十分钟以后的时间
+        if (!tab.timeSelected && !tab.timeUnselected) tab.timeUnselected = Math.floor(Date.now() / 1000) + 600;
         if (tab.timeSelected || tabs.selectedID === tabID) {
           opened = tabID = ""; // 用户已切过去，以后按已有阅读器处理
         } else if (tab.type === "reader-unloaded") {
@@ -8949,6 +9076,15 @@ var ReadingCard = {
     }
     if (tabID) this.airUnopen({ tabID });
     return null;
+  },
+  /* 后台那一页读完了：不用再护着，和刚离开的标签一样排队。不然它会比你刚看过的几篇还晚被 Zotero 卸掉 */
+  airRest(id) {
+    try {
+      const now = Math.floor(Date.now() / 1000), tab = Zotero.getMainWindows().flatMap((w) => w.Zotero_Tabs?._tabs || []).find((t) => t.id === id);
+      if (tab && !tab.timeSelected && tab.timeUnselected > now) tab.timeUnselected = now;
+    } catch (e) {
+      Zotero.logError(e);
+    }
   },
   /* 核对位置时后台打开的标签页：取消导入时关掉（另开的那一个导入完也关掉）；你已经切过去在看的不关 */
   airUnopen(o) {
@@ -9093,7 +9229,7 @@ var ReadingCard = {
   /* Zotero 给这一页记的页码：照阅读器建标注时的算法（_getPageLabel(pageIndex, true)）：
      PDF 自己的页码，没有就是第几页；你在这份 PDF 上改过页码的，照最后一条（按 sortIndex）不在后面的标注接着编 */
   airZot(att, labels) {
-    const base = (i) => (labels && labels[i]) || String(i + 1);
+    const base = (i) => labels()?.[i] || String(i + 1);
     let anns = [];
     try {
       anns = att
@@ -9130,14 +9266,15 @@ var ReadingCard = {
     if (!R) return null;
     const pdf = R.pdf;
     const n = Number(pdf.numPages) || 0;
-    let fp = "";
+    let fp = "", rev = ""; // rev：同一份 PDF 改过再存，前一个指纹不变，后一个会变
     try {
       fp = String((pdf.fingerprints && pdf.fingerprints[0]) || pdf.fingerprint || "");
+      rev = String((pdf.fingerprints && pdf.fingerprints[1]) || "");
     } catch (e) {}
     this._airDocs = this._airDocs || new Map();
     let c = this._airDocs.get(att.id);
-    if (!c || c.fp !== fp || c.n !== n) {
-      c = { fp, n, pages: new Map(), labels: undefined };
+    if (!c || c.fp !== fp || c.rev !== rev || c.n !== n) {
+      c = { fp, rev, n, pages: new Map(), labels: undefined };
       this._airDocs.set(att.id, c);
       // 只留最近读过的 3 份 PDF 的字（一页几千个字的位置，不一直攒着）
       for (const k of [...this._airDocs.keys()].slice(0, -3)) this._airDocs.delete(k);
@@ -9151,23 +9288,27 @@ var ReadingCard = {
         c.labels = null;
       }
     }
-    if (!c.readerDone) {
+    // 没带页码的 PDF，Zotero 要把整篇的结构读完才推得出页码，长一点的论文要半分钟。只看字的（lazy）不干等，推出来了 zot 自己会用上
+    const ask = c.readerDone ? null : (async () => {
+      const first = c.readerDone === undefined;
       try {
-        const got = await this.readerLabels(R.reader, c.readerDone === undefined ? 8000 : 0);
+        const got = await this.readerLabels(R.reader, first ? (lazy ? 90000 : 8000) : 0);
         c.readerLabels = got.labels;
         c.readerDone = got.done; // 没等到的，下次再看一眼，不再等
       } catch (e) {
-        c.readerDone = true;
+        c.readerDone = !first; // 等着的时候标签页关了，会走到这里
       }
-    }
+    })();
+    if (!lazy) await ask;
     const load = async (list) => {
       for (const i of list) if (i >= 0 && i < n && !c.pages.has(i)) c.pages.set(i, await this.airPage(pdf, i, c));
     };
-    const pm = { n, labels: c.labels, zot: this.airZot(att, c.readerLabels || c.labels), printed: null };
+    const pm = { n, labels: c.labels, zot: this.airZot(att, () => c.readerLabels || c.labels), printed: null };
     const doc = { n, fp, opened: R.opened, tabID: R.tabID, pm, page: (i) => c.pages.get(i) || null, shot: (i, box, turn) => this.airShot(R, i, box, turn) };
     if (lazy) {
       await load([...Array(Math.min(12, n)).keys()]);
       pm.printed = RCAir.printedOffset([...c.pages.values()]);
+      if (pm.printed === null) await Promise.race([ask, Zotero.Promise.delay(8000)]); // 页眉页脚里认得出页码的，用不着它
       doc.ensure = async (i) => {
         await load([i]);
         return doc.page(i);

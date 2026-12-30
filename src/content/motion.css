@@ -40,6 +40,7 @@
 /* AI 在读、在写 */
 .rc-q.reading > .rc-qh > .rc-no { color: var(--rc-ai); }
 .rc[data-rc-motion="rich"] .rc-turn.rc-ai-in { animation: rc-ai-rise var(--d2) var(--rc-out); }
+.rc[data-rc-motion="rich"] .rc-orb-body { transition: filter var(--d3) var(--rc-out), opacity var(--d3) var(--rc-out); } /* 连上的那一下：颜色亮起来 */
 .rc[data-rc-motion="rich"] .rc-chat-meta .rc-orb { transition: transform var(--d2) var(--rc-out); }
 .rc[data-rc-motion="rich"] .rc-chat-meta.busy[data-rc-visible="1"] .rc-orb { animation: rc-wake 1.4s cubic-bezier(.45,0,.55,1) infinite; }
 @keyframes rc-wake { 0%, 100% { transform: scale(.92); } 50% { transform: scale(1.08); } }

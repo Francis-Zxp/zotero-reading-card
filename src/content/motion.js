@@ -368,6 +368,12 @@ var RCMotion = (() => {
     const s = rich(el);
     if (s) ghost(s, el, [tall(el), flat], 200, standard);
   }
+  // 按摊开、收起都走完以后的样子量：把正在走的拨到头，量完马上拨回去，中间不画出来
+  function settled(root, measure) {
+    const run = (root.getAnimations?.({ subtree: true }) || []).filter((a) => a.playState === "running" && a.effect?.getKeyframes().some((k) => "height" in k)), at = run.map((a) => a.currentTime);
+    for (const a of run) a.currentTime = a.effect.getComputedTiming().endTime;
+    try { return measure(); } finally { run.forEach((a, i) => { a.currentTime = at[i]; }); }
+  }
   // 换了里面的内容：整块的高度慢慢过去。上一次还没走完：从这会儿的高度接着走，先撤掉它，才量得到新的高度
   const sizing = new WeakMap();
   function resize(el, change, duration = 320) {
@@ -484,5 +490,5 @@ var RCMotion = (() => {
     if (!s || s.mode !== "rich") return;
     return play(s, path, [{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], 420, standard, null, { delay: 160, fill: "backwards" });
   }
-  return { get, set, attach, detach, animate, flip, leave, drop, unfold, fold, resize, standard, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
+  return { get, set, attach, detach, animate, flip, leave, drop, unfold, fold, settled, resize, standard, segment, minute, brighten, burst, wipe, pulse, draw, watch, watchOrb, rebindOrb, questions };
 })();

@@ -12,13 +12,11 @@ var RCAtlas = {
   tasks: new Map(), // itemID → 这篇的图
   pages: new Map(), // 主窗口 → 大标签页
   root: "",
-  version: "",
   seq: 0,
   files: null, // 图库的内存索引：文件名 → 存盘的那份
 
-  register({ rootURI, version }) {
+  register({ rootURI }) {
     this.root = rootURI + "content/";
-    this.version = version || "";
     // 在设置里连好、换了模型或小球的颜色：开着的页面自己跟上
     let t = 0;
     const paint = () => {
@@ -935,7 +933,7 @@ var RCAtlas = {
     if (!a) return null;
     try {
       const it = Zotero.Items.getByLibraryAndKey(T.lib, a.key);
-      return it && !it.deleted ? it : null;
+      return it && !it.deleted && it.parentItemID === T.id ? it : null; // 你把它挪到别的论文下面了：那边的不再动，这边另存一份
     } catch (e) {
       return null;
     }
@@ -1126,7 +1124,7 @@ var RCAtlas = {
     let note = T.fig.att && T.fig.att.note && Zotero.Items.getByLibraryAndKey(T.lib, T.fig.att.note);
     // 你在那条笔记里添过、改过：留着，另存一条
     const kept = !!note && !note.deleted && !!T.fig.att.noteSum && this.noteSum(note.getNote()) !== T.fig.att.noteSum;
-    if (!note || note.deleted || kept) {
+    if (!note || note.deleted || kept || note.parentItemID !== item.id) {
       note = new Zotero.Item("note");
       note.libraryID = item.libraryID;
       note.parentID = item.id;
@@ -1330,17 +1328,10 @@ var RCAtlas = {
     P.br = br;
     return P;
   },
-  // 样式和脚本由这边放进去：地址带版本号，自动更新以后不会用到缓存里的旧文件
+  // 样式按这次启动的地址读，脚本也跳过旧缓存。
   async boot(P, w) {
-    const doc = w.document, v = this.version ? "?v=" + encodeURIComponent(this.version) : "";
-    await Promise.all(["base.css", "orb.css", "atlas.css"].map((f) => new Promise((r) => {
-      const l = doc.createElementNS(RC_HTML_NS, "link");
-      l.rel = "stylesheet";
-      l.href = "chrome://readingcard/content/" + f + v;
-      l.addEventListener("load", r, { once: true });
-      l.addEventListener("error", r, { once: true });
-      doc.head.append(l);
-    })));
+    const doc = w.document;
+    if (!(await RCStyles.add(doc, ["base", "orb", "atlas"])) || P.dead) return;
     for (const f of [...this.PURE, "atlas-page.js"]) Services.scriptloader.loadSubScriptWithOptions(this.root + f, { target: w, ignoreCache: true, allowUnsafeURL: true });
     await this.recount();
     if (P.dead) return;

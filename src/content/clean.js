@@ -51,6 +51,12 @@ var RCClean = {
     }
   },
 
+  // 标上去以后有没有人动过。别的电脑同步来的标注，这台没有记账，只能看这个：新建时两个时间一样，改了颜色、批注就不一样了
+  touched: (it) => String(it.dateModified || "") !== String(it.dateAdded || ""),
+  // 论文图存进条目的附件、出处笔记：光有“框架图”这个标签不算，那也可能是你自己加的。标题照插件写的开头才是
+  drawn(text) {
+    return ReadingCard.ATLAS.some((name) => String(text || "").replace(/<[^>]*>/g, "").trimStart().startsWith(name + "｜"));
+  },
   fmtMin(ms) {
     const m = RCData.minutes(ms);
     if (m >= 60) return `${Math.floor(m / 60)} 小时${m % 60 ? " " + (m % 60) + " 分" : ""}`;
@@ -62,8 +68,8 @@ var RCClean = {
     if (!n || n.deleted || !n.isNote?.() || n.parentItemID !== item.id) return false;
     // 提问卡自己的笔记和冲突副本必须留在条目下，不能放进回收站。
     if (n.hasTag?.(ReadingCard.TAG) || ReadingCard.ownsNote?.(item, n)) return false;
-    const tags = this.noteTags();
-    for (const tag of tags) if (n.hasTag?.(tag)) return true;
+    const tags = this.noteTags(), figs = new Set(ReadingCard.ATLAS);
+    for (const tag of tags) if (n.hasTag?.(tag) && (!figs.has(tag) || this.drawn(n.getNote?.()))) return true;
     return false;
   },
 
@@ -266,7 +272,7 @@ var RCClean = {
       for (const it of anns) {
         if (!it || it.deleted || !it.isAnnotation?.()) continue;
         if (!it.hasTag?.(airTag)) continue;
-        if (editedKeys.has(it.key)) continue;
+        if (editedKeys.has(it.key) || (!recordedKeys.has(it.key) && this.touched(it))) continue;
         if (!hlTargets.has(`${att.libraryID}_${it.key}`)) hlTargets.set(`${att.libraryID}_${it.key}`, { att, it });
       }
     }
@@ -309,7 +315,7 @@ var RCClean = {
         atlasJsonExists = await IOUtils.exists(atlasJsonPath);
       } catch (e) {}
       const refKeys = new Set([ov.fig?.att?.key, fr.fig?.att?.key].filter(Boolean));
-      atlasAtts = atts.filter((a) => ReadingCard.isAtlas(a) || refKeys.has(a.key));
+      atlasAtts = atts.filter((a) => refKeys.has(a.key) || (ReadingCard.isAtlas(a) && this.drawn(a.getField?.("title"))));
       const hasOv = !!(ov.fig?.data || atlasAtts.some((a) => a.hasTag?.("结果总览图") || a.hasTag?.("框架图") || a.key === ov.fig?.att?.key));
       const hasFr = !!(fr.fig?.data || atlasAtts.some((a) => a.hasTag?.("研究框架图") || a.key === fr.fig?.att?.key));
       atlasCount = (hasOv ? 1 : 0) + (hasFr ? 1 : 0);
@@ -561,11 +567,10 @@ var RCClean = {
           RCChat.threads().delete(item.id);
           ReadingCard._thHist?.delete(item.id);
           if (Array.isArray(RCChat._drafts)) RCChat._drafts = RCChat._drafts.filter((e) => e.id !== item.id);
-          if (Array.isArray(RCChat._figDrafts)) RCChat._figDrafts = RCChat._figDrafts.filter((e) => !D.figAnnIDs.has(Number(String(e.key).split(":")[1])));
           for (const v of ReadingCard._views?.get(item.id) || []) {
             if (v.dead) continue;
+            v._prevAsk = ""; // 先扔掉：收确认框时会把它放回输入框，又当草稿存一遍
             if (v._submitFig) RCChat.tray(v, null);
-            v._prevAsk = "";
             v._quote = null;
             v._free = null;
             if (v.ask) {
@@ -575,6 +580,8 @@ var RCClean = {
             if (RCChat.drawerOpen?.(v)) RCChat.closeChat(v);
             if (v._pdf && typeof RCFig !== "undefined") RCFig.clearPDF(v);
           }
+          // 收确认框时会把没发的字存回来：收完了再清
+          if (Array.isArray(RCChat._figDrafts)) RCChat._figDrafts = RCChat._figDrafts.filter((e) => !D.figAnnIDs.has(Number(String(e.key).split(":")[1])));
           RCChat.emit(item.id, true);
         }
         for (const p of patchSnapshots) await IOUtils.remove(p.path, { ignoreAbsent: true });

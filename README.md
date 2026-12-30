@@ -63,6 +63,9 @@
 <strong>说一声就标</strong><br>
 “用黄色标出研究目的，用蓝色标出方法”。AI 找到原句就标进 PDF，下面列出原句、中文意思和页码，点一行翻过去，一下能撤销。问“在什么位置”就只列原句，先不动 PDF。表格里的数也能标，要一字不差才标。
 <br><br>
+<strong>点页码，亮原句</strong><br>
+回答里的页码点一下，PDF 翻过去，它依据的那句话亮起来给你核对，几秒后自己淡掉。问图时，图和图题一起亮，正文里讲这张图的几句也列出来，点哪句去哪句。
+<br><br>
 <strong>表格按行列读</strong><br>
 PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回去再发给 AI，拿不准的按原页的位置排开并说明。表是图片时，由你选的看图模型来读。
 <br><br>
@@ -72,19 +75,25 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/thumbs/listen.jpg" width="100%" alt="听读，浅色和深色：正在念的那一句是一张白卡，上面是播放、上一句、下一句"><br>
+<img src="docs/images/thumbs/listen.jpg" width="100%" alt="听读：念到哪一句，论文里对应的那几行就亮起来；右边是播放台和整篇稿子"><br>
 <strong>听论文</strong><br>
-侧栏里多一个耳机。AI 把整篇改写成能听懂的中文，一句一句念，念到哪句 PDF 就翻到哪页，点一句就回到原文。也能改成六到十分钟的双人导读。参考文献自动跳过。
+侧栏里多一个耳机。AI 把整篇改写成能听懂的中文，一句一句念，参考文献自动跳过。也能改成六到十分钟的双人导读，或者照着<strong>原文</strong>、<strong>译文</strong>一句句念。念原文不用任何模型。
+<br><br>
+<strong>听到哪，原文亮到哪</strong><br>
+念到哪句，PDF 里它依据的那几行英文就亮起来，颜色跟着声音往前走，页面自己翻。对不对，一眼就能核对。页面上盖着 Prism 的译文时，光亮在译文上。点一下能把这句标进 PDF；<strong>锁定页面</strong>、<strong>放大</strong>、<strong>专注</strong>三个按钮管怎么看。
 </td>
 <td width="50%" valign="top">
 <strong>声音随你挑</strong><br>
-接上 MOSS 或 Qwen，听起来很像真人，一篇几毛钱；用 MOSS 还能写一句话，现做一个声音。不接也能听，用系统自带的。念过的句子存在本机，再听不花钱、不联网。
+不用密钥也能听：免费的离线声音点一下就下载，断网也能念中文和英文。想更像真人，接上 MOSS、Qwen、阿里、豆包或谷歌，用你自己的密钥，MOSS 一篇约三毛钱，还能写一句话，现做一个声音。念过的句子存在本机，再听不花钱、不联网。
 <br><br>
 <strong>听到一半就问</strong><br>
-没听懂，打字问一句。朗读先停下，AI 看着你刚听到的那句回答，写出来，也念出来。打“继续”，它就接着念。
+没听懂，在论文上的浮窗里打字或说话问一句。朗读先停下，回答依据的那句原文先亮，再开口告诉你。按播放，页面回到刚才那句，接着念。说话用电脑自带的语音输入就行，也可以下载离线听写。
 <br><br>
 <strong>垫一点背景声</strong><br>
 白噪声、雨声、海浪，或者自己的音乐，有自己的音量，不会盖过人声。
+<br><br>
+<strong>六套样子，两种浮窗</strong><br>
+边光、流光、像素潮、落点、字纹、星盘，画面都跟着真声音动。侧栏收起来，论文下边浮出一条细条，也可以换成带换句按钮的卡片。
 </td>
 </tr>
 <tr>
@@ -131,7 +140,7 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 
 ## 自动更新
 
-Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 小时查一次。自动安装会等你停表、退出输入框、保存好内容，更新后写过的卡都在。
+Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 小时查一次。自动安装会等你停表、退出输入框、保存好内容；正在听读、写稿，或者有一句问题还没发出去时，也先不换。更新后写过的卡都在。
 
 卡片右上角的 **⋯** 菜单可以检查更新、立即更新、退回上一版或关闭自动更新。
 
@@ -140,7 +149,7 @@ Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 
 > [!WARNING]
 > **用「卡里的 AI」时，点任务就会把从 PDF 提取的全文发给你配置的服务，过长会截断。** 随同发出的还有提示词、文献信息、相关卡片内容和未解决的疑问。选「连到我的题目」还会附上你的研究题目。追问会带上此前的对话和你引用的批注。画论文图也会发送全文、你的答案和研究题目，一张图请 AI 三次；设置里选了「画图参考」，还会附上那份技能说明的一段。读图会把框选的图片发给你选的看图服务，点「用 MinerU 核对数字」时，表格图片还会上传到 `mineru.net`，两边不一样的数会再请看图服务看一次。服务可能收费，发送前请确认这些内容可以分享。
 
-- **听读**：点「生成听读稿」会把正文分段发给文字模型的服务，认出来的参考文献不发。念的时候，念到哪句就把哪句发给你选的那家声音服务，念过的录音存在本机。用系统自带的声音时，句子不离开这台电脑。边听边问，会把问题、刚听到的那一句和论文全文发给文字模型的服务；问到图或表，那张图发给看图模型的服务；回答发给声音服务去念。背景声在本机播放。用 MOSS、Qwen 要自己注册、充值，密钥存在 Zotero 的密码库里。
+- **听读**：点「生成听读稿」会把正文分段发给文字模型的服务，认出来的参考文献不发。念的时候，念到哪句就把哪句发给你选的那家声音服务，念过的录音存在本机。用离线声音或系统自带的声音时，句子不离开这台电脑；离线声音和离线听写从 GitHub 下载一次。旧稿子对回原文先在本机做，拿不准的几句会连同附近的原文发给文字模型认一次，可以关掉。照着译文念、又没有现成的译文时，正文会发给文字模型去翻。边听边问，会把问题、刚听到的那一句和论文全文发给文字模型的服务；问到图或表，那张图发给看图模型的服务；回答发给声音服务去念。背景声在本机播放。说话提问选了离线听写，录音只在本机认、不存盘；选了阿里、豆包、谷歌，录音会发给它；用电脑自带的语音输入，由 Windows 处理。收费的声音服务要自己注册、充值，密钥存在 Zotero 的密码库里。
 - **保存卡片**无需另注册账号。每篇文献的卡片存为一条子笔记，随 Zotero 同步，并在 Zotero 数据文件夹里备份。附件还没有上级条目时，卡片先只存在本机。
 - **回答和追问**会另存为「AI 解答」子笔记，需要有可写的文献条目。群组文库里的子笔记对组员可见。
 - **复制模式**只把文字放进剪贴板，由你决定粘给谁。这时读图、画论文图和最下面的输入框仍然用卡里连的 AI。选「本机 agent」时，复制的文字还可能包含附件路径、条目链接和标识。
@@ -175,7 +184,7 @@ You close a paper and realize you can’t explain what the authors found. **Read
 - **Figures and tables.** Select a figure to see the translation in place, and hold to compare it with the original. Tables come in translated, bilingual and original views. When the AI reads the full text, tables that can be rebuilt with confidence keep their rows and columns. MinerU can read the numbers a second time.
 - **Your look.** Follow Zotero or pick ivory, parchment, soft green, night, glass or your own color. Any installed font works, in six sizes.
 - **Ask for highlights.** Say “mark the aim in yellow and the methods in blue”. The card finds the sentences, highlights them in the PDF and lists each one with its page. Ask where something is and it lists the sentences without touching the PDF. One click undoes the last batch.
-- **Listen to a paper.** The AI rewrites the paper as spoken Chinese and reads it sentence by sentence while the PDF turns to the matching page. Click a sentence to go back to the source, turn the script into a six to ten minute dialogue, or stop and type a question. The reference list is skipped. Connect MOSS or Qwen for a natural voice at a few cents a paper, or use the voice built into your system. You can add rain, waves, noise or your own music.
+- **Listen to a paper.** The AI rewrites the paper as spoken Chinese and reads it sentence by sentence. The lines it is based on light up in the PDF as it speaks, so you can check every claim against the source; one click keeps the highlight, and focus mode hides everything but the paper and the captions. If a Prism translation covers the page, the light falls on the translated sentence. Click a sentence to jump to it, turn the script into a six to ten minute dialogue, have the original text or its translation read out line by line, or stop and ask right in the floating player, typed or spoken: the line that holds the answer lights up before the answer is read out. The reference list is skipped. The default voice is free, needs no key and works offline after one download. For a more natural voice, connect MOSS, Qwen, Alibaba Cloud, Doubao or Google with your own key. You can add rain, waves, noise or your own music, and pick one of six player styles and a slim or a card-shaped floating player.
 - **Your notes stay linked.** Select a passage and click a question number to save it with its page. Click **?** to save something you don’t understand yet. Timers run separately for each pass and skip gaps over two minutes.
 - **Paper types and reading log.** Prompts adapt to empirical studies, design cases, theory papers, reviews and methods papers. Question 4 of the second pass asks what the authors combined, as *A + B + C → new question*. Export one Markdown file per paper and a CSV log.
 
@@ -189,14 +198,14 @@ Works with **Zotero 7 to 11**. From 1.9.4 on it is tested on Zotero 11 only, so 
 
 ### Automatic updates
 
-Zotero checks for updates. The plugin also checks 20 seconds after startup and every three hours by default. Automatic installation waits until the timer stops, you leave the input field and your work is saved. Your cards stay in place. Use the card’s **⋯** menu to check now, update now, roll back or turn off automatic updates.
+Zotero checks for updates. The plugin also checks 20 seconds after startup and every three hours by default. Automatic installation waits until the timer stops, you leave the input field and your work is saved. It also waits while a paper is being read aloud, a script is being written or a question is still unsent. Your cards stay in place. Use the card’s **⋯** menu to check now, update now, roll back or turn off automatic updates.
 
 ### Data and privacy
 
 > [!WARNING]
 > **Starting an in-card task sends the PDF’s extracted full text to your configured AI service.** Very long texts are truncated. The request includes the prompt, citation, relevant card entries and open questions. The **连到我的题目** task also includes your research topic. Follow-ups resend the conversation with any correction you quote. Drawing a framework figure also sends the full text, your answers and your research topic, in three requests, plus an excerpt of the local drawing guide if you chose one in settings. Reading a figure sends the selected image to the vision service you chose. Checking numbers with MinerU uploads the table image to `mineru.net`, and any mismatched numbers go back to the vision service for a second look. Your provider may charge for requests. Check that you can share this material before sending it.
 
-- **Listening.** Generating a script sends the body of the paper to your text model service in parts, without the reference list when it can be recognised. While it reads aloud, each sentence goes to the voice service you chose, and the audio is kept on your computer. The system voice works offline. A question goes to the text model service together with the sentence you just heard and the full text of the paper. If you ask about a figure or table, its picture goes to the vision model service. The voice service reads the answers aloud. Background sound plays locally.
+- **Listening.** Generating a script sends the body of the paper to your text model service in parts, without the reference list when it can be recognised. While it reads aloud, each sentence goes to the voice service you chose, and the audio is kept on your computer. With the free offline voice or the system voice nothing leaves your computer; the offline voice and offline dictation are downloaded once from GitHub. Scripts written by 1.9.4 are matched to the paper on your computer, and only the few doubtful sentences are checked by your text model, which you can turn off. Reading a translation that does not exist yet sends the body to your text model. Spoken questions stay on your computer with offline dictation, and go to Alibaba Cloud, Doubao or Google only if you choose them. A question goes to the text model service together with the sentence you just heard and the full text of the paper. If you ask about a figure or table, its picture goes to the vision model service. The voice service reads the answers aloud. Background sound plays locally.
 - **Storage.** No separate plugin account is needed. Cards sync as Zotero child notes, with backups in the Zotero data folder. Attachments without a parent item have only a local backup.
 - **Conversations.** For writable parent items, completed answers and follow-ups are saved in a separate **AI 解答** child note. Group members can see child notes in a group library.
 - **Copy mode** only puts text on the clipboard. You choose where to paste it. Figures, paper figures and the input box still use the AI connected in the card. Local agent mode can include the attachment path, item link and identifiers.

@@ -1,0 +1,243 @@
+/* 听读的六套样子：各自的颜色和排法。骨架在 listen.css，画的东西在 look-*.js。
+   edge 边光、flow 流光、tide 像素潮、star 星盘自己是深色的；land 落点、ink 字纹跟着提问卡的背景走 */
+
+/* ---- 深色的四套：卡里自成一套颜色；占满时整块都是 ---- */
+.rc-listen[data-dark] :is(.rl-face, .rl-set), .rc-listen[data-dark][data-full], .rl-look-f[data-dark] {
+  color-scheme: dark;
+  --rc-ground: #0b0b0d; --rc-stage: #0b0b0d; --rc-dock: #1a1a1d; --rc-pop: #242428;
+  --rc-ink: #f5f3ef; --rc-ink-2: #c6c4bf; --rc-ink-3: #94928d;
+  --rc-line: rgba(255, 255, 255, .11); --rc-line-2: #6b6b70; --rc-fill: rgba(255, 255, 255, .08); --rc-fill-2: rgba(255, 255, 255, .14);
+  --rc-rail: rgba(255, 255, 255, .2);
+  --rc-accent: #ff9a55; --rc-accent-t: #ffb27c; --rc-on-accent: #14100c;
+  --rc-ai: #9cc0ff; --rc-ai-soft: rgba(138, 180, 255, .22);
+  --rc-ok: #6fdb9f; --rc-ok-soft: rgba(111, 219, 159, .16); --rc-err: #ff9c93;
+  --rc-pri: #f5f3ef; --rc-on-pri: #121214; --rc-thumb-ink: #121214;
+  --rc-rim: rgba(255, 255, 255, .08); --rc-shade: 0 0 0; --rc-blur: none; --rc-sky: none;
+  --rc-lift: 0 0 0 1px rgba(255, 255, 255, .12), 0 4px 10px -4px rgba(0, 0, 0, .4), 0 18px 44px -12px rgba(0, 0, 0, .6);
+  --rc-stage-lift: 0 0 0 1px rgba(255, 255, 255, .07), 0 1px 2px rgba(0, 0, 0, .12), 0 16px 30px -16px rgba(12, 14, 22, .5);
+}
+.rc-listen[data-dark] :is(.rl-face, .rl-set) { background: var(--rc-stage); }
+.rc-listen[data-rl="edge"] :is(.rl-face, .rl-set), .rc-listen[data-rl="edge"][data-full], .rl-look-f[data-look="edge"] { --rc-ink: #f8f3ec; --rc-ink-3: #97928b; }
+.rc-listen[data-rl="flow"] :is(.rl-face, .rl-set), .rc-listen[data-rl="flow"][data-full], .rl-look-f[data-look="flow"] { --rc-ground: #0d0e12; --rc-stage: #0d0e12; --rc-ink: #f2f4f8; --rc-ink-2: #bcc2cd; --rc-ink-3: #8a909c; --rc-pri: #f2f4f8; --rc-on-pri: #0d0e12; --rc-accent: #5aa8ff; --rc-accent-t: #8cc3ff; --rc-on-accent: #06101d; }
+.rc-listen[data-rl="tide"] :is(.rl-face, .rl-set), .rc-listen[data-rl="tide"][data-full], .rl-look-f[data-look="tide"] { --rc-ground: #121318; --rc-stage: #121318; --rc-ink: #f3f4fa; --rc-ink-2: #bfc1cc; --rc-ink-3: #8d909e; --rc-pri: #f3f4fa; --rc-on-pri: #121318; --rc-accent: #58f1d2; --rc-accent-t: #8bf5df; --rc-on-accent: #07211c; }
+.rc-listen[data-rl="star"] :is(.rl-face, .rl-set), .rc-listen[data-rl="star"][data-full], .rl-look-f[data-look="star"] { --rc-ground: #141417; --rc-stage: #141417; --rc-ink: #f4f2ee; --rc-accent: #ff8a3d; }
+
+/* ---- 边光：句子、按键，下沿一道光 ---- */
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-face { padding-block: calc(13 * var(--px)) calc(17 * var(--px)); border-radius: var(--rc-r4); }
+[data-rl="edge"] :is(.rl-wave) { display: none; }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-line { margin-bottom: calc(8 * var(--px)); }
+[data-rl="edge"] .rl-c.now { color: #ffc38f; }
+/* 时间压在光上：提亮。打开“⋯”时光收一收，让里面的字好认 */
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-meta { color: rgb(255 246 236 / .8); }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-mode { background: rgb(12 8 6 / .46); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); } /* 光亮到最高时，字和小箭头也压得住 */
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-mode:hover { background: rgb(12 8 6 / .64); }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-mode > .rc-ico { color: rgb(255 246 236 / .74); }
+.rc-listen[data-rl="edge"] .rl-bg { transition: opacity var(--d3) var(--rc-out); }
+.rc-listen[data-rl="edge"]:not([data-full]):has(.rl-tray[data-open]) .rl-bg { opacity: .5; }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-rail { bottom: calc(-4 * var(--px)); } /* 分节的线走在光里：没念的压暗，念过的发白，才看得见 */
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-rail > i::before { background: rgb(12 8 6 / .46); }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-rail > i > b { background: rgb(255 250 240 / .62); }
+.rc-listen[data-rl="edge"]:not([data-full]) .rl-rail > i.now > b { background: #fff; }
+[data-rl="edge"] { --hear: #7fe3f5; } /* 听你说的时候，光是什么颜色，话筒就是什么颜色 */
+[data-rl="flow"] { --hear: #ff9a4d; }
+
+/* ---- 流光：句子居中，光带横穿整张卡，按键排在正中 ---- */
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-face { border-radius: var(--rc-r4); }
+.rc-listen:is([data-rl="edge"], [data-rl="flow"]):not([data-full]) .rl-set { border-radius: 0 0 var(--rc-r4) var(--rc-r4); }
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-face { padding-block: calc(13 * var(--px)) calc(10 * var(--px)); }
+[data-rl="flow"] .rl-wave { height: calc(46 * var(--px)); margin: calc(2 * var(--px)) calc(-1 * var(--pad)) calc(4 * var(--px)); }
+[data-rl="flow"] .rl-line { text-align: center; }
+[data-rl="flow"] .rl-line-in > p { text-wrap: balance; }
+[data-rl="flow"] .rl-c.now { color: #9fceff; }
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-deck[data-on] { grid-template: "line line line line line" "wave wave wave wave wave" "mode prev play next side" "tray tray tray tray tray" "notes notes notes notes notes" "ask ask ask ask ask" "askbar askbar askbar askbar askbar" "script script script script script" / minmax(0, 1fr) auto auto auto minmax(0, 1fr); }
+.rc-listen[data-rl="flow"] .rl-deck[data-on] :is(.rl-info, .rl-meta, .rl-tools) { display: contents; }
+.rc-listen[data-rl="flow"] .rl-deck[data-on] > .rl-info > .rl-tools > .rl-prev { grid-area: prev; }
+.rc-listen[data-rl="flow"] .rl-deck[data-on] > .rl-info > .rl-tools > .rl-next { grid-area: next; }
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-info :is(.rl-where, .rl-rate, .rl-kb, .rl-left) { display: none; }
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-deck[data-on] > :is(.rl-more, .rl-mic) { grid-area: side; justify-self: end; }
+.rc-listen[data-rl="flow"]:not([data-full]) .rl-deck[data-on] > .rl-more { margin-right: max(32px, 32 * var(--px)); }
+[data-rl="flow"] .rl-play { --d: calc(40 * var(--px)); margin-inline: calc(4 * var(--px)); }
+
+/* ---- 像素潮：上面一行小字和点阵的时间，中间句子，下面一条会起浪的线 ---- */
+.rc-listen[data-rl="tide"]:not([data-full]) .rl-deck[data-on] { grid-template: "mode mode info more more" "line line line line line" "play wave wave wave mic" "tray tray tray tray tray" "notes notes notes notes notes" "ask ask ask ask ask" "askbar askbar askbar askbar askbar" "script script script script script" / auto auto minmax(0, 1fr) auto auto; }
+.rc-listen[data-rl="tide"]:not([data-full]) .rl-face { padding-block: calc(9 * var(--px)) calc(12 * var(--px)); }
+:is([data-rl="tide"], [data-rl="land"]) .rl-line { margin-block: calc(3 * var(--px)); }
+[data-rl="tide"] .rl-wave { height: calc(44 * var(--px)); }
+.rc-listen[data-rl="tide"]:not([data-full]) .rl-deck[data-on] > .rl-wave { align-self: end; margin-bottom: calc(3 * var(--px)); }
+.rc-listen[data-rl="tide"]:not([data-full]) .rl-more { justify-self: end; margin-right: calc(-6 * var(--px)); }
+[data-rl="tide"] :is(.rl-mode) { border-radius: calc(7 * var(--px)); }
+.rc.rc [data-rl="tide"] .rl-mode:focus-visible { border-radius: calc(7 * var(--px)); }
+[data-rl="tide"] .rl-meta { justify-content: space-between; }
+[data-rl="tide"] .rl-left { display: flex; align-items: center; gap: .4em; }
+[data-rl="tide"] .rl-left::before { display: none; }
+[data-rl="tide"] .rl-left:not([data-done]) > .rl-left-t { display: none; }
+[data-rl="tide"] .rl-left:not([data-done]) > .rl-digits { display: block; color: var(--rc-ink-2); }
+.rl-dots { display: block; height: calc(11 * var(--px)); }
+[data-rl="tide"] .rl-c.now { color: var(--rc-accent); }
+
+/* ---- 星盘：圆盘在左，播放键坐在正中 ---- */
+.rc-listen[data-rl="star"]:not([data-full]) .rl-face { padding: calc(10 * var(--px)) calc(14 * var(--px)) calc(10 * var(--px)) calc(10 * var(--px)); --pad: calc(14 * var(--px)); }
+.rc-listen[data-rl="star"]:not([data-full]) .rl-meta { display: none; }
+.rc-listen[data-rl="star"]:not([data-full]) .rl-tools { position: static; opacity: 1; pointer-events: auto; }
+.rc-listen[data-rl="star"]:not([data-full]) .rl-tools > .rl-rate { display: none; }
+.rc-listen[data-rl="star"]:not([data-full]) .rl-deck[data-on] { column-gap: calc(2 * var(--px)); grid-template: "disc line line line line" "disc mode info more mic" "tray tray tray tray tray" "notes notes notes notes notes" "ask ask ask ask ask" "askbar askbar askbar askbar askbar" "script script script script script" / auto auto minmax(0, 1fr) auto auto; }
+.rc-listen[data-rl="star"] .rl-deck[data-on] > .rl-wave { grid-area: disc; width: calc(96 * var(--px)); height: calc(96 * var(--px)); margin-right: calc(6 * var(--px)); border-radius: 50%; }
+.rc-listen[data-rl="star"] .rl-deck[data-on] > .rl-play { --d: calc(38 * var(--px)); z-index: 1; grid-area: disc; justify-self: center; margin-right: calc(6 * var(--px)); }
+.rc-listen[data-rl="star"] .rl-line { --row: calc(25 * var(--px)); }
+.rc-listen[data-rl="star"] .rl-line-in { font-size: calc(16 * var(--px)); }
+.rc-listen[data-rl="star"] .rl-play::before { background: none; }
+.rc-listen[data-rl="star"] .rl-play { color: var(--rc-ink); }
+.rc-listen[data-rl="star"] .rl-play:hover::before { background: var(--rc-fill-2); }
+.rc-listen[data-rl="star"] .rl-play > .rc-ico { width: calc(20 * var(--px)); height: calc(20 * var(--px)); }
+[data-rl="star"] .rl-peek { bottom: calc(-6 * var(--px)); z-index: 5; } /* 指着哪半圈，就写在另一头，不盖正中的播放键 */
+[data-rl="star"] .rl-peek[data-up] { bottom: calc(100% - 15 * var(--px)); }
+[data-rl="star"] .rl-c.now { color: #ffb68a; }
+.rc-listen[data-rl="star"] :is(.rl-blank, .rl-work, .rl-demo) > .rl-wave, .rc-listen[data-rl="star"] .rl-deck:not([data-on]) > .rl-wave { justify-self: center; width: calc(96 * var(--px)); height: calc(96 * var(--px)); }
+
+/* 窄：盘小一圈，药丸不带箭头；再窄，上一句、下一句挪进“⋯” */
+@container rc (width < 24.7em) {
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-deck[data-on] > .rl-wave { width: calc(84 * var(--px)); height: calc(84 * var(--px)); margin-right: calc(4 * var(--px)); }
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-deck[data-on] > .rl-play { margin-right: calc(4 * var(--px)); }
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-mode > .rc-ico { display: none; }
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-mode { padding-right: calc(11 * var(--px)); }
+}
+@container rc (width < 23em) { .rc-listen[data-rl="star"]:not([data-full]) .rl-info > .rl-tools { display: none; } }
+@container rc (width < 21.7em) { .rc-listen[data-rl="flow"]:not([data-full]) .rl-deck .rl-info > .rl-tools { display: none; } }
+@container rc (width < 19em) {
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-deck[data-on] > .rl-wave { width: calc(72 * var(--px)); height: calc(72 * var(--px)); }
+  .rc-listen[data-rl="star"]:not([data-full]) .rl-mode { padding-inline: calc(8 * var(--px)); }
+}
+
+/* 整篇走到哪，已经画在画面里了：细线不再重复 */
+.rc-listen:is([data-rl="tide"], [data-rl="land"], [data-rl="star"]) .rl-rail { display: none; }
+
+/* ---- 字纹：声音长在字底下，行距留得宽一点 ---- */
+[data-rl="ink"] .rl-wave { display: none; }
+[data-rl="ink"] .rl-line { --row: calc(37 * var(--px)); }
+[data-rl="ink"] .rl-line-in { font-size: calc(17.5 * var(--px)); }
+[data-rl="ink"] .rl-line-in > p { position: relative; top: calc(-5 * var(--px)); } /* 字往上挪一点：底下是给声音留的 */
+[data-rl="ink"] .rl-c.now { color: var(--rc-accent-t); }
+:is([data-rl="ink"], [data-rl="flow"]) .rl-ring { opacity: 1; }
+[data-rl="ink"] .rl-play { margin: calc(4 * var(--px)); margin-right: calc(6 * var(--px)); }
+
+/* ---- 落点：不要卡片。山脊线横贯整栏，一点橙色走在上面 ---- */
+.rc-listen[data-rl="land"]:not([data-full]) .rl-face { background: none; box-shadow: none; }
+.rc-listen[data-rl="land"]:not([data-full]) .rl-face { padding-block: calc(4 * var(--px)) calc(2 * var(--px)); }
+.rc-listen[data-rl="land"]:not([data-full])[data-modes] .rl-head { background: var(--rc-ground); }
+.rc-listen[data-rl="land"]:not([data-full]) .rl-deck[data-on] { grid-template: "mode mode info more more" "line line line line line" "play wave wave wave mic" "tray tray tray tray tray" "notes notes notes notes notes" "ask ask ask ask ask" "askbar askbar askbar askbar askbar" "script script script script script" / auto auto minmax(0, 1fr) auto auto; }
+[data-rl="land"] .rl-wave { height: calc(58 * var(--px)); }
+.rc-listen[data-rl="land"]:not([data-full]) .rl-more { justify-self: end; margin-right: calc(-6 * var(--px)); }
+[data-rl="land"] .rl-c.now { color: var(--rc-accent-t); }
+
+/* ---- 看着稿子（没占满）：稿子接在下面，上面那句不重复 ---- */
+.rc-listen[data-script]:not([data-full]) .rl-deck[data-on] > .rl-line { display: none; }
+.rc-listen:not([data-full], [data-script]) .rl-script { display: none; }
+.rc-listen[data-script]:not([data-full]) .rl-script { margin-top: var(--s2); border-top: 1px solid var(--rc-line); }
+
+/* ==== 占满侧栏 ==== */
+.rc-listen[data-full] { height: var(--rl-room); overflow: clip; background: var(--rc-ground); } /* 这一栏很矮的时候（侧栏在底下），画跟着收；字放大了，画再收，先把念着的那一行留住 */
+.rc-listen[data-full] > .rl-other { flex: none; }
+.rc-listen[data-full] .rl-face { display: flex; flex: 1 1 0; flex-direction: column; margin: 0; padding: var(--s2) var(--g) calc(10 * var(--px)); border-radius: 0; background: none; box-shadow: none; --pad: calc(6 * var(--px)); }
+.rc-listen[data-full] .rl-head { flex: none; }
+.rc-listen[data-full] .rl-ends { display: flex; }
+.rc-listen[data-full] .rl-main { display: flex; flex: 1 1 0; flex-direction: column; }
+.rc-listen[data-full] .rl-main > .rl-blank, .rc-listen[data-full] .rl-main > .rl-work:last-child { margin-block: auto; }
+.rc-listen[data-full] .rl-deck { flex: 1 1 0; }
+.rc-listen[data-full] .rl-deck[data-on] { grid-template: "script script script script" var(--keep) "script script script script" minmax(0, 1fr) "rail rail rail rail" auto "play info info more" auto "tray tray tray tray" auto "notes notes notes notes" auto "ask ask ask ask" auto "askbar askbar askbar mic" auto / auto minmax(0, 1fr) auto auto; }
+.rc-listen[data-full] .rl-deck:not([data-on]) { grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr); }
+.rc-listen[data-full] :is(.rl-line, .rl-mode) { display: none; }
+.rc-listen[data-full] .rl-script { align-self: stretch; height: 100%; }
+.rc-listen[data-full] .rl-list { position: absolute; inset: 0; max-height: none; }
+.rc-listen[data-full] { --side: calc(32 * var(--px)); --keep: minmax(0, calc(84 * var(--px))); --up: 0px; } /* 地方不够时，稿子保底放得下念着的那句 */
+.rc-listen[data-full]:has(.rl-tray[data-open]) { --up: calc(280 * var(--px)); } /* “⋯”展开着，窗口又矮：画的东西也收小 */
+.rc-listen[data-full] .rl-tools { position: static; opacity: 1; pointer-events: auto; }
+.rc-listen[data-full] .rl-info { gap: var(--s2); }
+.rc-listen[data-full] .rl-info > .rl-tools { order: -1; }
+.rc-listen[data-full] .rl-meta { justify-content: flex-end; padding: 0 !important; }
+.rc-listen[data-full] .rl-left { opacity: 1 !important; }
+.rc-listen[data-full] .rl-tools > .rl-rate { display: block; }
+.rc-listen[data-full] :is(.rl-askbar, .rl-deck[data-on] > .rl-mic) { margin-top: calc(6 * var(--px)); }
+.rc-listen[data-full] .rl-chat { max-height: min(40vh, 320 * var(--px), max(60 * var(--px), var(--rl-room) - 400 * var(--px))); } /* 窗口矮，回答就少占一点：念着的那句留得住 */
+.rc-listen[data-full] :is(.rl-face, .rl-main, .rl-deck) { min-height: 0; } /* 不然里面让了，外面还按原来那么高 */
+.rc-listen[data-full] .rl-deck > .rl-ask:not(:has(> .rl-chat:empty)) { display: flex; flex-direction: column; align-self: stretch; min-height: calc(var(--l1) + 1px); } /* “⋯”展开了、字放大了，还放不下：回答自己变矮，在里面滚。问话框总在底下 */
+.rc-listen[data-full] .rl-deck > .rl-ask > .rl-chat { flex: 0 1 auto; min-height: 0; }
+/* 侧栏在底下，又宽又矮：回答摆在稿子右边，不往下挤；“⋯”里分左右两栏 */
+@container rc (width > 44em) {
+  .rc-listen[data-full][data-low] .rl-tray-in { grid-template-columns: calc(310 * var(--px)) minmax(0, 1fr); column-gap: var(--s6); align-content: start; }
+  .rc-listen[data-full][data-low] .rl-tray-g { grid-row: span 2; }
+  .rc-listen[data-full][data-low] .rl-deck[data-on] > .rl-ask:not(:has(> .rl-chat:empty)) { grid-area: script; align-self: stretch; justify-self: end; display: flex; flex-direction: column; contain: size; width: 46%; min-height: 0; margin: 0; border: 0; }
+  .rc-listen[data-full][data-low] .rl-deck[data-on] > .rl-ask > .rl-chat { flex: 0 1 auto; min-height: 0; max-height: none; }
+  .rc-listen[data-full][data-low] .rl-deck[data-on]:has(> .rl-ask > .rl-chat:not(:empty)) > .rl-script { margin-right: 48%; }
+}
+@container rc (width < 25em) { .rc-listen[data-full] :is(.rl-where-p, .rl-left-w) { display: none; } }
+/* 占满时和换句、语速挤在一行：先让页码，时间只写几分几秒，别把“引言”挤成“引…” */
+@container rc (width < 29em) {
+  .rc-listen[data-full]:not([data-rl="flow"], [data-rl="star"]) :is(.rl-where-p, .rl-left:not([data-done]) > :is(.rl-left-w, .rl-left-t)) { display: none; }
+  .rc-listen[data-full]:not([data-rl="flow"], [data-rl="star"], [data-rl="tide"]) .rl-left:not([data-done]) > .rl-left-n { display: inline; }
+}
+/* 设置从头一行底下垂下来，盖住上半截，内容多长就多长；底下的稿子暗下去，点一下就收。不跟稿子抢高度 */
+.rc-listen[data-full] .rl-set { position: absolute; z-index: 5; inset: calc(50 * var(--px)) 0 auto; max-height: calc(100% - 50 * var(--px)); margin: 0; padding: 0 var(--g); --pad: var(--g); grid-template-rows: auto; overflow-y: auto; border-radius: 0 0 var(--rc-r4) var(--rc-r4); scrollbar-width: thin; scrollbar-color: var(--rc-line-2) transparent; background: var(--rc-ground); box-shadow: 0 22px 34px -18px rgb(0 0 0 / .5); opacity: 0; }
+.rc-listen[data-dark][data-full] .rl-set { background: color-mix(in srgb, var(--rc-ink) 5%, var(--rc-ground)); }
+.rc-listen[data-full] .rl-set[data-open] { opacity: 1; }
+.rc[data-rc-motion="rich"].rc-listen[data-full] .rl-set { translate: 0 calc(-10 * var(--px)); transition: opacity var(--d2), translate var(--d3) var(--rc-out), visibility 0s var(--d2); }
+.rc[data-rc-motion="rich"].rc-listen[data-full] .rl-set[data-open] { translate: none; transition: opacity var(--d2), translate var(--d3) var(--rc-out); }
+.rc-listen[data-full] :is(.rl-main, .rl-bg) { transition: opacity var(--d3) var(--rc-out); }
+.rc-listen[data-full]:has(> .rl-set[data-open]) :is(.rl-main, .rl-bg) { opacity: .28; }
+/* 落点没有卡片：设置也直接摆在底上，抬起来的那一行用白的 */
+.rc-listen[data-rl="land"] .rl-set { --lift: var(--rc-stage); }
+.rc-listen[data-rl="land"]:not([data-full]) .rl-set { background: none; box-shadow: none; }
+
+/* 深色的几套里，正在念的那句不要白卡，淡淡抬起来就够 */
+.rc-listen[data-dark] .rl-glide { background: rgba(255, 255, 255, .065); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+
+/* 边光占满：提问框压在光上，垫一层深色，字才清楚 */
+.rc-listen[data-rl="edge"][data-full] .rl-askbar { background: rgb(12 9 8 / .62); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); }
+.rc-listen[data-rl="edge"][data-full] .rl-q::placeholder { color: rgb(255 246 236 / .74); opacity: 1; }
+
+/* 流光占满：光带在稿子上面，按键居中 */
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] { grid-template: "wave wave wave wave wave" auto "script script script script script" var(--keep) "script script script script script" minmax(0, 1fr) "rail rail rail rail rail" auto "lead prev play next side" auto "tray tray tray tray tray" auto "notes notes notes notes notes" auto "ask ask ask ask ask" auto "askbar askbar askbar askbar askbar" auto / minmax(0, 1fr) auto auto auto minmax(0, 1fr); }
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] > .rl-askbar { margin-right: calc(max(32px, 32 * var(--px)) + 6 * var(--px)); }
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] > .rl-mic { grid-area: askbar; justify-self: end; }
+.rc-listen[data-rl="flow"][data-full] .rl-wave { height: clamp(6px, var(--rl-room) - 204 * var(--px) - var(--up), min(92 * var(--px), var(--rl-room) * .16)); margin-inline: calc(-1 * var(--g)); }
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] .rl-where { grid-area: lead; justify-self: start; max-width: 100%; }
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] .rl-left { grid-area: side; justify-self: end; margin-right: calc(38 * var(--px)); color: var(--rc-ink-3); font-size: var(--f1); }
+.rc-listen[data-rl="flow"][data-full] .rl-left::before { display: none; }
+.rc-listen[data-rl="flow"][data-full] .rl-deck[data-on] > .rl-more { grid-area: side; justify-self: end; }
+.rc-listen[data-rl="flow"][data-full] .rl-info :is(.rl-rate, .rl-kb) { display: none; }
+
+/* 像素潮还没开始听：只有一条细线，不用留起浪的高度 */
+.rc-listen[data-rl="tide"]:is([data-s="rest"], :not([data-s])) .rl-deck:not([data-on]) > .rl-wave { height: calc(18 * var(--px)); }
+/* 占满、还没开始听：几行之间松一点 */
+.rc-listen[data-full] .rl-deck:not([data-on]) > .rl-askbar { margin-top: calc(12 * var(--px)); }
+
+/* 像素潮占满：仪表在上，稿子在下 */
+.rc-listen[data-rl="tide"][data-full] .rl-deck[data-on] { grid-template: "info info info info" auto "play wave wave more" auto "script script script script" var(--keep) "script script script script" minmax(0, 1fr) "tray tray tray tray" auto "notes notes notes notes" auto "ask ask ask ask" auto "askbar askbar askbar mic" auto / auto minmax(0, 1fr) auto auto; margin-top: var(--s2); }
+.rc-listen[data-rl="tide"][data-full] .rl-wave { height: clamp(16px, var(--rl-room) - 188 * var(--px) - var(--up), min(56 * var(--px), var(--rl-room) * .18)); }
+.rc-listen[data-rl="tide"][data-full] .rl-deck[data-on] > .rl-play { align-self: end; margin-bottom: calc(3 * var(--px)); } /* 底边和那排像素齐 */
+.rc-listen[data-rl="tide"][data-full] .rl-deck[data-on] > .rl-more { align-self: end; margin-bottom: calc(5 * var(--px)); }
+.rc-listen[data-rl="tide"][data-full] .rl-meta { justify-content: flex-end; gap: var(--s3); }
+
+/* 落点占满：稿子在上，山脊线横在按键上面 */
+.rc-listen[data-rl="land"][data-full] .rl-deck[data-on] { grid-template: "script script script script" var(--keep) "script script script script" minmax(0, 1fr) "wave wave wave wave" auto "play info info more" auto "tray tray tray tray" auto "notes notes notes notes" auto "ask ask ask ask" auto "askbar askbar askbar mic" auto / auto minmax(0, 1fr) auto auto; }
+.rc-listen[data-rl="land"][data-full] .rl-wave { height: clamp(12px, var(--rl-room) - 192 * var(--px) - var(--up), min(88 * var(--px), var(--rl-room) * .18)); margin: calc(2 * var(--px)) calc(-1 * var(--g)) calc(6 * var(--px)); }
+
+/* 星盘占满：圆盘摆在正中，播放键就在盘心，左右对称 */
+.rc-listen[data-rl="star"][data-full] .rl-deck[data-on] { grid-template: "disc disc disc" auto "info info info" auto "script script script" var(--keep) "script script script" minmax(0, 1fr) "tray tray tray" auto "notes notes notes" auto "ask ask ask" auto "askbar askbar mic" auto / max(32px, 32 * var(--px)) minmax(0, 1fr) auto; }
+.rc-listen[data-rl="star"][data-full] .rl-deck[data-on] > .rl-wave { justify-self: center; width: min(196 * var(--px), var(--rl-room) * .32, 62%, max(72 * var(--px), var(--rl-room) - 220 * var(--px) - var(--up))); height: auto; aspect-ratio: 1; margin: var(--s2) 0 0; }
+.rc-listen[data-rl="star"][data-full] .rl-deck[data-on] > .rl-play { --d: calc(58 * var(--px)); margin: var(--s2) 0 0; }
+.rc-listen[data-rl="star"][data-full] .rl-play > .rc-ico { width: calc(26 * var(--px)); height: calc(26 * var(--px)); }
+.rc-listen[data-rl="star"][data-full] .rl-deck[data-on] > .rl-more { grid-area: disc; align-self: start; justify-self: end; grid-column: 1 / -1; margin-top: var(--s2); }
+.rc-listen[data-rl="star"][data-full] .rl-info { justify-content: center; gap: 0; }
+.rc-listen[data-rl="star"][data-full] :is(.rl-info, .rl-meta, .rl-tools) { flex-wrap: nowrap; }
+.rc-listen[data-rl="star"][data-full] .rl-meta { flex: 0 1 auto; justify-content: center; order: 1; }
+.rc-listen[data-rl="star"][data-full] .rl-info > .rl-tools { display: contents; }
+.rc-listen[data-rl="star"][data-full] .rl-prev { order: 0; }
+.rc-listen[data-rl="star"][data-full] .rl-next { order: 2; }
+.rc-listen[data-rl="star"][data-full] .rl-info :is(.rl-rate, .rl-kb) { display: none; }
+/* 侧栏在底下，又宽又矮：那行字和换句的键摆在圆盘左边，不另占一行。窄的时候左边放不下 */
+@container rc (width > 44em) { .rc-listen[data-rl="star"][data-full][data-low] .rl-deck[data-on] > .rl-info { grid-area: disc; grid-column: 1 / -1; align-self: center; justify-self: start; } }
+
+/* 字纹占满：当前句的行距也放宽，底下长声音 */
+.rc-listen[data-rl="ink"]:is([data-full], [data-script]) .rl-s.on { padding-bottom: calc(12 * var(--px)); line-height: calc(36 * var(--px)); }
+.rc-listen[data-rl="ink"]:is([data-full], [data-script]) .rl-s:not(.on) { line-height: calc(27 * var(--px)); }
+.rc-listen[data-rl="ink"]:is([data-full], [data-script]) .rl-s.on .rl-c-note.said { line-height: calc(25 * var(--px)); } /* 解释折成两行、又念出来的：两行中间也给声音留地方 */

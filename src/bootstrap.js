@@ -29,6 +29,8 @@ async function startup({ id, version, rootURI }, reason) {
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [["content", "readingcard", rootURI + "content/"]]);
   for (const file of ["theme.js", "motion.js", "lens.js", "readingcard.js"]) rcLoad(rootURI + "content/" + file);
+  RCStyles.start(version);
+  for (const win of Zotero.getMainWindows()) RCStyles.main(win.document);
   try {
     rcLoad(rootURI + "content/tables.js");
   } catch (e) {
@@ -37,13 +39,13 @@ async function startup({ id, version, rootURI }, reason) {
   // 1.5：卡里的 AI（ai.js）。读不进来也不能拖垮提问卡：卡照常用，只是没有“卡里的 AI”
   try {
     rcLoad(rootURI + "content/ai.js");
-    RCPane.register(rootURI, version); // Zotero 设置里的“读论文提问卡”一页
+    RCPane.register(rootURI); // Zotero 设置里的“读论文提问卡”一页
   } catch (e) {
     Zotero.logError(e);
   }
   // 1.5.1：MinerU（表格逐格核对）、图表助手。读不进来也不影响卡和卡里的 AI
   // 论文图和大标签页共用同一份按需加载的脚本列表，atlas-core.js 在最前面
-  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js", "clean.js", "listen.js", "listen-voice.js", "listen-live.js", "listen-ui.js"])
+  for (const f of ["mark-view.js", "mineru.js", "figure.js", "guide.js", "settings.js", "atlas.js", "clean.js", "speech/english.js", "listen.js", "listen-source.js", "listen-match.js", "listen-fill.js", "listen-read.js", "listen-voice.js", "listen-cloud.js", "listen-free.js", "listen-live.js", "listen-tape.js", "listen-ui.js", "listen-light.js", "listen-bar.js", "listen-veil.js", "listen-wave.js", "listen-view.js", "listen-face.js", "look-edge.js", "look-flow.js", "look-tide.js", "look-land.js", "look-ink.js", "look-star.js", "listen-dust.js", "cite.js", "listen-demo.js"])
     try {
       rcLoad(rootURI + "content/" + f);
     } catch (e) {
@@ -54,7 +56,15 @@ async function startup({ id, version, rootURI }, reason) {
     if (typeof RCAtlas !== "undefined") {
       RCAtlas.PURE.push("atlas-frame.js", "atlas-frame-ask.js", "atlas-frame-flow.js", "atlas-frame-panel.js",
         "atlas-plain.js", "atlas-draw-svg.js", "atlas-draw.js");
-      RCAtlas.register({ rootURI, version });
+      RCAtlas.register({ rootURI });
+    }
+  } catch (e) {
+    Zotero.logError(e);
+  }
+  // 放大的图可以一直开着，升级后不会再触发一次 load。
+  try {
+    for (const win of Services.wm.getEnumerator(null)) {
+      if (win.document?.documentURI === "chrome://readingcard/content/figview.xhtml") RCStyles.figure(win.document).catch((e) => Zotero.logError(e));
     }
   } catch (e) {
     Zotero.logError(e);
@@ -114,7 +124,7 @@ async function shutdown(data, reason) {
     if (R._paneID) {
       for (const win of Zotero.getMainWindows()) {
         for (const el of win.document.querySelectorAll("item-pane-custom-section[data-pane]")) {
-          if (el.dataset.pane !== R._paneID) continue;
+          if (el.dataset.pane !== R._paneID && !el.dataset.pane.endsWith("-reading-card-listen")) continue;
           try {
             el.closest("item-details")?.renderCustomSections?.();
           } catch (e) {

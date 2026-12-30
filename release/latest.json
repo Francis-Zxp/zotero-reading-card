@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.9.4",
- "file": "reading-card-1.9.4.xpi",
- "sha256": "991459212cd0fd4f37fe7660506650c6e1c3e7320a6c4c170098fdfda8e3ab99",
- "size": 875244,
+ "version": "1.9.5",
+ "file": "reading-card-1.9.5.xpi",
+ "sha256": "ddec08c60477e8f90fa0085ce482b232161dd9bfc64d1dd4f2cba5b79342f926",
+ "size": 1493789,
  "minZotero": "7.0",
- "date": "2026-12-26T03:46:46+0900",
- "notes": "新增听读：把论文写成能听的中文稿，逐句念给你听；填过的密钥能看、能复制；表格和图号认得更全，界面和动效整理了一遍",
+ "date": "2026-12-30T09:18:55+0900",
+ "notes": "念到哪，原文亮到哪；点页码，原句亮起来；听读整个重做，六套样子，不用密钥也能听；修好一句话开头几个字被吞、没连 AI 时小球像没出来",
  "history": [
+  {
+   "version": "1.9.4",
+   "file": "reading-card-1.9.4.xpi",
+   "sha256": "991459212cd0fd4f37fe7660506650c6e1c3e7320a6c4c170098fdfda8e3ab99",
+   "size": 875244
+  },
   {
    "version": "1.9.3",
    "file": "reading-card-1.9.3.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.8.0.xpi",
    "sha256": "9bc919c318004da7b85b6c3d42a1fc71f663389ac37338872bec0a8028ee3aef",
    "size": 595118
-  },
-  {
-   "version": "1.7.0",
-   "file": "reading-card-1.7.0.xpi",
-   "sha256": "4c3e0f92001230f747c969d76722998f7c6d607c3406fef58ffa9e684dcd68f0",
-   "size": 536405
   }
  ]
 }

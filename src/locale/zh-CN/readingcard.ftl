@@ -6,3 +6,7 @@ readingcard-listen-header =
     .label = 听读
 readingcard-listen-sidenav =
     .tooltiptext = 听读
+readingcard-listen-full =
+    .tooltiptext = 占满侧栏
+readingcard-listen-set =
+    .tooltiptext = 声音、样子和设置

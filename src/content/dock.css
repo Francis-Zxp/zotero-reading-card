@@ -206,6 +206,7 @@ button.rc-strip-t:hover, .rc-strip-c:hover { color: var(--rc-ink); }
 .rc-chat-intro[inert] > .rc-orb { visibility: hidden; }
 .rc-chat-intro > p { margin: 0; font-size: calc(18 * var(--px)); font-weight: 600; line-height: 1.5; }
 .rc-starters { display: flex; flex-direction: column; align-items: center; gap: var(--s2); max-width: 100%; }
+.rc-starters[inert] { opacity: .45; }
 .rc-starters .rc-btn.rc-starter {
   max-width: 100%; padding: 7px 14px; white-space: normal; overflow-wrap: anywhere; font-size: var(--f2);
   border-radius: 22px; color: var(--rc-ink-2); background: var(--rc-dock); box-shadow: inset 0 0 0 1px var(--rc-line);

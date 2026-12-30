@@ -1335,7 +1335,7 @@ var RCTables = (() => {
   }
   /* ---- 图 ---- */
   // 一段话里提到的图、表：“看图 3 和 5”“Fig. 2a, Table A1”。no 和题注的编号是同一种写法，name 用来显示。
-  const kinds = "(?:(?<![A-Za-z])((?:extended\\s+data|supplement(?:ary|al)|supporting|suppl?\\.|appendix)\\s+)?(?:(fig(?:ure)?s?\\.?|scheme)|(tables?|tab\\.))|(?<![地插意企试力构截贴拼绘制])([续附]?[图圖図](?!表))|(그림)|(?<![代发外仪手钟报图列填])([续附]?表格?|표))";
+  const kinds = "(?:(?<![A-Za-z])((?:extended\\s+data|supplement(?:ary|al)|supporting|suppl?\\.|appendix)\\s+)?(?:(fig(?:ure)?s?\\.?|scheme)|(tables?|tab\\.))|(?<![地插企试力构截贴拼绘制]|(?<![注留])意|[标標关關备備批附专專倾傾投脚腳灌贯貫夹夾评評译譯校旁眉尾押赌賭]注意|[保停去挽残殘遗遺滞滯逗居收截拘扣预預驻駐存弥彌]留意)([续附]?[图圖図](?!表))|(그림)|(?<![代发外仪手钟报图列填])([续附]?表格?|표))";
   const unit = "(?!\\s*[个個种種张張幅篇组組条條次项項类類位名人元天年月日度倍%％])";
   const said = new RegExp(kinds + "\\s*[<＜〈《]?\\s*((?:[A-Z]{1,2}[.-]?)?\\d+(?:[.–-]\\d+)*[a-z]?|[IVX]{2,}|[IVX](?=[^\\w]|$))(?![\\w%])" + unit, "gi");
   const plus = new RegExp("^\\s*(?:[、,，和及与&]|and|以及)\\s*(\\d+(?:[.–-]\\d+)*[a-z]?)(?![\\w%])" + unit, "i");
