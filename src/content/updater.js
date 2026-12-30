@@ -596,11 +596,6 @@ var RCUpdater = (function () {
     },
 
     /* ---------- 什么时候换 ---------- */
-    /* 卡片每次有输入时可以顺手调一下（可选）：idleQuietSec 从这一刻重新算，轮询之间打的字也算数 */
-    activity() {
-      this._quietSince = Date.now();
-    },
-
     busy({ quiet = true } = {}) {
       let b = "";
       try {
@@ -626,7 +621,7 @@ var RCUpdater = (function () {
         if (!this.pref("auto", true) && (!this._resume || this._resumeBg)) return; // 手动从文件安装的仍要等空闲
         const b = this.busy(opts);
         if (!b) {
-          this.apply();
+          this.apply(opts || {});
           return;
         }
         if (this.state.status === "ready") this.set({ status: "ready", why: "等你停下来再换（" + b + "）" });
@@ -678,7 +673,8 @@ var RCUpdater = (function () {
       }
     },
 
-    async apply() {
+    // idle：自己挑空闲换的（人点的“现在更新”不带）。备份、核对安装包这一会儿里又忙起来了，就再等等
+    async apply(idle) {
       if (this._dead || this._applying || (!this._pending && !this._resume)) return false;
       this._applying = true;
       const info = this._info || {};
@@ -728,6 +724,13 @@ var RCUpdater = (function () {
           await this.drop();
           this.set({ status: "error", why: "安装包原件不可用，请重新检查更新" });
         }
+        return false;
+      }
+      const late = idle && this.busy(idle);
+      if (late) {
+        this._applying = false;
+        this.set({ status: "ready", latest: info, why: "等你停下来再换（" + late + "）" });
+        this.watchIdle(idle);
         return false;
       }
       this.setPref("justUpdated", JSON.stringify({ from: this.o.version, to: info.version, notes: info.notes || "", at: Date.now(), carry }));
@@ -979,7 +982,7 @@ var RCUpdater = (function () {
       if (bg) {
         this.fillNotes(v);
         this.watchIdle();
-      } else if (!this.busy({ quiet: false })) this.apply();
+      } else if (!this.busy({ quiet: false })) this.apply({ quiet: false });
       else this.watchIdle();
     },
 

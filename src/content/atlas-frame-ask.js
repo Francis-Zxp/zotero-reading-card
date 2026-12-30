@@ -315,9 +315,11 @@ ${advice}`;
     return { ...done, warn, warnPaths, summary, skipped: skipped - done.fixes.length };
   }
 
-  // 摘句是回归表的一行时，自己读 p 值。B ÷ SE 要等于 t，才敢认最后那个数是 p。
+  // 摘句是回归表的一行时，自己读 p 值。B ÷ SE 要等于 t，才敢认最后那个数是 p。写明了 p < .05、p = .046 的就是显著；没写明、又带着置信区间的，分不出哪个是 p，不认。
   function insignificant(quote) {
-    const rows = [], n = (String(quote || "").replace(/[−–]/g, "-").replace(/-\s+(?=\.?\d)/g, "-").match(/-?\d*\.\d+/g) || []).map(Number);
+    const s = String(quote || "").normalize("NFKC").replace(/[−–]/g, "-").replace(/-\s+(?=\.?\d)/g, "-"), said = [...s.matchAll(/(?<![a-z])p(?:[\s-]*values?)?\s*([<>=≤≥])\s*(\d*\.\d+)/gi)];
+    if (said.length ? said.some(m => /[<≤]/.test(m[1]) || m[2] < 0.05) : /\bCI\b|\[\s*-?\d*\.\d+\s*[,，]/i.test(s)) return null;
+    const rows = [], n = (s.match(/-?\d*\.\d+/g) || []).map(Number);
     for (let i = 0; i < n.length; i++) for (const k of [5, 4]) {
       const [b, se] = n.slice(i, i + 2), [t, p] = n.slice(i + k - 2, i + k);
       if (i + k > n.length || !(se > 0) || p < 0 || p > 1 || Math.abs(Math.abs(b / se) - Math.abs(t)) > 0.05 + Math.abs(t) * 0.06) continue;
@@ -326,14 +328,14 @@ ${advice}`;
       i += k - 1;
       break;
     }
-    return rows.length && rows.every(p => p >= 0.05) ? rows[0] : null;
+    return rows.length && rows.every(p => p >= 0.05) ? said[0] ? said[0][1] + " " + said[0][2] : "= " + rows[0].toFixed(3).replace(/^0/, "") : null;
   }
 
   function measured(raw) {
     return list(raw?.edges).flatMap((e, i) => {
       const p = ["direct", "association"].includes(e?.kind) ? insignificant(e.quote) : null;
       return p == null ? [] : [{ path: "edges." + i + ".kind", target: "edges." + i, from: e.kind, to: "ns",
-        reason: "原表这一行 p = " + p.toFixed(3).replace(/^0/, "") + "，没到显著水平，改成虚线。" }];
+        reason: "原表这一行 p " + p + "，没到显著水平，改成虚线。" }];
     });
   }
 

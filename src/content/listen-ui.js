@@ -44,7 +44,11 @@ Object.assign(RCListen, {
         // 问清楚哪份 PDF 还在：挑的要是换了一份，重画
         ReadingCard.askStray?.(target).then(() => { const S = body._rl; if (S && !S.away && S.item.id === target.id && S.ids && (this.readPDF(target, body)?.id || 0) !== S.file) this.paint(body); });
       },
-      onToggle: ({ body }) => { if (body._rl) body.ownerDocument.defaultView.setTimeout(() => this.bodies.has(body) && this.paint(body), 300); },
+      onToggle: ({ body }) => { if (body._rl) body.ownerDocument.defaultView.setTimeout(() => {
+        if (!this.bodies.has(body)) return;
+        this.leave(body._rl.item.id);
+        this.paint(body);
+      }, 300); },
       onDestroy: ({ body }) => this.unmount(body),
     });
     this._pick = (e) => { try { this.onPick(e); } catch (x) { Zotero.logError(x); } };
@@ -113,6 +117,7 @@ Object.assign(RCListen, {
       if (S.full !== on) { // 占满了换一种排法：稿子铺开，画的东西重新量
         S.full = on;
         S.root.toggleAttribute("data-full", on);
+        if (!on && S.box?.value.trim()) S.root.setAttribute("data-type", "");
         this.cover(S);
         this.repose(body);
       }
@@ -247,6 +252,7 @@ Object.assign(RCListen, {
       S.inView = there && (e.intersectionRatio > 0.4 || e.intersectionRect.height > 150); // 露个边不算：看不见在念什么，论文上的字幕条就该出来
       if (there && !S.there && S.ids) { S.at = undefined; this.paint(body); }
       S.there = there;
+      if (!there) this.leave(S.item.id);
       if (S.inView !== was && this.player?.itemID === S.item.id) this.lit();
     }, { threshold: [0, 0.2, 0.4, 0.6] });
     body._rlSeen.observe(S.face);
@@ -481,6 +487,18 @@ Object.assign(RCListen, {
   },
 
   /* ---- 播放台 ---- */
+  railJump(rail, heads, jump) {
+    rail.classList.toggle("many", heads.length > 24);
+    rail.style.setProperty("--sections", heads.length);
+    rail.addEventListener("click", (e) => {
+      const all = [...rail.children], x = e.clientX;
+      let k = all.indexOf(e.target.closest("i"));
+      // 点在缝里：按相邻两节之间的中点分。
+      if (k < 0) k = all.findIndex((el, i) => !all[i + 1] || x * 2 <= el.getBoundingClientRect().right + all[i + 1].getBoundingClientRect().left);
+      const r = all[k].getBoundingClientRect(), h = heads[k];
+      jump(h.at + Math.min(h.n - 1, Math.max(0, Math.floor(((x - r.left) / r.width) * h.n))));
+    });
+  },
   deck(body, E) {
     const S = body._rl, { item, d, kind } = S, doc = body.ownerDocument, C = this.chart(d, kind), n = C.n, B = (icon, text, onclick, cls = "", title) => RCView.btn(doc, { kind: "ghost", cls: "rc-iconbtn " + cls, icon, text, title, onclick });
     S.heads = C.heads;
@@ -499,11 +517,7 @@ Object.assign(RCListen, {
     S.where = E("button", { ...see, class: "rl-where" }, (S.whereT = E("span", { class: "rl-where-t" })), (S.whereP = E("span", { class: "rl-where-p" })));
     S.left = E("span", { class: "rl-left" }, (S.leftW = E("span", { class: "rl-left-w" })), (S.leftT = E("span", { class: "rl-left-t" })), (S.leftN = E("span", { class: "rl-left-n" })), (S.digits = E("span", { class: "rl-digits", role: "img" })));
     S.rail = E("div", { class: "rl-rail", role: "slider", tabindex: "0", "aria-label": "念到哪一句", "aria-valuemin": "1", "aria-valuemax": String(n) }, ...S.heads.map((h) => E("i", { style: "flex-grow:" + h.n, title: S.heads.length > 1 ? h.head : null }, E("b"))));
-    S.rail.classList.toggle("many", S.heads.length > 24);
-    S.rail.addEventListener("click", (e) => {
-      const all = [...S.rail.children], k = Math.max(0, all.findIndex((x) => e.clientX <= x.getBoundingClientRect().right + 2)), r = all[k].getBoundingClientRect(), h = S.heads[k];
-      jump(h.at + Math.min(h.n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * h.n))));
-    });
+    this.railJump(S.rail, S.heads, jump);
     S.rail.addEventListener("keydown", (e) => {
       const k = S.heads.findLastIndex((h) => h.at <= S.i), to = { ArrowLeft: S.i - 1, ArrowRight: S.i + 1, PageUp: S.heads[S.i > S.heads[k].at ? k : Math.max(0, k - 1)].at, PageDown: S.heads[k + 1]?.at ?? n - 1, Home: 0, End: n - 1 }[e.key];
       if (to === undefined) return;
@@ -828,21 +842,39 @@ Object.assign(RCListen, {
   },
 
   /* ---- 边听边问 ---- */
+  draftText(...texts) {
+    const all = [...new Set(texts.map((t) => t?.trim()).filter(Boolean))];
+    return all.filter((t) => !all.some((x) => x !== t && x.includes(t))).join(" ");
+  },
+  // 没发出去的字，关 Zotero、换版本之前交出去。同一篇摆着两处、各打了一半的，接在一起，不丢
+  stow() {
+    const by = new Map(), add = (id, t) => { if (t.trim()) by.set(id, [...(by.get(id) || []), t]); };
+    for (const b of this.bodies) if (b._rl?.box) add(b._rl.item.id, b._rl.box.value);
+    for (const [id, t] of this.drafts) add(id, t);
+    return [...by].map(([id, all]) => [id, this.draftText(...all)]);
+  },
   askBar(body, E) {
     const S = body._rl, doc = body.ownerDocument;
     const box = (S.box = E("input", { class: "rl-q", type: "text", placeholder: "没听懂就问，回答会念出来", "aria-label": "边听边问" }));
     S.boxSize = new doc.defaultView.ResizeObserver(() => this.askHint(S));
     S.boxSize.observe(box);
-    const send = () => { const q = box.value; if (this.talk(S.item).ac) return this.talk(S.item).ac.abort(); if (!q.trim() || this.unwired(S.item, q)) return; box.value = ""; this.markAsk(S); S.log = S.typed = true; if (!S.full) this.typeOpen(S, false); this.askText(body, q); }; // 打字问的多半也想读一读：回答摊开
+    const send = () => { const q = box.value; if (this.talk(S.item).ac) return this.talk(S.item).ac.abort(); if (!q.trim() || this.unwired(S.item, q)) return; box.value = ""; keep(); S.log = S.typed = true; if (!S.full) this.typeOpen(S, false); this.askText(body, q); }; // 打字问的多半也想读一读：回答摊开
     box.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.isComposing) return;
       if (e.key === "Enter") { e.preventDefault(); send(); }
       if (e.key === "Escape" && !S.full) { e.preventDefault(); this.typeOpen(S, false); S.mic.focus({ preventScroll: true }); }
     });
-    box.addEventListener("input", () => this.markAsk(S));
+    const keep = () => { if (box.value.trim()) this.drafts.set(S.item.id, box.value); else this.drafts.delete(S.item.id); this.markAsk(S); };
+    box.addEventListener("input", keep);
     S.go = E("button", { type: "button", class: "rl-ic rl-go", onclick: send }, RCView.icon(doc, "up", "rl-i-up"), RCView.icon(doc, "stop", "rl-i-stop"));
+    this.typedBack(S);
     return (S.askbar = E("div", { class: "rl-askbar" }, box, S.go));
+  },
+  typedBack(S) {
+    S.box.value ||= this.drafts.get(S.item.id) || "";
+    if (S.box.value.trim() && !S.full) S.root.setAttribute("data-type", ""); // 有没发的字：格子露着，不然看着像丢了
+    this.markAsk(S);
   },
   // 格子里的提示：放不下就用短的
   askHint(S) {
@@ -990,13 +1022,16 @@ Object.assign(RCListen, {
     RCMotion.wipe(now);
     S.set.scrollTop = 0;
   },
+  // 声音、听写两块各照着什么摆的
+  voiceMark() { const T = this.tts(); return [T.k, T.base, T.model, T.a, T.b, T.say, T.k === "bridge" ? this.pref("bridge") : ""].join("\n"); },
+  earMark() { return [this.engine(), this.tts().ear, ...["ears", "mic", "bridge"].map((k) => this.pref(k))].join("\n"); },
   fillSet(body) {
     body._rl.stale = false;
     const S = body._rl, doc = body.ownerDocument, E = (...a) => RCView.el(doc, ...a), G = (text, onclick, title) => RCView.btn(doc, { cls: "rl-small", text, title, onclick });
     const say = (S.say ||= this.sayer(E("p", { class: "rl-say", role: "status" }))), tell = (S.sayEar ||= this.sayer(E("p", { class: "rl-say", role: "status" })));
     const form = E("div", { class: "rl-form" }), ear = E("div", { class: "rl-form" });
-    // 声音、听写两块各照着什么摆的。变了哪一块才重摆哪一块
-    const now = { voice: () => { const T = this.tts(); return [T.k, T.base, T.model, T.a, T.b, T.say, T.k === "bridge" ? this.pref("bridge") : ""].join("\n"); }, ear: () => [this.engine(), this.tts().ear, ...["ears", "mic", "bridge"].map((k) => this.pref(k))].join("\n") }, has = {}, off = () => has.voice !== now.voice() || has.ear !== now.ear();
+    // 变了哪一块才重摆哪一块
+    const now = { voice: () => this.voiceMark(), ear: () => this.earMark() }, has = {}, off = () => has.voice !== now.voice() || has.ear !== now.ear();
     let by, was; // 画的时候用的是哪一家；点之前存着的
     const redraw = () => (ear.matches(":active") ? this.afterPress(ear, redraw) : this.morph(form, draw)); // 改完地址直接去按听写那边：等松手
     const draw = () => {

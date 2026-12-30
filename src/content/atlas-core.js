@@ -208,33 +208,6 @@
       return rect(x * m, y * m, w * m, d * m, { r: 0.03 * m, fill: "#FFFFFF", stroke: "#7D838E", sw: 1.2 }) +
         (o.laptop ? group(rect(-0.16 * m, -0.1 * m, 0.32 * m, 0.2 * m, { r: 2, fill: "#EEF0F2", stroke: "#A3A8B1", sw: 0.9 }) + line(-0.16 * m, 0, 0.16 * m, 0, { stroke: "#A3A8B1", sw: 0.8 }), (x + w * (o.lx || 0.5)) * m, (y + d * (o.ly || 0.42)) * m, { rot: o.lrot || 0 }) : "");
     },
-    // 柜子：正面朝 rot 方向（默认朝 +y）；open = 抽屉拉开多少米；doors = 双开门角度 0..90
-    cabinet(x, y, w, d, m, o = {}) {
-      const c = o.stroke || "#7D838E"; let s = rect(x * m, y * m, w * m, d * m, { r: 1.5, fill: "#F2F3F5", stroke: c, sw: 1.2 });
-      const fy = (y + d) * m;
-      if (o.open) {
-        const t = o.open * m, pad = 0.05 * m;
-        s += rect(x * m + pad, fy, w * m - pad * 2, t, { fill: "#FFFFFF", stroke: c, sw: 1.2 }) +
-          rect(x * m + pad * 2, fy + pad * 0.6, w * m - pad * 4, t - pad * 1.6, { stroke: "#C4C8CF", sw: 0.8 }) +
-          line((x + w / 2) * m - 0.08 * m, fy + t, (x + w / 2) * m + 0.08 * m, fy + t, { stroke: c, sw: 2 });
-      } else if (o.door == null && o.doors == null) s += line((x + 0.06) * m, fy, (x + w - 0.06) * m, fy, { stroke: c, sw: 1.8 });
-      if (o.door != null) {
-        const L = (o.doorLen || w * 0.75) * m, col = o.doorColor || c, sd = o.hinge === "r" ? -1 : 1, hx = (sd > 0 ? x + (o.doorAt || 0) : x + w - (o.doorAt || 0)) * m, a = (o.door * Math.PI) / 180;
-        if (o.swing !== false) s += path(`M${F(hx + sd * L)} ${F(fy)}A${F(L)} ${F(L)} 0 0 ${sd > 0 ? 1 : 0} ${F(hx)} ${F(fy + L)}`, { stroke: "#B4BAC4", sw: 1, dash: "3 3" });
-        s += line(hx, fy, hx + sd * Math.cos(a) * L, fy + Math.sin(a) * L, { stroke: col, sw: 3, cap: "butt" }) + circle(hx, fy, 2.4, { fill: col });
-      }
-      if (o.doors != null) {
-        const hw = (w / 2) * m, a = (Math.max(1, o.doors) * Math.PI) / 180, col = o.doorColor || c;
-        for (const sd of [-1, 1]) {
-          const hx = sd < 0 ? x * m : (x + w) * m, dir = sd < 0 ? 1 : -1;
-          const ex = hx + dir * Math.cos(a) * hw, ey = fy + Math.sin(a) * hw;
-          // 完整 90° 的摆动轨迹（虚线）+ 实际能开到的位置（实线）
-          s += path(`M${F(hx + dir * hw)} ${F(fy)}A${F(hw)} ${F(hw)} 0 0 ${sd < 0 ? 1 : 0} ${F(hx)} ${F(fy + hw)}`, { stroke: "#C2C7CF", sw: 0.9, dash: "3 3" }) +
-            line(hx, fy, ex, ey, { stroke: col, sw: 2.6, cap: "butt" }) + circle(hx, fy, 2, { fill: col });
-        }
-      }
-      return s;
-    },
     // 办公椅：靠背在 rot 的反方向
     chair(cx, cy, m, o = {}) {
       const s = 0.5 * m, c = o.stroke || "#7D838E", f = o.fill || "#FFFFFF";
@@ -243,12 +216,6 @@
         rect(-s * 0.62, -s * 0.2, s * 0.12, s * 0.46, { r: s * 0.06, fill: f, stroke: c, sw: 1 }) +
         rect(s * 0.5, -s * 0.2, s * 0.12, s * 0.46, { r: s * 0.06, fill: f, stroke: c, sw: 1 });
       return group(g, cx * m, cy * m, { rot: o.rot || 0, opacity: o.opacity });
-    },
-    sofa(x, y, w, d, m) {
-      const c = "#7D838E", a = 0.14 * m;
-      return rect(x * m, y * m, w * m, d * m, { r: 0.08 * m, fill: "#FFFFFF", stroke: c, sw: 1.2 }) +
-        rect(x * m, y * m, w * m, a, { r: 0.05 * m, fill: "#EEF0F2", stroke: c, sw: 1 }) +
-        line((x + w / 2) * m, y * m + a, (x + w / 2) * m, (y + d) * m, { stroke: "#C4C8CF", sw: 0.9 });
     },
     // 人（俯视）：脚、肩、胳膊、头；rot 0 = 面朝 +y（朝下）。body = 身体宽，thick = 身体厚（米）
     person(cx, cy, m, o = {}) {
@@ -263,18 +230,6 @@
       else if (pose === "walk") g += limb([[-sh, 0], [-sh, -0.13]], false) + limb([[sh, 0], [sh, 0.14]], false);
       g += `<ellipse cx="0" cy="0" rx="${F(bw * m)}" ry="${F(bt * m)}" fill="${t.c}"/>` + circle(0, 0.012 * m, 0.098 * m, { fill: t.deep, stroke: "#FFFFFF", sw: Math.max(1.4, 0.02 * m) });
       return group(g, cx * m, cy * m, { rot: o.rot || 0, opacity: o.opacity });
-    },
-    // 通道：半透明带 + 脚印
-    passage(x1, y1, x2, y2, w, m, o = {}) {
-      const t = tone(o.tone || "teal"), a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1), nx = -Math.sin(a), ny = Math.cos(a);
-      const pt = (d, s) => `${F((x1 + Math.cos(a) * d + nx * s) * m)} ${F((y1 + Math.sin(a) * d + ny * s) * m)}`;
-      let s = `<path d="M${pt(0, -w / 2)}L${pt(L, -w / 2)}L${pt(L, w / 2)}L${pt(0, w / 2)}Z" fill="${t.soft}" opacity="0.85"/>`;
-      const step = 0.34;
-      for (let i = 0, d = o.from || 0.2; d < L - 0.1; d += step, i++) {
-        const side = i % 2 ? 0.09 : -0.09, px = (x1 + Math.cos(a) * d + nx * side) * m, py = (y1 + Math.sin(a) * d + ny * side) * m;
-        s += `<ellipse cx="${F(px)}" cy="${F(py)}" rx="${F(0.085 * m)}" ry="${F(0.036 * m)}" transform="rotate(${F((a * 180) / Math.PI + (i % 2 ? 8 : -8))} ${F(px)} ${F(py)})" fill="${t.c}" opacity="0.5"/>`;
-      }
-      return s;
     },
     // 动作包络：从肩膀出发的扇形（伸手范围）
     envelope(cx, cy, r, a0, a1, m, o = {}) {
@@ -297,10 +252,6 @@
           : text(mx + nx, my + ny + (o.off < 0 ? -2 : 4), label, { size: o.size || 11, fill: c, anchor: o.anchor || "middle", weight: 600 }).svg;
       }
       return s;
-    },
-    clash(cx, cy, m, r = 0.16) {
-      return circle(cx * m, cy * m, r * m, { fill: "#FDECEA", stroke: INK.red, sw: 1.3 }) +
-        path(`M${F((cx - r * 0.42) * m)} ${F((cy - r * 0.42) * m)}L${F((cx + r * 0.42) * m)} ${F((cy + r * 0.42) * m)}M${F((cx + r * 0.42) * m)} ${F((cy - r * 0.42) * m)}L${F((cx - r * 0.42) * m)} ${F((cy + r * 0.42) * m)}`, { stroke: INK.red, sw: 1.8 });
     },
   };
 
@@ -409,23 +360,6 @@
       });
       for (const v of o.ticks || [lo, hi]) s += text(X(v), y + rows.length * rh + 9, String(v), { size: 10.5, fill: INK.ink3, anchor: "middle" }).svg;
       return { svg: s, h: rows.length * rh + 14, X };
-    },
-    // 相关系数热图：rows × cols，正负两色，最大格子描边
-    heat(x, y, o) {
-      const cw = o.cw || 40, ch = o.ch || 26, posT = tone(o.pos || "teal"), negT = tone(o.neg || "orange"), lim = o.lim || 0.45, lw = o.lw || 66;
-      let s = "";
-      o.cols.forEach((c, j) => (s += text(x + lw + cw * j + cw / 2, y - 6, c, { size: 10.5, fill: INK.ink3, anchor: "middle" }).svg));
-      o.rows.forEach((r, i) => {
-        s += text(x, y + ch * i + ch * 0.64, r.label, { size: 11, fill: INK.ink2 }).svg;
-        r.v.forEach((v, j) => {
-          if (v == null) { s += rect(x + lw + cw * j + 1, y + ch * i + 1, cw - 2, ch - 2, { r: 3, fill: "#F6F7F8" }); return; }
-          const a = Math.min(1, Math.abs(v) / lim), t = v >= 0 ? posT : negT, best = o.best && o.best[0] === i && o.best[1] === j;
-          s += `<rect x="${F(x + lw + cw * j + 1)}" y="${F(y + ch * i + 1)}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="${t.c}" fill-opacity="${F(0.08 + a * 0.72)}"/>` +
-            text(x + lw + cw * j + cw / 2, y + ch * i + ch * 0.64, (v > 0 ? "" : "−") + Math.abs(v).toFixed(2).replace(/^0/, ""), { size: o.vs || 12, weight: best ? 700 : 400, fill: INK.ink, anchor: "middle" }).svg +
-            (best ? rect(x + lw + cw * j - 1.5, y + ch * i - 1.5, cw + 3, ch + 3, { r: 5, stroke: INK.ink, sw: 1.8 }) : "");
-        });
-      });
-      return { svg: s, h: o.rows.length * ch, w: lw + o.cols.length * cw };
     },
   };
 

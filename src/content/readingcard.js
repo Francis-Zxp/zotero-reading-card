@@ -1125,6 +1125,8 @@ var RCAir = {
   RANK: { 读错: 3, 漏看: 2, 读对: 1 },
   TAG: "AI指正",
   INDEX_TAG: "AI指正索引",
+  // 插件自己写的那条索引笔记。自己写的笔记碰巧也贴了这个标签：不算，不碰
+  isIndex: (n) => !!n?.hasTag?.(RCAir.INDEX_TAG) && /<h1[^>]*>\s*AI 指正索引｜/.test(n.getNote?.() || ""),
   // 原句规范化以后至少这么长才画（复查：6 个字太短，“is less”会落在“This lesson”中间）：西文、数字一个字算 1，中日韩的字算 1.5（大约 10 个字），见 longEnough
   MIN: 15,
   ZONE: 0.07, // 页眉页脚：上下各 7%。跨页的原句跳过这里的短行（页码、页眉）
@@ -2145,7 +2147,8 @@ var RCAir = {
   },
   /* 词的边界（复查：“the rapists”不能落在“therapists”里）。ci 是命中的第一个字（side = -1，看它前面）或最后一个字（side = 1，看它后面）。
      两边都是西文的字母或数字、在同一行、中间没有空隙，就是同一个词的中间；换行算边界，行末的连字符接着下一行的小写字母不算（断开的同一个词）。
-     中文、日文的字不看边界。“Non-smokers”里的“smokers”意思正好相反，也算同一个词的中间 */
+     中文、日文的字不看边界。“Non-smokers”里的“smokers”意思正好相反，也算同一个词的中间。
+     抬高的小字、带圈的字，不是旁边那个词的：表注“ᵃp < 0.05 …”、“①24 例”、贴着字的文献号“found¹²”。压低的（“CO₂”）是它自己的；数字、一两个字母后面抬高的（“10²”“m²”）、元素前面的质量数（“¹³C”“³H”）也不拆，只引一半意思就变了 */
   edge(P, ci, side) {
     const ch = P.chars[ci];
     const word = (c) => !!c && /[\p{L}\p{N}]/u.test(c) && !RCAir.cjk(c);
@@ -2164,8 +2167,12 @@ var RCAir = {
       if (broken(nb, P.chars[m])) return false;
     }
     if (!word(nb.c)) return true;
-    const gap = side < 0 ? ch.x0 - nb.x1 : nb.x0 - ch.x1;
-    return gap > 0.15 * (ch.y1 - ch.y0); // 没有空格字、靠空隙分开的词
+    const gap = side < 0 ? ch.x0 - nb.x1 : nb.x0 - ch.x1, h = ch.y1 - ch.y0;
+    const mark = (c) => /(?![\u1d62-\u1d6a\u2080-\u209c])[ªº\p{No}\u1d2c-\u1d6a\u1d9b-\u1dbf\u2070-\u209c]/u.test(c), up = (nb.y1 - nb.y0 < 0.8 * h && nb.y0 > ch.y0 + 0.15 * h) || (mark(nb.c) && !mark(ch.c));
+    // 从 i 起往 step 那边，一口气连着几个这样的字
+    const run = (i, step, re) => { let t = ""; for (; P.chars[i]?.line === ch.line && re.test(P.chars[i].c); i += step) t += P.chars[i].c; return t; };
+    const own = () => { const w = run(ci, -side, /\p{L}/u); return side > 0 ? w.length < 3 : /^[A-Z][a-z]?$/.test(w) && /\p{N}/u.test(nb.c) && (run(k, -1, /\p{N}/u).length > 1 || /^(?:H|He|Li)$/.test(w)); };
+    return gap > 0.15 * h || (up && !own()); // 没有空格字、靠空隙分开的词
   },
   /* 页码只留那个数或页码本身（“p.640”“第 640 页”“640页” → “640”），写进句子时前后再加“第 … 页” */
   pageText(s) {
@@ -2448,13 +2455,15 @@ var RCAir = {
       h.whole = RCAir.edge(A, h.by[h.start][0], -1) && RCAir.edge(B, h.by[h.end][h.by[h.end].length - 1], 1);
       return h;
     };
-    const ix = RCAir.index([P], false);
-    for (const at of RCAir.findAll(ix.s, needle)) out.push(mark(RCAir.hit(ix, at, needle.length)));
+    // 整理好的字记在 doc 上（这一批用完就没了）：一批里好几句找不到时，不用每句都把整篇重新整理一遍。字的位置有了命中才算
+    const flat = (doc._flat ||= new Map()), find = (k, ps, skip) => { let ix; if (!flat.has(k)) flat.set(k, (ix = RCAir.index(ps, skip)).s); const at = RCAir.findAll(flat.get(k), needle); return [at, at.length ? ix || RCAir.index(ps, skip) : null]; };
+    const [ats, ix] = find(p, [P], false);
+    for (const at of ats) out.push(mark(RCAir.hit(ix, at, needle.length)));
     const N = doc.page(p + 1);
     if (N) {
       for (const skip of [true, false]) {
-        const ix2 = RCAir.index([P, N], skip);
-        for (const at of RCAir.findAll(ix2.s, needle)) {
+        const [ats2, ix2] = find(p + (skip ? "跳" : "连"), [P, N], skip);
+        for (const at of ats2) {
           const h = RCAir.hit(ix2, at, needle.length);
           if (h.start === p && h.end === p + 1 && !out.some((x) => x.key === h.key)) out.push(mark(h));
         }
@@ -4878,7 +4887,8 @@ var RCView = {
         ta.addEventListener("input", () => {
           if (which === "mine" && RCData.sealOk(d, k, Date.now())) RCView.paintStates(view, k); // 1.4：1.3.3 的老卡核对过、没有签名：先用改之前的答案补上，改完就是“改过了，再核对一次”
           x[which] = ta.value; // 开表会同步所有视图，先记下首字，避免被原来的空值覆盖
-          if (ta.value.trim() && ctx.editable && view.doc.activeElement === ta && !RCData.hasTime(d) && !RCData.runningPass(d) && !ctx.other?.()) ctx.timer("toggle");
+          if (ta.value.trim() && ctx.editable && view.doc.activeElement === ta && !RCData.hasTime(d) && !RCData.runningPass(d) && !ctx.other?.()) ctx.timer("first");
+          if (which === "src" && f.color) RCView.renderHighlightLink(view, k, tools);
           RCView.grow(ta);
           RCView.changed(view, k);
         });
@@ -4970,7 +4980,7 @@ var RCView = {
     const f = RC_FIELDS[k];
     const pick = () => {
       const list = (ctx.highlights || []).filter((h) => h.color === RC_COLORS[f.color]);
-      return { list, fresh: list.filter((h) => !ctx.data.used[h.key]) };
+      return { list, fresh: list.filter((h) => !ctx.data.used[h.key] || (ctx.data.used[h.key] === k && !ctx.data.f[k].src.trim())) }; // 原文删光了的，还能再填
     };
     const { list, fresh } = pick();
     const line = h => h.text + (h.page ? `（第 ${h.page} 页）` : "");
@@ -5784,10 +5794,6 @@ var RCView = {
   overChat(view) {
     if (typeof RCChat !== "undefined" && view.chatWrap && RCChat.drawerOpen(view)) RCChat.closeChat(view);
   },
-  togglePaste(view) {
-    if (view.pasteBox.hidden) RCView.openPaste(view);
-    else RCView.closePaste(view);
-  },
   openPaste(view) {
     if (!view.ctx.editable) return;
     if (view.revBox && !view.revBox.hidden) RCView.closeReview(view); // 1.4.2：和“导入 AI 指正”的框一次只开一个
@@ -6533,7 +6539,7 @@ var ReadingCard = {
     this._closing = false;
     this._focus = this.readFocusPref();
     this._showAI = this.readShowAIPref();
-    this._hbRead = this.readHeartbeat();
+    this._hbRead = Promise.all([this.readHeartbeat(), this.takeUnsent()]);
     this._hbRead.then(() => this.recoverAtStartup());
     this._paneID = Zotero.ItemPaneManager.registerSection({
       paneID: "reading-card",
@@ -6555,16 +6561,18 @@ var ReadingCard = {
         this.detach(body);
         body._rcItemID = target.id;
         // 1.4：每次画加一个世代号，异步读回来先比一比，快速 A→B→A 切换时旧的那次不会用旧的 props 画上去（R01）
-        const gen = (body._rcGen = (body._rcGen || 0) + 1);
+        const gen = (body._rcGen = (body._rcGen || 0) + 1), last = body._rcAt || 0;
+        body._rcAt = Date.now();
         body.replaceChildren(RCView.el(body.ownerDocument, "div", { class: "rc-loading", text: "正在读取提问卡…" }));
-        // Zotero 忙着切换条目时，滚到这一栏的通知会漏掉，onAsyncRender 就不来了。等一小会儿，没来就自己画
+        // 不等 onAsyncRender：它排在附件预览后面，Zotero 忙的时候还会漏掉。点一篇就当场画，和标题同一下出来（隔一拍再画，中间会空一下）；按着方向键一路翻过去，停下来才画
+        if (body._rcAt - last > 300) return void this.draw(props, target);
         RC_TIMER.setTimeout(() => {
           if (body._rcGen === gen) this.draw(props, target);
-        }, 350);
+        }, 120);
       },
       onAsyncRender: async (props) => {
         const target = this.target(props.item);
-        if (target) await this.draw(props, target);
+        if (target && Date.now() - (props.body._rcAt || 0) > 150) await this.draw(props, target); // 刚换过来的，上面已经排好了；按着方向键路过的不抢着画
       },
       onDestroy: ({ body }) => this.detach(body),
     });
@@ -6654,6 +6662,7 @@ var ReadingCard = {
   /* 1.4：卡上开着、还没保存的东西（data-rc-busy：研究题目的小框改了没保存、粘贴框开着）。有就返回它写的原因，没有是 "" */
   busyMark() {
     if (typeof RCChat !== "undefined" && RCChat.busy()) return "AI 正在处理";
+    if (typeof RCClean !== "undefined" && RCClean._busy.size) return "正在清理";
     const settings = typeof RCSet !== "undefined" && RCSet.busy?.();
     if (settings) return settings;
     const atlas = typeof RCAtlas !== "undefined" && RCAtlas.busyWhy(); // 1.7：正在画框架图、或那一页开着
@@ -6667,24 +6676,17 @@ var ReadingCard = {
     return "";
   },
 
-  // 条目还在（没删，也没进回收站）
-  alive(id) { const it = Zotero.Items.get(id); return !!it && !it.deleted && !it.parentItem?.deleted; },
-  // 提示里说的是哪一篇：题目的头十几个字
-  called(id) { const it = Zotero.Items.get(id), t = (it?.parentItem || it)?.getField?.("title") || ""; return t ? `“${t.length > 16 ? t.slice(0, 15) + "…" : t}”` : ""; },
-
   /* 现在能不能换新版：返回 "" 就是能；否则返回一句原因，卡上显示“等你停下来再换（…）”。
      忙：表在走；有没存上的字（还没存、自动重试中、冲突副本还没另存上）；卡里的输入框有焦点；界面上开着要人处理的东西（data-rc-busy：粘贴框开着、研究题目改了没保存） */
   updateBusy() {
     if (this.running()) return "计时中";
     const heard = typeof RCListen !== "undefined" && RCListen.busyWhy(); // 正在念、正在写稿：换版会打断，写了一半的稿也白花钱
     if (heard) return heard;
-    // 打了一半没发出去的话，换了版就没了：等着。一整天一个字都没动过，多半是忘了，不再为它一直不更新
-    const chat = typeof RCChat === "undefined" ? [] : RCChat.unsentAny(), left = [...chat, ...(typeof RCListen === "undefined" ? [] : RCListen.unasked())], said = left.map((x) => x.join("\n")).sort().join("\n\n");
-    if (said !== this._typed?.said) this._typed = { said, at: Date.now() };
-    if (left.length && Date.now() - this._typed.at < 864e5) return this.called(left[0][0]) + (chat.length ? "有一句问题还没发出去" : "听读里有一句还没问出去");
     if (this._loading.size) return "正在读卡";
     const busy = this.busyMark();
     if (busy) return busy;
+    if (typeof RCClean !== "undefined" && RCClean._undo.size) return "刚清理过，还能撤销"; // 换了版就撤不回了；人点的“现在更新”不拦
+    if (typeof RCChat !== "undefined" && RCChat.unkept?.()) return "有一段 AI 回答没存进笔记";
     for (const [id, card] of this._cards) {
       if (!card.timer && !card.dirtyAt && !card.pendingConflicts?.length) continue;
       const it = Zotero.Items.get(id);
@@ -6704,6 +6706,7 @@ var ReadingCard = {
      表在走的话不停：记一笔账、存卡，计时文件写“还在走”（换版本时 shutdown 也是这样，见 flushAll 的 keepClock），新版的 recover 接着走；
      另外带一笔 carry 给新版，计时文件没接上时按它再开表 */
   async beforeUpdate() {
+    await this._hbRead; // 上次留下的还没读完就写，会写成两份
     let carry = null;
     const run = this.running();
     const it = run && Zotero.Items.get(run.id);
@@ -6717,7 +6720,7 @@ var ReadingCard = {
     const res = await this.flushAllChecked();
     await this.beat();
     if (!res.ok) return { ok: false, why: `${res.cards.filter((c) => !c.ok).length} 张卡没存上`, carry };
-    const busy = this.busyMark();
+    const busy = this.busyMark() || ((await this.keepUnsent()) ? "" : "没发出去的话没存上");
     if (busy) return { ok: false, why: busy, carry };
     return { ok: true, why: "", carry };
   },
@@ -6829,6 +6832,7 @@ var ReadingCard = {
     body._rcDrawing = gen + ":" + target.id;
     try {
       const card = await this.load(target);
+      await this._hbRead; // 上次没发出去的话先读回来，框里才接得上
       const hl = await this.highlights(target);
       if (stale() || body._rcView) return;
       const inReader = !!body.closest("#zotero-context-pane, #zotero-context-pane-inner");
@@ -6909,7 +6913,7 @@ var ReadingCard = {
       if (!this._views.has(target.id)) this._views.set(target.id, new Set());
       this._views.get(target.id).add(view);
       // 1.4.0：只读的文库说清楚只能看；没有上级条目的 PDF 卡不建子笔记（noteID 一直是空的），写过的就是“已存在本机”
-      RCView.setSaved(view, !editable ? "这个文库只读，卡只能看" : card.noteID ? "已存到子笔记" : !target.isRegularItem() && (RCData.hasContent(card.data) || RCData.hasTime(card.data)) ? "已存在本机" : "开始填写后会自动保存");
+      RCView.setSaved(view, !editable ? "这个文库只读，卡只能看" : card.fails ? card.failText : card.noteID ? "已存到子笔记" : !target.isRegularItem() && (RCData.hasContent(card.data) || RCData.hasTime(card.data)) ? "已存在本机" : "开始填写后会自动保存", editable && !!card.fails);
       if (this._onb === undefined) this.checkOnboard(); // 新手引导：查一次这台电脑用没用过（查完自己画上）
       // 1.4：阅读器侧栏里，给承载这张卡的 item-details 做记号（专注、窄栏修复都只认它）；分区收起、展开时跟着改
       if (inReader) {
@@ -7069,9 +7073,11 @@ var ReadingCard = {
      返回 flushAllChecked() 的结果 */
   async flushAll({ keepClock = false } = {}) {
     this._closing = true;
+    await this._hbRead; // 刚打开就关：上次留下的用时、没发的话先读完，不然会被空的盖掉
     // 正在读的卡先读完（启动时的恢复也在里面），读完排的存盘下面一起存
     await Promise.allSettled([...this._loading.values()]);
     await this._airQ;
+    if (typeof RCChat !== "undefined") await Promise.allSettled([...(RCChat._notes?.values() || [])]); // 刚答完、正往笔记里写的那一段
     // 正在存、删的密钥和连接设置，正在写盘的框架图：等它们做完再关，不留下“密钥没了、还显示连着”这种一半的样子
     if (typeof RCAI !== "undefined") await Promise.allSettled([RCAI._cq, RCAI._kq]);
     if (typeof RCAtlas !== "undefined") await RCAtlas._q;
@@ -7084,8 +7090,46 @@ var ReadingCard = {
       }
     } else await this.stopAll();
     const res = await this.flushAllChecked();
+    await this.keepUnsent();
     await this.beat(); // 最后按现在的样子写一次计时文件：升级时写“还在走”，关的时候写“已停”（没存上的停表那一笔还留着）
     return res;
+  },
+
+  // 打了一半没发出去的话：关 Zotero、换版本之前记进备份文件夹，下次打开还在原来那一篇
+  unsentPath() {
+    return this.hbPath().replace(/timer\.json$/, "unsent.json");
+  },
+  async keepUnsent() {
+    try {
+      if (this._unsentStuck) await this.takeUnsent(); // 启动时没读出来的那份还在原处：先读回来再写，不盖掉它
+      if (this._unsentStuck) return false;
+      const o = { ...(typeof RCChat === "undefined" ? {} : RCChat.stow()), hear: typeof RCListen === "undefined" ? [] : RCListen.stow() }, path = this.unsentPath();
+      if (!Object.values(o).some((x) => x.length)) await IOUtils.remove(path, { ignoreAbsent: true });
+      else {
+        await this.mkdir(this.backupDir());
+        await IOUtils.writeUTF8(path, JSON.stringify(o), { tmpPath: path + ".tmp" });
+      }
+      return true;
+    } catch (e) {
+      Zotero.logError(e);
+      return false;
+    }
+  },
+  async takeUnsent() {
+    try {
+      this._unsentStuck = true;
+      const o = await this.readKept(this.unsentPath());
+      this._unsentStuck = false;
+      if (!o) return;
+      if (typeof RCChat !== "undefined") RCChat.unstow(o);
+      if (typeof RCListen !== "undefined") {
+        for (const [id, text] of o.hear || []) RCListen.drafts.set(id, RCListen.draftText(text, RCListen.drafts.get(id)));
+        for (const b of RCListen.bodies) if (b._rl?.box) RCListen.typedBack(b._rl);
+      }
+      // 文件先不删：那篇还没打开，字还没真进输入框，这时断了电，下次还在。关的时候按那时剩下的重写，没有剩的才删
+    } catch (e) {
+      Zotero.logError(e);
+    }
   },
 
   /* 1.4（A7）：把还没存的都存一遍，返回每张卡是不是真存上了（子笔记和本机备份都存上、另存的冲突也存好了）。
@@ -7160,7 +7204,12 @@ var ReadingCard = {
   timer(item, card, action, n) {
     const d = card.data;
     const now = Date.now();
+    if (action === "first") { // 写第一句时替他开表；自己按过暂停的不替
+      if (card.paused) return;
+      action = "toggle";
+    }
     if (action === "toggle") {
+      card.paused = !!RCData.runningPass(d);
       if (RCData.runningPass(d)) {
         const was = RCData.runningPass(d);
         RCData.stop(d, now);
@@ -7182,6 +7231,7 @@ var ReadingCard = {
       this.stopOthers(card, now);
       RCData.start(d, d.pass, now);
     } else if (action === "reset") {
+      card.paused = false;
       RCData.reset(d, [1, 2, 3].includes(n) ? n : d.pass, now); // 清的是确认时说的那一遍
       if (this._pending.has(this.pendKey(item))) this.holdStop(item, card); // 1.4：清零以后，留着的那一笔跟着改，下次启动不会把清掉的补回来
     } else if (action === "keep") RCData.keepGap(d);
@@ -7278,6 +7328,8 @@ var ReadingCard = {
   beat() {
     this._beatAt = Date.now();
     this._hbQueue = (this._hbQueue || Promise.resolve()).then(async () => {
+      if (this._hbStuck) await this.readHeartbeat(); // 启动时没读出来：先读回来再写，不盖掉上次留下的用时
+      if (this._hbStuck) return;
       const run = this.running();
       const now = Date.now();
       let hb = { v: 1, running: false, beat: now };
@@ -7320,9 +7372,9 @@ var ReadingCard = {
 
   async readHeartbeat() {
     try {
-      const file = Zotero.File.pathToFile(this.hbPath());
-      if (!file.exists()) return;
-      const hb = JSON.parse(await Zotero.File.getContentsAsync(file.path));
+      this._hbStuck = true;
+      const hb = await this.readKept(this.hbPath());
+      this._hbStuck = false;
       if (hb && (hb.running || this.hbPendings(hb).length)) this._hb = hb;
     } catch (e) {
       Zotero.logError(e);
@@ -7547,18 +7599,38 @@ var ReadingCard = {
     return this._loading.get(item.id);
   },
 
-  async readBackup(item) {
-    try {
-      const file = Zotero.File.pathToFile(this.backupPath(item));
-      if (file.exists()) return JSON.parse(await Zotero.File.getContentsAsync(file.path));
-    } catch (e) {
-      Zotero.logError(e);
+  // 读一份存着的 JSON，没有这个文件是 null。有却读不出来（同步、杀毒软件正占着），隔一会儿再试两回；还不行、或者内容坏了，原件抄一份留在旁边（lost 告诉你在哪）才当作没有，后面写的不会把它盖掉。抄都抄不走就出错，不能当成空的
+  async readKept(path, lost) {
+    for (let k = 0; ; k++) {
+      try {
+        const file = Zotero.File.pathToFile(path);
+        return file.exists() ? JSON.parse(await Zotero.File.getContentsAsync(file.path)) : null;
+      } catch (e) {
+        if (k < 2) await Zotero.Promise.delay(150);
+        else {
+          Zotero.logError(e);
+          const to = path.replace(/\.json$/, `.读不出-${(await IOUtils.stat(path)).lastModified}.json`);
+          await IOUtils.copy(path, to);
+          const raw = await IOUtils.read(to); // 连抄下来的都打不开：还占着，照样报错，不当成坏的
+          let v = null;
+          try { v = JSON.parse(new TextDecoder().decode(raw)); } catch (e) {}
+          if (v) { // 抄下来的读得出来：刚才只是被占着，内容没坏
+            Zotero.File.removeIfExists(to).catch((e) => Zotero.logError(e));
+            return v;
+          }
+          lost?.(to);
+          return null;
+        }
+      }
     }
-    return null;
+  },
+  readBackup(item, lost) {
+    return this.readKept(this.backupPath(item), lost);
   },
 
   async read(item) {
-    await this.askStray(item);
+    await this.askStray(item, 150); // 网络盘连不上时，不让写好的卡干等
+    let lost = "";
     const notes = [];
     for (const nid of item.isRegularItem() ? await this.children(item, "notes") : []) {
       const note = Zotero.Items.get(nid);
@@ -7567,7 +7639,7 @@ var ReadingCard = {
       const raw = html && (note.hasTag(this.TAG) || /<!--rc-data:/.test(html)) ? RCData.fromNote(html) : null;
       if (raw) notes.push({ nid, key: note.key, added: note.dateAdded || "", raw });
     }
-    const backup = await this.readBackup(item);
+    const backup = await this.readBackup(item, (p) => (lost = p));
     // 合并过重复条目会有两条提问卡。这张卡写在哪一条里：1.9.4 起备份里记着编号；旧备份没记，内容和底稿一样的那条就是；都对不上，用改得晚的
     const sigOf = (x) => RCData.contentSig(RCData.normalize(x));
     const own = backup?.noteBase ? notes.find((x) => x.key === backup.noteKey) || notes.find((x) => sigOf(x.raw) === sigOf(backup.noteBase)) : null;
@@ -7593,7 +7665,7 @@ var ReadingCard = {
         RCData.safeMerge(local, fresh, RCData.absentFields(noteData));
         data = local;
         conflict = { fields: ["两台电脑分别改过这张卡"], raw: noteData };
-      } else if (!noteData.fromText && Number(noteData.updated) < Number(backup.noteBase.updated)) {
+      } else if (!noteData.fromText && Number(noteData.updated) < Number(backup.noteBase.updated) && !RCData.descends(nb, fresh)) { // 次数往前走了的是新的一版，只是那台电脑的时间慢
         // 1.4（A3）：子笔记比这台电脑上次写进去的那一版还旧（多半是恢复过数据库）：用本机备份；旧的子笔记另存一份，提示一句，再把子笔记修好
         data = backup;
         conflict = { fields: ["子笔记比本机备份旧"], raw: noteData, text: "子笔记比本机备份旧（可能恢复过数据库）：卡里用的是本机备份，旧的子笔记另存了一份，子笔记会按本机的修好。" };
@@ -7668,6 +7740,7 @@ var ReadingCard = {
     // 1.4（A12）：上次该写子笔记、没写成（只存在本机备份里）：补存
     const repair = !!(backup && backup.noteFailed && item.isRegularItem() && RCData.contentSig(card.data) !== card.noteSig);
     if (repair) card.repairNote = true;
+    if (lost) card.conflict = { fields: ["本机备份"], path: lost, text: `这张卡存在本机的备份读不出来，原件另存了一份。现在显示的是${lead ? "子笔记里的" : "一张空卡"}。` };
     this._cards.set(item.id, card);
     if (conflict) this.noteConflict(item, card, conflict.fields, conflict.raw, conflict.text);
     if (adoptConflict) this.noteConflict(item, card, adoptConflict.fields, adoptConflict.raw, adoptConflict.text);
@@ -7717,6 +7790,8 @@ var ReadingCard = {
         Zotero.logError(e);
         if (!card.dirtyAt) card.dirtyAt = Date.now();
         card.fails = (card.fails || 0) + 1;
+        card.failText = "这次没存上，点“再存一次”";
+        for (const v of this._views.get(item.id) || []) RCView.setSaved(v, card.failText, true);
         const delay = RC_RETRY[card.fails - 1];
         if (delay && !card.timer && this._alive)
           card.timer = RC_TIMER.setTimeout(() => {
@@ -7851,8 +7926,8 @@ var ReadingCard = {
     const part = blocked || (!wantNote && card.pendingConflicts?.length)
       ? (backupOK ? "已存在本机；另一台电脑的版本还没另存上，子笔记先不覆盖" : "这次没存上")
       : backupOK ? "已存在本机，子笔记没存上" : noteOK && wantNote ? "已存到子笔记，本机备份没存上" : "这次没存上";
-    const msg = part + (delay ? `，${delay / 1000} 秒后自动再试` : "，点“再存一次”");
-    for (const v of views) RCView.setSaved(v, msg, true);
+    card.failText = part + (delay ? `，${delay / 1000} 秒后自动再试` : "，点“再存一次”");
+    for (const v of views) RCView.setSaved(v, card.failText, true);
   },
 
   /* 1.4（A8）：这份快照（seqAt 之前记下的停表都在里面）存上了：那张卡留着的“停在这里”可以清了。比的是落盘的那份，不是内存里现在的 */
@@ -7941,7 +8016,7 @@ var ReadingCard = {
       conflicts = ["两台电脑分别改过这张卡"];
     } else if (!card.noteBase || (other && !RCData.descends(base, fresh))) {
       conflicts = RCData.safeMerge(d, fresh, RCData.absentFields(raw));
-    } else if (fresh.updated && Number(base.updated) && fresh.updated < Number(base.updated)) {
+    } else if (fresh.updated && Number(base.updated) && fresh.updated < Number(base.updated) && !RCData.descends(base, fresh)) {
       conflicts = RCData.safeMerge(d, fresh, RCData.absentFields(raw));
       if (conflicts.length) text = `同步来一份比这边旧的版本（${conflicts.slice(0, 3).join("、")}${conflicts.length > 3 ? " 等" : ""}两边不一样）：这边留着你现在的，那份另存了一份。`;
     } else conflicts = RCData.merge3(d, base, fresh, RCData.absentFields(raw));
@@ -8138,13 +8213,13 @@ var ReadingCard = {
     }
   },
   // 挑之前先问清楚：挂着好几份、里面有链接文件的，看看它们还在不在。放在网络盘上又连不上的，最多等一秒半
-  async askStray(item) {
+  async askStray(item, ms = 1500) {
     try {
       if (!item?.isRegularItem?.()) return;
       const l = (await this.children(item, "attachments")).map((id) => Zotero.Items.get(id)).filter((a) => a && !a.deleted && this.READ_KINDS.includes(this.kindOf(a)));
       const lost = l.every((a) => this.strayed(a) || a.fileExistsCached?.() === false); // 上回问的时候都不在：盘可能刚插回来，再问一遍
       const ask = l.length > 1 ? l.filter((a) => a.attachmentLinkMode === 2 && (lost || typeof a.fileExistsCached?.() !== "boolean") && a.getFilePath()) : [];
-      if (ask.length) await Promise.race([Promise.all(ask.map((a) => a.fileExists().catch(() => {}))), Zotero.Promise.delay(1500)]);
+      if (ask.length) await Promise.race([Promise.all(ask.map((a) => a.fileExists().catch(() => {}))), Zotero.Promise.delay(ms)]);
     } catch (e) {
       Zotero.logError(e);
     }
@@ -8827,7 +8902,9 @@ var ReadingCard = {
       }
       const list = [];
       for (const { parent, lead, notes: all } of groups.values()) {
-        const live = this._cards.get(parent.id), d = live ? live.data : RCData.normalize(lead.raw);
+        let live = this._cards.get(parent.id);
+        try { if (!live && (await this.readBackup(parent))?.noteFailed) live = await this.load(parent); } catch (e) { Zotero.logError(e); } // 子笔记上次没存上的，新的在本机备份里；备份读不出来就用子笔记，不耽误别的篇
+        const d = live ? live.data : RCData.normalize(lead.raw);
         if (!live) RCData.gather(d, lead, all); // 1.9.4：合并重复条目留下的另一条里多出来的，也导出
         list.push({ item: parent, d });
       }
@@ -8958,7 +9035,7 @@ var ReadingCard = {
         } catch (e) {
           continue;
         }
-        const recorded = new Set((await this.airLedger(att)).batches.flatMap((b) => b.anns.map((a) => a.key)));
+        const recorded = new Set((await this.airLedger(att).catch(() => ({ batches: [] }))).batches.flatMap((b) => b.anns.map((a) => a.key)));
         for (const a of anns) {
           if (!["highlight", "underline"].includes(a.annotationType)) continue;
           // 新旧版都有 AI指正 标签。改过标签的本机标注另按账上的 key 识别。
@@ -9713,12 +9790,28 @@ var ReadingCard = {
     const k = `${att.libraryID}_${att.key}`;
     this._airL = this._airL || new Map();
     if (this._airL.has(k)) return this._airL.get(k);
-    let L = null;
+    const busy = (this._airR = this._airR || new Map()); // 两处同时来读：共用一次，免得晚读完的顶掉已经记了新的那份
+    if (!busy.has(k)) busy.set(k, this.airRead(att, k).finally(() => busy.delete(k)));
+    return busy.get(k);
+  },
+  async airRead(att, k) {
+    const path = this.airLedgerPath(att);
+    let L = null, bad = "";
     try {
-      const p = this.airLedgerPath(att);
-      if (Zotero.File.pathToFile(p).exists()) L = JSON.parse(await Zotero.File.getContentsAsync(p));
+      L = await this.readKept(path, (to) => (bad = to));
+      if (bad) {
+        // 内容坏了，原件已经抄在旁边。以前标过哪些，只剩索引笔记还看得见：先摘掉标签留给你（不再改它、不收走），才当作没有这份账，新标的另起一条
+        const item = att.parentItem;
+        if (item && Zotero.Libraries.get(att.libraryID)?.editable !== false) for (const n of await this.airNotes(item)) {
+          n.removeTag(RCAir.INDEX_TAG);
+          await n.saveTx({ skipSelect: true }).catch((e) => { n.addTag(RCAir.INDEX_TAG); throw e; });
+        }
+        await Zotero.File.removeIfExists(path);
+        (this._airBad = this._airBad || new Set()).add((item || att).id); // 这时候卡多半还没画出来：画好以后由 airWarm 说一声
+      }
     } catch (e) {
       Zotero.logError(e);
+      throw new Error("以前标过哪些的记录这会儿读不出来，过一会儿再试"); // 不当成没标过：那样会盖掉账、收走索引笔记
     }
     if (!L || typeof L !== "object" || !Array.isArray(L.batches)) L = { v: 1, lib: att.libraryID, att: att.key, batches: [] };
     L.lib = att.libraryID;
@@ -10097,6 +10190,9 @@ var ReadingCard = {
     if (already.length) result.already = already;
     return result;
   },
+  async airNotes(item) {
+    return (await this.children(item, "notes")).map((id) => Zotero.Items.get(id)).filter((n) => n && !n.deleted && RCAir.isIndex(n));
+  },
   /* 索引子笔记：这篇几份 PDF 的账合起来，一篇一条（标签 AI指正索引，不用“提问卡”标签）。账上什么都没有了，就把笔记放进回收站。卡在 PDF 上（没有上级条目）时不建 */
   async airIndex(item) {
     if (!item.isRegularItem()) return { skipped: true };
@@ -10105,8 +10201,7 @@ var ReadingCard = {
       const L = await this.airLedger(a);
       if (L.batches.length) ledgers.push(L);
     }
-    const notes = (await this.children(item, "notes")).map((id) => Zotero.Items.get(id)).filter((n) => n && !n.deleted && n.hasTag(RCAir.INDEX_TAG));
-    let note = notes[0] || null;
+    let note = (await this.airNotes(item))[0] || null;
     if (!ledgers.length) {
       if (note) {
         note.deleted = true;
@@ -10164,7 +10259,9 @@ var ReadingCard = {
   },
   async airWarm(item) {
     try {
-      for (const a of this.airAtts(item)) await this.airLedger(a);
+      for (const a of this.airAtts(item)) await this.airLedger(a).catch(() => {});
+      const vs = [...(this._views.get(item.id) || [])];
+      if (vs.length && this._airBad?.delete(item.id)) for (const v of vs) RCView.status(v, "以前 AI 标过哪些的记录坏了，原件另外留着", true);
     } catch (e) {
       Zotero.logError(e);
     }
@@ -10214,14 +10311,11 @@ var ReadingCard = {
     if (Zotero.Libraries.get(item.libraryID)?.editable === false) return { ok: false, err: "这个文库只读，无法清除。" };
     const sum = { removed: 0, kept: 0, gone: 0 };
     const books = [];
-    for (const a of this.airAtts(item)) {
-      const L = await this.airLedger(a);
-      for (const b of L.batches) {
-        if (b.undone) continue;
-        const r = await this.airDrop(a, b);
-        for (const k of Object.keys(sum)) sum[k] += r[k];
-      }
-      books.push({ a, L });
+    for (const a of this.airAtts(item)) books.push({ a, L: await this.airLedger(a) }); // 几份账都读到了再动手
+    for (const { a, L } of books) for (const b of L.batches) {
+      if (b.undone) continue;
+      const r = await this.airDrop(a, b);
+      for (const k of Object.keys(sum)) sum[k] += r[k];
     }
     return { ok: true, ...sum, ...(await this.airTidy(item, books)) };
   },
@@ -10319,7 +10413,7 @@ var ReadingCard = {
         };
         const p = (this._airQ || Promise.resolve()).then(run, run);
         this._airQ = p.catch(() => {});
-        const r = await p;
+        const r = await p.catch((e) => { Zotero.logError(e); return { err: e?.message || String(e) }; });
         if (!r || !r.batch) {
           const mark = `${f.path}|${read.size}|${(r && r.err) || ""}`; // 同一个原因只说一次，下次打开再试
           if (!view.dead && !this._airBad.has(mark)) {
@@ -10418,7 +10512,10 @@ var ReadingCard = {
       if (typeof RCListen !== "undefined" && (!it || it.deleted || it.isNote?.())) RCListen.onNote(id, it);
       if (it && it.isAttachment && it.isAttachment() && it.parentItem) {
         if (this._views.get(it.id)?.size) this.rebind(it);
-        else if (this._cards.has(it.parentItemID)) this.adoptLate(it).catch((e) => Zotero.logError(e));
+        else {
+          if (typeof RCChat !== "undefined" && RCChat.thread(it.id)) RCChat.rehome(it.id, it.parentItemID); // 关了标签页才建的条目：对话也跟过去
+          if (this._cards.has(it.parentItemID)) this.adoptLate(it).catch((e) => Zotero.logError(e));
+        }
       }
       if (!it || !it.isAnnotation || !it.isAnnotation()) continue;
       if (event === "add" && it.annotationType === "image" && typeof RCFig !== "undefined")

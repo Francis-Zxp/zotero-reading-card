@@ -45,6 +45,7 @@ RCListen.LOOKS.land = (() => {
       const yours = kind === "hear" ? f.level : 0;
       mine += (yours - mine) * (1 - exp(-dt / (yours > mine ? 100 : 200)));
       for (acc += dt; acc >= STEP; acc -= STEP) { echo.put(loud); mic.put(mine); }
+      if (!g) return;
       const far = (j) => j / max(1, K - 1);
       const wide = mini ? 34 : h > 60 ? 74 : 54, fast = mini ? 0.13 : 0.17, sweep = kind === "think" || kind === "load" ? 0.5 - (f.still ? 0 : 0.42 * cos(f.t / 760)) : -1; // 等着的时候：一道光慢慢来回。动效关了就停在中间
       // 山脊上这一处多亮：离点多远，看的就是多早以前的声音

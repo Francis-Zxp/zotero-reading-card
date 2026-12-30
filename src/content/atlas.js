@@ -114,7 +114,7 @@ var RCAtlas = {
       const f = t.kind === "frame" ? frame : overview;
       if (f?.data) {
         t.fig = this.figOf(f, f.att);
-        if (f.previous?.data) t.undo.push({ redraw: JSON.stringify(f.previous) });
+        if (f.previous?.data) t.undo.push({ redraw: f.previous });
         if (Array.isArray(f.lessons)) t.lessons = f.lessons;
       }
       t.chosen = !!(o?.lastKind || overview || frame);
@@ -316,19 +316,14 @@ var RCAtlas = {
       T.busy = { since: Date.now(), lang: o.lang, ...(T.busy || {}), ...b };
       this.emit(T);
     };
-    const c = RCAI.cfg(), rev = RCAI.trev(), base = RCAI.norm(c.base), model = this.model(art);
-    // 中途换了服务就停下：这篇论文只发给开始时那个服务
-    const guard = () => {
-      const n = RCAI.cfg();
-      return !n.ok || !n.model || RCAI.trev() !== rev || RCAI.norm(n.base) !== base ? "文字模型的连接已更换。请再画一次。" : "";
-    };
+    const c = RCAI.cfg(), guard = RCAI.textGuard(c.base, "文字模型的连接已更换。请再画一次。"), model = this.model(art);
     T.err = T.note = "";
     T.just = false;
     step({ s: "read", at: !frame && again ? 1 : 0, audit: again, text: "读全文…", fresh: !!o.fresh, raw: o.fresh ? null : T.fig.data });
     let raw = null, lang = o.lang;
     try {
       // 读全文要几秒，这中间换了服务就停下，哪边都不发
-      const paper = await this.paper(item, T, () => stopped() || !!guard(), step, o.fresh, art).catch((e) => {
+      const paper = await this.paper(item, T, () => stopped() || !!guard(), step, o.fresh, art, RCAI.sees()).catch((e) => {
         if (stopped() || !guard()) throw e;
       });
       const source = T.text, opts = { model, run, guard, cap: c.max };
@@ -494,9 +489,9 @@ var RCAtlas = {
     return ms ? new Promise((r) => RC_TIMER.setTimeout(r, ms)) : Promise.resolve();
   },
   // 全文只读一次，留在内存里给“再改一版”和改字以后核对用（只留最近三篇）
-  async paper(item, T, stopped, step, fresh, art = T.kind === "frame" && T.fig?.data.look === "art") {
+  async paper(item, T, stopped, step, fresh, art = T.kind === "frame" && T.fig?.data.look === "art", see = false) {
     const src = this.src(T, fresh), read = T.latestRead = ++this.seq;
-    if (!T.text?.full || (art && T.text.cut) || (src && src.rcItem.id !== T.text.att)) {
+    if (!T.text?.full || (see && T.text.unreadImages) || (art && T.text.cut) || (src && src.rcItem.id !== T.text.att)) {
       let said = 0;
       // 插图要看全文，不能复用截短过的旧稿。其余任务仍按原来的上限读取。
       const reader = art ? Object.assign(Object.create(RCAI), { MAX_PAPER: Infinity }) : RCAI;
@@ -504,7 +499,7 @@ var RCAtlas = {
         if (Date.now() - said < 200 && i < n) return;
         said = Date.now();
         step({ text: `读全文，${i} / ${n} 页…` });
-      }, true);
+      }, see);
       if (p.err) throw Object.assign(new Error(p.err), { rcKind: "paper" });
       const pages = [];
       const source = p.source ?? p.text;
@@ -519,7 +514,7 @@ var RCAtlas = {
       if (stopped()) throw RCAI.err("stop");
       // 读旧图的后台任务可能晚于重画完成，不能把新 PDF 的缓存换回去。
       if (read !== T.latestRead) return p.text;
-      T.text = { full: p.text, pages, att: p.att.id, n: p.n, cut: p.cut };
+      T.text = { full: p.text, pages, att: p.att.id, n: p.n, cut: p.cut, unreadImages: !see && !!p.images };
       T.facts.pages = p.n;
       const old = [...this.tasks.values()].flatMap(t => [t, t.peer]).filter((x) => x !== T && x.text && !x.busy);
       for (const x of old.slice(0, Math.max(0, old.length - 2))) x.text = null;
@@ -676,7 +671,9 @@ var RCAtlas = {
   /* ---------- 自己动手改 ---------- */
   snap(T) {
     const { att, ...f } = T.fig;
-    return JSON.stringify(f);
+    // 只复制会被改写的数组和对象，截图这样的长字符串各版共用。
+    const copy = v => Array.isArray(v) ? v.map(copy) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)])) : v;
+    return copy(f);
   },
   // 上一版复用撤销记录。普通改字超过上限时，仍留着最近一次重画前的稿子。
   remember(T, redraw) {
@@ -862,7 +859,7 @@ var RCAtlas = {
     const i = previous ? T.undo.findLastIndex((x) => x.redraw) : T.undo.length - 1;
     if (i < 0) return;
     const s = T.undo.splice(i)[0];
-    T.fig = { ...JSON.parse(s.redraw || s), att: T.fig.att };
+    T.fig = { ...(s.redraw || s), att: T.fig.att };
     T.note = "";
     this.catchUp(T);
     this.emit(T);
@@ -893,8 +890,7 @@ var RCAtlas = {
     T.chosen = T.peer.chosen = true;
     const pack = (t) => {
       if (!t.fig) return undefined;
-      const old = this.previous(t);
-      return { ...t.fig, previous: old ? JSON.parse(old) : undefined, lessons: t.lessons.length ? t.lessons : undefined };
+      return { ...t.fig, previous: this.previous(t), lessons: t.lessons.length ? t.lessons : undefined };
     };
     const o = { schema: this.SCHEMA, lib: T.lib, key: T.key, who: this.who(item), title: item.getField("title"),
       ...pack(overview), frame: pack(frame), lastKind: this.tasks.get(T.id)?.kind || T.kind };
@@ -945,8 +941,8 @@ var RCAtlas = {
     this.emit(T);
     try {
       // 存的是点下去那一刻的图：图片、里面带的数据、版本号都用这一份。存的时候你又改了、撤销了，按钮会接着写“更新附件”
-      const now = this.snap(T), f = JSON.parse(now), rev = this.rev(T);
-      const name = this.NAMES[T.kind], line = AtlasCore.plain(T.kind === "frame" ? f.data.title : AtlasSpec.from(JSON.parse(now).data, { lang: f.lang }).spec.title); // from 会整理传进去的数据，给它另一份
+      const f = this.snap(T), rev = this.rev(T);
+      const name = this.NAMES[T.kind], line = AtlasCore.plain(T.kind === "frame" ? f.data.title : AtlasSpec.from(JSON.parse(JSON.stringify(f.data)), { lang: f.lang }).spec.title); // from 会整理传进去的数据，给它另一份
       const meta = { schema: this.SCHEMA, kind: T.kind, ...f };
       const png = await P.view.png({ scale: 3 });
       const bytes = this.pngPut(png, "rc-atlas", JSON.stringify(meta));
@@ -961,10 +957,15 @@ var RCAtlas = {
         att.attachmentSyncState = "to_upload";
         await att.saveTx({ skipSelect: true });
       } else {
-        const tmp = PathUtils.join(PathUtils.tempDir, Zotero.File.getValidFileName(`${this.who(item)} ${name}.png`));
-        await IOUtils.write(tmp, bytes);
-        att = await Zotero.Attachments.importFromFile({ file: tmp, parentItemID: item.id, title, contentType: "image/png", saveOptions: { skipSelect: true } });
-        await IOUtils.remove(tmp, { ignoreAbsent: true });
+        const dir = PathUtils.join(PathUtils.tempDir, `rc-atlas-${Date.now()}-${++this.seq}`);
+        await IOUtils.makeDirectory(dir, { ignoreExisting: false });
+        try {
+          const tmp = PathUtils.join(dir, Zotero.File.getValidFileName(`${this.who(item)} ${name}.png`));
+          await IOUtils.write(tmp, bytes);
+          att = await Zotero.Attachments.importFromFile({ file: tmp, parentItemID: item.id, title, contentType: "image/png", saveOptions: { skipSelect: true } });
+        } finally {
+          await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }).catch(e => Zotero.logError(e));
+        }
         att.addTag(name);
         await att.saveTx({ skipSelect: true });
       }
@@ -1118,9 +1119,20 @@ var RCAtlas = {
     if (r.reuse?.length) H.push("<h2>可以拿来用</h2>", "<ul>" + r.reuse.map((q) => `<li>${esc(q.k)}：${esc(q.what)}。${esc(q.how)}${link(q.page)}</li>`).join("") + "</ul>");
     const ev = r.items.filter((i) => i.nums.length || i.quote || bad(i) || own(i));
     if (ev.length) H.push("<h2>每一处的出处</h2>", "<ul>" + ev.map((i) => `<li>${esc(i.text || "这一处")}${i.nums.length ? "：" + esc(i.nums.join("、")) : ""}${link(i.page || (T.fig.checks || {})[i.path]?.page)}${i.quote ? `<br>“${esc(i.quote)}”` : ""}${bad(i) ? `<br><em>没对上：${esc(bad(i))}</em>` : own(i) ? `<br><em>${esc(own(i))}</em>` : ""}</li>`).join("") + "</ul>");
-    const no = r.items.filter(bad).length, my = r.items.filter(own).length;
     if (T.kind === "frame") H.push(`<p>摘句只能核对文字。箭头的方向和证据强弱请对照原文判断。</p>`);
-    else H.push(`<p>${T.fig.model ? "由 " + esc(T.fig.model) + " 读出，" : ""}图上的数字和原文对过${no ? `，有 ${no} 处没对上，用之前自己看一眼原文` : ""}${my ? `${no ? "；" : "，"}有 ${my} 处是你自己定的` : ""}${no ? "" : my ? "，其余都对得上" : "，都对得上"}。标题、说明里顺带写到的数，只查了论文里有没有；“导师会问”“可以拿来用”里的没有查。${orphan ? "读的那份 PDF 已经删掉了，所以页码没有做成链接。" : ""}</p>`);
+    else {
+      const { empty, checked, pending, partial, bad, good, kept } = AtlasAsk.review(r.items, T.fig.checks), no = bad.length, blank = !pages.length || T.noText || empty;
+      let result = "图上的数字和原文对过";
+      if (blank) result = "没有正文可核对";
+      else if (!checked) result = pending ? "还没和原文核对" : "没有可核对的数字或引文";
+      else {
+        if (pending || partial) result = "只核对了一部分";
+        if (no) result += `，有 ${no} 处没对上，用之前自己看一眼原文`;
+        if (kept) result += `${no ? "；" : "，"}有 ${kept} 处是你自己定的`;
+        if (!no && !pending && !partial && (!kept || good.length)) result += kept ? "，其余都对得上" : "，都对得上";
+      }
+      H.push(`<p>${T.fig.model ? "由 " + esc(T.fig.model) + " 读出，" : ""}${result}。${blank || !checked ? "" : "标题、说明里顺带写到的数，只查了论文里有没有；"}“导师会问”“可以拿来用”里的没有查。${orphan ? "读的那份 PDF 已经删掉了，所以页码没有做成链接。" : ""}</p>`);
+    }
     let note = T.fig.att && T.fig.att.note && Zotero.Items.getByLibraryAndKey(T.lib, T.fig.att.note);
     // 你在那条笔记里添过、改过：留着，另存一条
     const kept = !!note && !note.deleted && !!T.fig.att.noteSum && this.noteSum(note.getNote()) !== T.fig.att.noteSum;

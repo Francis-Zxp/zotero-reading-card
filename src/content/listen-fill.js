@@ -45,14 +45,17 @@ Object.assign(RCListen, {
       const it = Zotero.Items.get(att), doc = it && (await ReadingCard.airDoc(it, [], true));
       if (!doc) return null;
       try {
-        const pages = [];
-        for (let i = 0; i < doc.n && pages.length < 400; i++) {
+        const pages = [], tabs = new Map(); // 表一页一页先找好：留到后面一口气做，界面会顿一下
+        for (let i = 0; i < doc.n; i++) {
           beat();
           const P = doc.page(i) || (await doc.ensure(i)), text = P && RCAI.lineText(P);
-          if (text) pages.push({ i, label: RCAir.pageName(doc.pm, i), text });
+          if (text) { pages.push({ i, label: RCAir.pageName(doc.pm, i), text }); tabs.set(P, RCTables.find(P)); }
           if (i % 4 === 3) await Zotero.Promise.delay(0);
         }
-        const cuts = this.refs(pages.map((p) => p.text).join("\n")), hit = [], units = this.units(pages, doc.page, cuts, (P) => RCTables.find(P)), ix = new Map();
+        const rest = () => pages.length > 3 && Zotero.Promise.delay(0); // 短的一眨眼就好，不用让
+        await rest();
+        const cuts = this.refs(pages.map((p) => p.text).join("\n")), hit = [], units = this.units(pages, doc.page, cuts, (P) => tabs.get(P) || RCTables.find(P)), ix = new Map();
+        await rest();
         this.blocks(pages, hit, cuts);
         return { units, list: units.filter((u) => u.id), names: pages.map((p) => [p.i, String(p.label)]), heads: this.running(pages), skip: this.span(pages, hit), n: doc.n, junk: RCAI.garbled(pages.map((p) => p.text), cuts), tab: doc.opened !== "dup" && doc.opened ? doc.tabID : "", page: (i) => doc.page(i), at: (i) => ix.get(i) || ix.set(i, RCAir.index([doc.page(i)], false)).get(i) };
       } finally { if (doc.opened === "dup") ReadingCard.airUnopen({ tabID: doc.tabID, kind: "dup" }); else if (doc.opened) ReadingCard.airRest?.(doc.tabID); }
@@ -220,7 +223,6 @@ Object.assign(RCListen, {
     const F = this.fills.get(id);
     if (F) { // 侧栏先对着，这时又点了播放：后来的这一份也要有
       F.ask ||= ask;
-      F.had ||= F.heard();
       F.also.add(d);
       if (F.to) this.lend(d, F.d, F.to);
       return F;
@@ -231,8 +233,9 @@ Object.assign(RCListen, {
     if (!d.att || !(first || edited || (ask && kind !== "trans" && this.doubts(d) && !this.mute.has(id) && RCAI.ready() && this.checks()))) return null;
     if ((first || edited) && X?.until > Date.now()) return null;
     // 只为正在听的这一篇花钱：中途暂停、关了“模型核对”、关了播放、换了论文，还没发的就不发了；接着念，再接着问
-    const heard = () => this.player?.itemID === item.id && this.player.state !== "paused", more = () => this.checks() && ((J.had ||= heard()) ? heard() : true);
-    const J = { d, itemID: item.id, kind, ask, edited, since: Date.now(), stage: "local", also: new Set(), to: null, ac: null, heard, had: heard() }, still = () => !this.gone && this.fills.get(id) === J;
+    const guard = (this.player?.d.noteID === id && this.player.guard) || RCAI.textGuard();
+    const more = () => this.checks() && this.player?.itemID === item.id && this.player.d.noteID === id && this.runs(this.player) && !guard();
+    const J = { d, itemID: item.id, kind, ask, edited, since: Date.now(), stage: "local", also: new Set(), to: null, ac: null }, still = () => !this.gone && this.fills.get(id) === J;
     this.fills.set(id, J);
     let out = null, K = null, rest = false;
     J.local = (async () => {
@@ -280,7 +283,7 @@ Object.assign(RCListen, {
       if (r.bad) throw r.bad;
     }).catch((e) => Zotero.logError(e)).finally(() => {
       if (this.fills.get(id) === J) this.fills.delete(id);
-      if (rest && this.player?.d.noteID === id) this.player.filled = false; // 停在半路：接着念的时候接着问
+      if (rest && this.player?.d.noteID === id && !guard()) this.player.filled = false; // 暂停后接着问，换了连接就等下次播放
       this.emit(item.id);
     });
     return J;

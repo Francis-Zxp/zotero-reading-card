@@ -189,14 +189,23 @@ var RCSet = {
     const win = view.doc.defaultView;
     // 别处改了（卡片菜单换了交给 AI 的方式、研究题目……）：回到这个窗口时重画
     // 连接在卡片里换过了：这一页没有改到一半的字，就跟着换成新的
-    const onFocus = () => {
+    // 声音、听写在侧栏里换过了：展开着的那一块也照新的摆
+    const heard = () => (view.s.rVoice ? { voice: RCListen.voiceMark(), script: RCListen.earMark() } : {});
+    let was = heard();
+    const onBlur = () => (was = heard()), onFocus = (e) => {
       if (view.dead) return;
       if (view.s.base && view.s.rev !== RCAI.trev() && view.s.form === this.formKey(view)) this.fillText(view), this.fillVision(view);
+      if (e) { // 真的是回到这个窗口。这一页里正填着时叫的刷新，不动那一块
+        const k = view.s.open;
+        if (was[k] !== heard()[k]) this.fillListen(view, k);
+        onBlur();
+      }
       this.paint(view, true);
     };
     view.s.refresh = onFocus;
     win.addEventListener("focus", onFocus);
-    win.addEventListener("unload", () => win.removeEventListener("focus", onFocus), { once: true });
+    win.addEventListener("blur", onBlur);
+    win.addEventListener("unload", () => (win.removeEventListener("focus", onFocus), win.removeEventListener("blur", onBlur)), { once: true });
     if (RCAI.cfg().ok) ReadingCard.setPref("ai.ever", true); // 1.5.1 升级上来、已经连着的：也算“连上过”
     this.fillText(view);
     this.fillVision(view);
@@ -419,7 +428,7 @@ var RCSet = {
     const say = Object.assign((text, kind) => { line(text, kind); if (!view.dead && kind !== "run") this.paint(view, true); }, { el: line.el });
     Object.defineProperty(say, "by", { get: () => line.by });
     line("");
-    ed.replaceChildren(...(voice ? RCListen.voiceForm(view.doc, { S: (ed._S ||= {}), say, redraw: () => { const said = [line.el.textContent, line.el.dataset.k], { by } = line; RCListen.morph(ed, () => { this.fillListen(view, role); if (by === RCListen.engine()) line(...said); }); this.paint(view, true); } /* 正在合成、哪里没接通：重画以后还留着；是上一家的话就不留 */ }) : role === "face" ? RCListen.faceForm(view.doc, () => this.paintRows(view)) : RCListen.moreForm(view.doc, say)), line.el);
+    ed.replaceChildren(...(voice ? RCListen.voiceForm(view.doc, { S: (ed._S ||= {}), say, redraw: () => { const said = [line.el.textContent, line.el.dataset.k], { by } = line; RCListen.morph(ed, () => { this.fillListen(view, role); if (by === RCListen.engine()) line(...said); }); this.paint(view, true); } /* 正在合成、哪里没接通：重画以后还留着；是上一家的话就不留 */ }) : role === "face" ? RCListen.faceForm(view.doc) : RCListen.moreForm(view.doc, say)), line.el);
   },
 
   /* ---- 文字模型的编辑区 ---- */

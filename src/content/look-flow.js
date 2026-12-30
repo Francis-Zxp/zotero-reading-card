@@ -7,8 +7,7 @@ RCListen.LOOKS.flow = (() => {
     const { sin, cos, min, max, abs, sqrt } = Math, bands = new Float32Array(16), sum = [];
     let image, time = 0, energy = 0, spread = 0, twist = 0, speaker = 0, tint = TONES.rest.slice(), first = true;
     return (g, w, h, f, l) => {
-      const W = g.canvas.width, H = g.canvas.height, live = f.going, wait = ["think", "write", "load"].includes(f.kind), pair = !!f.who && (f.kind === "play" || f.kind === "pause"), who = f.who === "乙" ? 1 : 0;
-      if (!image || image.width !== W || image.height !== H) image = g.createImageData(W, H);
+      const live = f.going, wait = ["think", "write", "load"].includes(f.kind), pair = !!f.who && (f.kind === "play" || f.kind === "pause"), who = f.who === "乙" ? 1 : 0;
       const ease = f.still || first ? 1 : 1 - Math.exp(-f.dt / 72), to = f.kind === "rest" || f.kind === "err" ? 0.3 : f.kind === "pause" || f.kind === "done" ? 0.62 : wait ? 0.86 : 1, fold = wait ? 1 : 0, level = live ? f.level * f.gain : 0, color = TONES[f.kind] || TONES.rest;
       first = false;
       spread = mix(spread, to, ease);
@@ -19,6 +18,9 @@ RCListen.LOOKS.flow = (() => {
       let off = abs(spread - to) + abs(twist - fold) + abs(speaker - who) + energy;
       for (let j = 0; j < 3; j++) { off += abs(tint[j] - color[j]) / 400; tint[j] = mix(tint[j], color[j], ease); }
       for (let j = 0; j < 16; j++) bands[j] = mix(bands[j], live ? f.bands[j] * f.gain : 0, ease);
+      if (!g) return;
+      const W = g.canvas.width, H = g.canvas.height;
+      if (!image || image.width !== W || image.height !== H) image = g.createImageData(W, H);
       const t = time, px = image.data, k = W / w, amp = spread * (live ? 0.58 + 0.53 * sqrt(energy) : 1), sweep = ((t * 0.21 + 0.52) % 1.42) - 0.21, focus = 0.5 + 0.18 * sin(t * 0.84), two = mini && h > 56, cy = mini ? h - (two ? 7.5 : 8) : h / 2, radius = mini ? (two ? 4.3 : 5.4) : h * 0.34, soft = (mini ? 0.5 : 0.6) + 0.25 / k + (h > 80 ? 0.24 : 0), fadeX = mini ? 40 : 30, fadeY = mini ? 5 : 0.13 * h, room = mini ? 0 : h / 2 - 0.6 * fadeY, knee = 0.7 * room; // 字幕条里：贴着下沿走，字在它上面；折成两行时收矮一点
       px.fill(0);
       // 双人时先铺远处的薄带。换人说话，两条的明暗和宽窄交接

@@ -53,12 +53,13 @@ RCListen.LOOKS.star = (() => {
         else if (muse > 0.01) { const A = p.arm * (TAU / 3) + p.armR * 2.85 + think * 0.72 + p.bend, r = outR * (0.44 + p.armR * 0.56); x += (cx + Math.cos(A) * r - x) * muse; y += (cy + Math.sin(A) * r - y) * muse; o += (0.24 + (1 - p.armR * 0.58) * 0.68 - o) * muse; hot += ((p.armR < 0.2 ? 0.85 : 0) - hot) * muse; }
         if (!p.set || f.still) { p.x = x; p.y = y; p.o = o; p.hot = hot; p.set = true; }
         else { off = Math.max(off, Math.abs(x - p.x) * 0.03, Math.abs(o - p.o) * 0.4); p.x += (x - p.x) * follow; p.y += (y - p.y) * follow; p.o += (o - p.o) * follow; p.hot += (hot - p.hot) * follow; }
-        if (p.o < 0.03) continue;
+        if (!g || p.o < 0.03) continue;
         const id = (f.kind === "err" && u < 0.24 ? 900 : Math.round(p.hot * 6) * 20) + Math.round(p.o * 16);
         let path = bins.get(id);
         if (!path) bins.set(id, (path = []));
         path.push(p);
       }
+      if (!g) return;
       for (const [id, list] of bins) {
         const m = id >= 900 ? -1 : Math.floor(id / 20) / 6, o = Math.min(1, ((id >= 900 ? id - 900 : id % 20) / 16));
         g.fillStyle = m < 0 ? `rgba(255,95,86,${o})` : `rgba(${Math.round(244 + 11 * m)},${Math.round(242 - 104 * m)},${Math.round(238 - 177 * m)},${o})`;

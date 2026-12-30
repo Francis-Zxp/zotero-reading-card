@@ -156,26 +156,10 @@
   }
   function review(items, f, { active, open, dark, pick } = {}) {
     if (f.reading) return "<section><h3>正在读正文，核对数字和引文…</h3></section>";
-    const K = root.AtlasAsk, ck = f.checks || {}, bad = [], good = [], yours = [];
-    let nums = 0, missing = 0, quotes = 0, exact = 0, kept = 0, pending = 0, partial = false, empty = f.orphan || f.noText;
-    for (const it of items) {
-      const c = ck[it.path], quote = K.isQuote(K.clean(it.quote)), values = it.nums.flatMap(K.nums);
-      const ids = new Set(values.map(K.id));
-      values.push(...it.soft.flatMap(K.nums).filter((n) => !ids.has(K.id(n))));
-      if (!values.length && !quote && c?.s !== "look") continue;
-      if (c?.noText) { empty = true; continue; }
-      if (!c || c.wait || (c.s === "none" && !it.soft.length)) { pending++; continue; }
-      partial ||= !!c.partial;
-      nums += values.length;
-      missing += values.filter((n) => c.miss?.includes(n.s) || (c.signs ? c.signs.includes(K.id(n)) : c.odd?.includes(n.s))).length;
-      if (quote) { quotes++; if (!c.noq && !c.seen?.quote) exact++; }
-      if (c.s === "look") bad.push(it);
-      else if (c.own) { kept++; yours.push(it); }
-      else if (c.s === "ok") good.push(it);
-    }
+    const ck = f.checks || {}, { bad, good, yours, nums, missing, quotes, exact, kept, pending, partial, empty: noText, checked } = root.AtlasAsk.review(items, ck);
     const numeric = (i) => { const c = ck[i.path]; return !!(c.numeric || c.miss?.length || c.odd?.length); };
     bad.sort((a, b) => Number(numeric(b)) - Number(numeric(a)));
-    const checked = nums || quotes || bad.length || good.length, facts = [];
+    const empty = f.orphan || f.noText || noText, facts = [];
     if (empty) facts.push(checked ? "以下是上次的核对结果" : f.orphan ? "原来的 PDF 已删除" : "没有读到这份 PDF 的文字");
     if (partial) facts.push("只读到了部分正文");
     if (pending && !empty) facts.push(`还有 ${pending} 处没核对`);
@@ -795,6 +779,16 @@
     }
 
     /* ---------- 坞 ---------- */
+    // 想怎么改，打了一半的字：按哪篇的哪张图记着，来回切也还在。有字可发，发送键才变实
+    const wish = new Map(), wisher = () => { const s = st(); return s.item.key + "|" + s.kind; };
+    function wished(text) {
+      const i = $("input", dock), g = $(".go", dock);
+      if (!i) return;
+      if (text !== undefined) i.value = text;
+      wish.set(wisher(), i.value);
+      g.classList.toggle("solid", !!i.value.trim());
+      g.classList.toggle("soft", !i.value.trim());
+    }
     function dockbar() {
       const s = st(), b = s.busy;
       const say = view === "fig" && s.note ? String(s.note) : "";
@@ -820,6 +814,7 @@
         put(dock, b
           ? `<span class="ob">${orb(b.s)}</span><span class="say" role="status"></span><span class="sec"></span><button class="b soft go" data-do="stop" aria-label="停下" data-tip="停下">${ic.stop}</button>`
           : `<span class="ob">${orb("idle")}</span><input type="text" placeholder="${isArt(s) ? "想怎么改？比如：两组对调" : frame ? "想怎么改？比如：中介放中间" : "想怎么改？比如：换成韩文、去掉用时那一行"}"/>${s.previous ? '<button class="b text" data-do="previous">看上一版</button>' : ""}<button class="b soft" data-do="redraw">${frame ? "换画法或重画" : "重画"}</button><button class="b text mdl" data-do="model" data-tip="换一个模型画"><span></span>${ic.down}</button><button class="b soft go" data-do="revise" aria-label="改图" aria-keyshortcuts="Enter" data-tip="${isArt(s) ? "小改 1 次，整张重画 3 次" : frame ? "改图并核对（3 次请求）" : "改（1 次请求，动了数会再核对两次）"}">${ic.up}</button>`);
+        wished(wish.get(wisher()) || "");
       }
       const ball = $(".rc-orb", dock);
       if (b) {
@@ -853,7 +848,7 @@
     /* ---------- 图库、点子 ---------- */
     // 图库里的小图：滚到跟前才画，画成一张图片，几十张也不卡
     const thumbs = new Map();
-    let seer = null;
+    let seer = null, library = null;
     function lazy(figs) {
       seer?.disconnect();
       seer = new win.IntersectionObserver((list) => {
@@ -882,8 +877,8 @@
       const s = st(), v = view;
       if (v === "fig") return;
       if (v === "lib") {
-        const L = (await host.library()) || { figs: [], todo: [] };
-        if (dead || view !== v) return;
+        const list = library ||= host.library(), L = (await list) || { figs: [], todo: [] };
+        if (dead || view !== v || list !== library) return;
         const kinds = ["全部", ...new Set(L.figs.filter(f => f.overview).map(f => kindOf(f.overview.type)))];
         const hit = [];
         for (const paper of L.figs) {
@@ -930,6 +925,7 @@
       if (v === view) return;
       preview = null;
       view = v;
+      library = null;
       menu = word = "";
       filt = "全部";
       frameFilter = "";
@@ -941,10 +937,14 @@
       if (v === "fig") anim(stage, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: OUT });
     }
 
-    let was = "";
+    let was = "", busy, follow, counts;
     function paint() {
       if (dead) return;
       const s = st(), key = s.item.key + ":" + s.kind;
+      if (counts !== s.count) library = null; // 存好后 recount 会换掉整个对象，重画时张数可以不变
+      counts = s.count;
+      busy = !!s.busy;
+      follow = s.follow;
       if (key !== was) {
         // 换了一篇：上一篇选中的、展开的都不带过来
         was = key;
@@ -1020,7 +1020,7 @@
       guideSettings: () => (shut(), host.guideSettings()),
       stop: () => host.stop(), save: () => host.save(), copyuse: () => host.copyIdeas(word),
       previous: () => {
-        const s = st(), f = JSON.parse(s.previous);
+        const s = st(), f = JSON.parse(JSON.stringify(s.previous));
         preview = { item: s.item.key, kind: s.kind, key: s.previous, fig: { ...f, raw: f.data } };
         pick = "";
         $(".at-tip", stage)?.remove();
@@ -1035,10 +1035,8 @@
       },
       lesson: (b) => host.lesson(res.lessons[+b.dataset.n]),
       thin: () => {
-        const box = $("input", dock);
-        if (!box) return;
-        box.value = "只留最主要的 6 条关系，测量参数和分档写进格子的条目里";
-        box.focus();
+        wished("只留最主要的 6 条关系，测量参数和分档写进格子的条目里");
+        $("input", dock)?.focus();
       },
       take: (b) => { const x = st().fig.audit?.suggestions?.[+b.dataset.n]; if (x) host.set(x.path, x.to); },
       detail: (b) => {
@@ -1097,10 +1095,14 @@
         $(".at-fold", side)?.focus();
       },
       revise: () => {
-        const i = $("input", dock), v = i.value.trim();
+        const i = $("input", dock), v = i.value.trim(), k = wisher();
         if (!v) return i.focus();
-        i.value = "";
-        host.revise(v);
+        wished("");
+        Promise.resolve(host.revise(v)).then((ok) => { // 没改成（被拦下、停了、出错）：那句话放回去
+          if (ok || dead || wish.get(k)) return;
+          if (k === wisher()) wished(v);
+          wish.set(k, v);
+        });
       },
       pdf: (b) => {
         const it = res && res.items.find((i) => i.path === b.dataset.p);
@@ -1181,7 +1183,7 @@
       if (pick && hit(".at-stage")) choose("");
     };
     const onOver = (e) => {
-      if (pick || editing || preview || !res || st().busy) return;
+      if (pick || editing || preview || !res || busy) return;
       const g = e.target.closest && e.target.closest(".at-sheet [data-p]");
       mark(g ? g.getAttribute("data-p") : "");
     };
@@ -1206,11 +1208,7 @@
       if (!mod || (typing && /^[acvxyz]$/i.test(e.key))) e.stopPropagation();
     };
     const onInput = (e) => {
-      if (e.target.closest(".at-dock")) {
-        const v = !!e.target.value.trim(), g = $(".go", dock);
-        g.classList.toggle("solid", v);
-        g.classList.toggle("soft", !v);
-      }
+      if (e.target.closest(".at-dock")) wished();
       if (e.target.closest(".at-find input")) {
         word = e.target.value;
         const p = e.target.selectionStart;
@@ -1269,9 +1267,8 @@
       if (look) return;
       look = win.requestAnimationFrame(() => {
         look = 0;
-        const s = st();
         for (const o of $$(".rc-orb")) {
-          if (s.follow === false || calm() || !/^(idle|done)$/.test(o.dataset.s)) {
+          if (follow === false || calm() || !/^(idle|done)$/.test(o.dataset.s)) {
             o.style.removeProperty("--look-x");
             o.style.removeProperty("--look-y");
             continue;

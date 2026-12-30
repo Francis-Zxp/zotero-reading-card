@@ -238,6 +238,14 @@ var RCAI = {
   tbump() {
     this._trev = this.trev() + 1;
   },
+  // 中途换了服务或密钥就停下。只换同一连接的模型，原任务照常做完。
+  textGuard(url = this.cfg().base, message = "连接已更换，请重试。") {
+    const rev = this.trev(), base = this.norm(url);
+    return () => {
+      const c = this.cfg();
+      return !c.ok || !c.model || this.trev() !== rev || this.norm(c.base) !== base ? message : "";
+    };
+  },
   // 设置的提交一次只做一件：文字模型的保存、看图的保存、清掉看图，不交错（看图测试的结果在队里再核对一次）
   commit(fn) {
     const p = (this._cq || Promise.resolve()).then(fn, fn);
@@ -316,6 +324,8 @@ var RCAI = {
     return "";
   },
   // 流里回来的错误（HTTP 200，内容是 {"error":…}）：按说的话分一下类
+  // 有的服务报错时把密钥原样写回来：不显示，也不进日志
+  veil: (s, key) => (key?.length > 3 ? String(s).split(key).join("…") : String(s)),
   streamErr(msg) {
     const d = String(msg || "").replace(/\s+/g, " ").trim().slice(0, 160);
     const low = d.toLowerCase();
@@ -332,15 +342,15 @@ var RCAI = {
     e.status = status || 0;
     return e;
   },
-  httpErr(status, text) {
-    let msg = String(text || "").slice(0, 800);
+  httpErr(status, text, key) {
+    let msg = String(text || ""); // 整段解析完再截短：先截的话解析不成，密钥也认不出来
     let code = "";
     try {
       const j = JSON.parse(msg);
       code = j.error && (j.error.code || j.error.type) || "";
       msg = (j.error && (j.error.message || j.error.code || JSON.stringify(j.error))) || j.message || j.msg || msg;
     } catch (e) {}
-    msg = String(msg).replace(/\s+/g, " ").trim();
+    msg = this.veil(msg, key).replace(/\s+/g, " ").trim();
     if (/^<(?:!doctype|html|\?xml)/i.test(msg)) msg = ""; // 网页（服务器的错误页），不照搬
     msg = msg.slice(0, 160);
     const low = (code + " " + msg).toLowerCase();
@@ -436,7 +446,7 @@ var RCAI = {
           usage = false;
           continue;
         }
-        const bad = this.httpErr(res.status, t);
+        const bad = this.httpErr(res.status, t, key);
         // soft：能省就省的参数（边听边问先关掉思考）。服务不认，也去掉再发一次
         if (soft && res.status === 400 && !/^(?:ctx|money)$/.test(bad.rcKind)) {
           soft = null;
@@ -453,7 +463,7 @@ var RCAI = {
       }
       const ctype = String((res.headers && res.headers.get("content-type")) || "");
       const take = (j) => {
-        if (j && j.error) throw this.streamErr(j.error.message || j.error.code || JSON.stringify(j.error));
+        if (j && j.error) throw this.streamErr(this.veil(j.error.message || j.error.code || JSON.stringify(j.error), key));
         const ch = j && j.choices && j.choices[0];
         if (ch) {
           const d = ch.delta || ch.message || {};
@@ -487,14 +497,14 @@ var RCAI = {
         try {
           j = JSON.parse(t);
         } catch (e) {
-          throw this.err("api", 0, t.slice(0, 160));
+          throw this.err("api", 0, this.veil(t, key).slice(0, 160));
         }
         take(j);
       } else {
         const reader = res.body.getReader();
         const dec = new TD();
         let buf = "";
-        let done = false;
+        let done = false, broken = false;
         arm(o.first || this.FIRST, "first");
         while (!done) {
           let r;
@@ -520,6 +530,7 @@ var RCAI = {
             try {
               j = JSON.parse(p);
             } catch (e) {
+              if (p.startsWith("{") && !out.finish) broken = true; // 坏的是一段正文。写完以后才坏的（多半是用量那一段），不耽误
               continue;
             }
             take(j);
@@ -535,12 +546,12 @@ var RCAI = {
           if (value === "[DONE]") done = true;
           else {
             let j;
-            try { j = JSON.parse(value); } catch (e) {}
+            try { j = JSON.parse(value); } catch (e) { if (value.startsWith("{") && !out.finish) broken = true; }
             if (j) take(j);
           }
         }
         if (why) throw this.err(why, 0, "", Math.round((why === "idle" ? o.idle || this.IDLE : o.first || this.FIRST) / 1000));
-        if (!done && !out.finish) throw this.err("incomplete");
+        if (broken || (!done && !out.finish)) throw this.err("incomplete");
       }
     } catch (e) {
       if (e && e.rcKind) throw e;
@@ -551,6 +562,8 @@ var RCAI = {
       if (outer) outer.removeEventListener("abort", onAbort);
     }
     out.ms = Date.now() - t0;
+    if (/^(?:error|content_filter|insufficient_system_resource)$/i.test(out.finish)) throw this.err("incomplete"); // 服务自己说没写完：出错了、被拦下了、算力不够
+    if (/^max_(?:output_)?tokens$/i.test(out.finish)) out.finish = "length";
     if (!out.text.trim() && o.needText !== false) {
       const e = this.err("empty");
       e.partial = out;
@@ -570,16 +583,16 @@ var RCAI = {
     const clearT = this.fn("clearTimeout");
     const timer = setT(() => ac.abort(), o.timeout || 20000);
     if (o.signal) o.signal.addEventListener("abort", () => ac.abort());
-    let res;
+    let res, t = "";
     try {
       res = await fetchF(url, { headers: { Authorization: "Bearer " + key, Accept: "application/json" }, credentials: "omit", signal: ac.signal });
+      t = await res.text();
     } catch (e) {
-      throw this.err("net");
+      if (!res || res.ok) throw this.err("net");
     } finally {
       clearT(timer);
     }
-    const t = await res.text().catch(() => "");
-    if (!res.ok) throw this.httpErr(res.status, t);
+    if (!res.ok) throw this.httpErr(res.status, t, key);
     let j = null;
     try {
       j = JSON.parse(t);
@@ -708,8 +721,8 @@ var RCAI = {
     return bad > all / 2;
   },
   // see：图片表格也读。只在真的要发问时开，看发送范围时不调用看图模型。
-  async paper(item, body, stopped, on, see) {
-    const eyes = see && this.sees() ? { cfg: RCFig.snap(), model: RCFig.vmodel() } : null; // 读全文要一会儿：图只发给提问那一刻的看图服务
+  async paper(item, body, stopped, on, see, max = this.MAX_PAPER, keepTables = false) {
+    const eyes = see && this.sees() ? { cfg: RCFig.snap(), model: RCFig.vmodel(), rev: this.rev() } : null; // 读全文要一会儿：图只发给提问那一刻的看图服务
     const pdf = await ReadingCard.pdfFor(item, body);
     if (stopped && stopped()) throw this.err("stop");
     if (!pdf || !pdf.att) return { err: "这篇没有 PDF，或者文件不在这台电脑上。" };
@@ -725,15 +738,14 @@ var RCAI = {
     let next = null;
     try {
       for (let i = 0; i < doc.n; i++) {
+        if (i && i % 4 === 0) await Zotero.Promise.delay(0); // 长论文：读几页让界面喘口气
         if (stopped && stopped()) throw this.err("stop");
-        if (chars >= this.MAX_PAPER) { cut = true; break; }
+        if (chars >= max) { cut = true; break; }
         if (on) on(i + 1, doc.n);
         if (!doc.page(i)) await doc.ensure(i);
-        const P = doc.page(i);
-        if (!P) continue;
-        const raw = this.lineText(P);
-        if (!raw) continue;
-        const tables = typeof RCTables !== "undefined" ? RCTables.find(P) : [];
+        const P = doc.page(i), raw = P ? this.lineText(P) : "";
+        if (!raw) { next = null; continue; } // 隔着一页没有字的：后面那张表不接前面的表题
+        const tables = typeof RCTables !== "undefined" ? RCTables.find(P) : [], found = keepTables && [...tables]; // 讲解稿还要按表分句
         const top = next && !tables.some(t => t.label === next.label) && RCTables.top(P, next.caption);
         if (top) tables.unshift({ label: next.label, sure: false, lines: top.lines, loose: top });
         next = tables.find(t => t.next);
@@ -741,12 +753,12 @@ var RCAI = {
         for (const t of tables) if (t.image) images.push({ i, t, line: this.imageLine(t), shot: eyes && images.length < 12 && this.sees() && await RCFig.tableShot(pdf.att, doc, i, t).catch(e => Zotero.logError(e)) });
         const t = tables.length ? this.lineText(P, tables) : raw;
         const label = RCAir.pageName(doc.pm, i);
-        const limit = this.MAX_PAPER - chars;
+        const limit = max - chars;
         let part = t.slice(0, limit);
         // 不在表格的半个数字上截断。
         if (t.length > limit && tables.length && /\n\|[^\n]*$/.test(part)) part = part.slice(0, part.lastIndexOf("\n"));
         const original = part.length < t.length ? raw.slice(0, limit) : raw;
-        pages.push({ i, label, text: original });
+        pages.push({ i, label, text: original, ...(found ? { tables: found } : {}) });
         const header = `【PDF 第 ${i + 1} 页｜页码 ${label}】\n`;
         parts.push(header + part);
         originals.push(header + original);
@@ -810,13 +822,13 @@ var RCChat = {
           if (old && old !== v) RCChat.dismissMarks(old.turns?.at(-1));
           const a = (H.get(k) || []).filter((t) => t !== old && t !== v);
           if (old && old !== v && old.turns && old.turns.length) a.unshift(old);
-          if (a.length) H.set(k, a.filter((t, i) => i < 8 || RCChat.unsent(t))); // 还有没发的字的那几段多留着
+          if (a.length) H.set(k, a.filter((t, i) => i < 8 || RCChat.owes(t))); // 还有没发的字、没问成的话的那几段多留着
           else H.delete(k);
           super.delete(k);
           super.set(k, v);
           for (const [id, t] of this) {
             if (this.size <= 40) break; // 只有几十篇都问过 AI，才清掉最早那几篇的对话
-            if (id !== k && t.status !== "run" && !t.drawing && !t.planning && !t.marking && ![t, ...(H.get(id) || [])].some((x) => RCChat.unsent(x))) this.delete(id);
+            if (id !== k && t.status !== "run" && !t.drawing && !t.planning && !t.marking && ![t, ...(H.get(id) || [])].some((x) => RCChat.owes(x))) this.delete(id);
           }
           return this;
         }
@@ -849,6 +861,14 @@ var RCChat = {
       Zotero.logError(e);
       return { ok: false, err: "出错了：" + (e && e.message ? e.message : e) };
     });
+  },
+  // 写完了、还没存进笔记的回答（PDF 没有上级条目、文库只读、没写进去）：只在内存里，换了版本就没了
+  left: (t) => t.turns.some((x, i) => i >= t.saved && x.role === "ai" && x.status === "done"),
+  // 换版本要为它等，最多等一天：文库只读、你自己清掉了那条笔记的，永远也存不进去
+  unkept() {
+    const from = Date.now() - 864e5, wait = (t) => t.turns.some((x, i) => i >= t.saved && x.role === "ai" && x.status === "done" && x.t0 > from);
+    for (const [id, th] of this.threads()) if (wait(th) || this.history(id).some(wait)) return true;
+    return false;
   },
   thread(id) {
     return this.threads().get(id) || null;
@@ -937,7 +957,7 @@ var RCChat = {
     try {
       const item = Zotero.Items.get(itemID);
       const parent = item && (item.isRegularItem() ? item : item.parentItem);
-      const n = parent && parent.getNotes().map((id) => Zotero.Items.get(id)).find((x) => x && !x.deleted && x.hasTag("AI解答") && /^AI 解答/.test(x.getNoteTitle()));
+      const n = parent && parent.getNotes().map((id) => Zotero.Items.get(id)).find((x) => x && !x.deleted && x.hasTag("AI解答") && /^AI 解答｜/.test(x.getNoteTitle()));
       if (n) ReadingCard.openNoteWindow(n.id);
       else for (const v of this.views(itemID)) RCView.feed(v, "这篇还没有存下来的 AI 解答。", false, true);
     } catch (e) {
@@ -1957,7 +1977,8 @@ var RCChat = {
     } catch (e) {
       if (!c.live()) return;
       if (e.rcKind === "auth") c.report("密钥无效，请检查后重新粘贴。", "HTTP " + e.status);
-      else c.report(e.rcKind ? RCAI.err(e.rcKind, e.status).message : "连接没存好。请再试一次。");
+      else c.report(e.rcKind ? e.message : "连接没存好。请再试一次。");
+      if (e.rcKind === "model") c.model.hidden = false; // 挑的那个用不了：让你自己填
     } finally {
       if (c.live() && c.panel.dataset.result !== "ok") c.lock(false);
     }
@@ -2040,8 +2061,6 @@ var RCChat = {
     if (old && old.status === "run") this.stop(item.id, "换成了新任务");
     const body = view.body;
     const { model, base: url } = RCAI.cfg(), eyes = typeof RCFig === "undefined" ? null : RCFig.eyes?.();
-    const rev = RCAI.trev();
-    const base = RCAI.norm(url);
     const th = {
       id: (this._seq = (this._seq || 0) + 1),
       itemID: item.id,
@@ -2051,12 +2070,7 @@ var RCChat = {
       question,
       model,
       host: RCAI.host(url),
-      guard: () => {
-        const c = RCAI.cfg();
-        return !c.ok || !c.model || RCAI.trev() !== rev || RCAI.norm(c.base) !== base
-          ? "文字模型的连接已更换。请从 AI 菜单重新开始任务。"
-          : "";
-      },
+      guard: RCAI.textGuard(url, "文字模型的连接已更换。请从 AI 菜单重新开始任务。"),
       at: Date.now(),
       turns: [],
       msgs: [],
@@ -2166,7 +2180,7 @@ var RCChat = {
       check();
       if (!r?.text) return;
       q.looked = r.seen;
-      const more = (r.parts || [r.text]).filter((s) => !/^(?:（[^）]*）)?【[^】]*的表格】/.test(s) || !th.msgs.some((m) => typeof m.content === "string" && m.content.includes(s))).join("\n\n"); // 前面已经发过的表不再发一遍
+      const more = (r.parts || [r.text]).filter((s) => !/^(?:（[^）]*）)?【[^】]*的表格】/.test(s) || !th.msgs.some((m) => typeof m.content === "string" && m.content.includes(s.replace(/^（[^）]*）/, "")))).join("\n\n"); // 前面已经发过的表不再发一遍（正文里那份没有页码）
       if (!more) return;
       last.content += "\n\n" + more;
       if (q.task) q.sent += "\n\n" + more;
@@ -2243,7 +2257,7 @@ var RCChat = {
       check();
       // 附加要求和补问只用于发送，用户原话和对话历史保持不变。
       const messages = intent ? [...th.msgs.slice(0, -1),
-        { role: "user", content: (q.sent || q.text) + aside + "\n\n" + (locate ? this.LOCATE_PROMPT : this.MARK_PROMPT) +
+        { role: "user", content: th.msgs.at(-1).content + aside + "\n\n" + (locate ? this.LOCATE_PROMPT : this.MARK_PROMPT) +
           (context ? "\n本问沿用的对象见上一问（只取对象和配色）：" + JSON.stringify(context) : "") }] :
         aside && typeof th.msgs.at(-1)?.content === "string" ? [...th.msgs.slice(0, -1), { role: "user", content: th.msgs.at(-1).content + aside }] : th.msgs;
       const opts = {
@@ -3019,7 +3033,9 @@ var RCChat = {
   },
   // 追问某一条：输入框上面挂一张小签，发出去的话带上这一条
   followUp(view, x, th = this.thread(view.itemID)) {
-    if (th !== this.thread(view.itemID)) { // 正在看图时追问一条批注：先回到那次核对
+    const cur = this.thread(view.itemID);
+    if (th !== cur) { // 正在看图时追问一条批注：先回到那次核对
+      if (cur?.status === "run") return RCView.feed(view, "AI 正在回答。等它写完或先停止，再翻之前的对话。", false, true);
       th.by = this.who(view);
       this.threads().set(view.itemID, th);
     }
@@ -3091,16 +3107,19 @@ var RCChat = {
     }
     th.turns.push({ role: "me", text, ref: x ? this.refText(x) : "", sent, at: Date.now() });
     // “可以”“不用了”只在本机处理，不发出去：迟到的图片表格留给下一句真要发的
-    if (!local) {
-      this.mend(th);
-      th.carried = th.late?.length ? th.late.splice(0) : null;
-      if (th.carried) sent = "【论文里的图片表格，上一轮还没读完，补在这里】\n\n" + th.carried.join("\n\n") + "\n\n【我的问题】" + sent;
-    }
-    th.msgs.push({ role: "user", content: sent });
+    if (local) th.msgs.push({ role: "user", content: sent });
+    else this.addMsg(th, sent);
     this.clearSent(view, th, local ? "" : text);
     view._quote = null;
     if (!local && !view.chatWrap.classList.contains("open")) this.openChat(view);
     return this.ask(th);
+  },
+  // 要发的这一句接到消息后面：上一句没答完的先补齐，迟到的图片表格一起带上
+  addMsg(th, sent) {
+    this.mend(th);
+    th.carried = th.late?.length ? th.late.splice(0) : null;
+    if (th.carried) sent = "【论文里的图片表格，上一轮还没读完，补在这里】\n\n" + th.carried.join("\n\n") + "\n\n【我的问题】" + sent;
+    th.msgs.push({ role: "user", content: sent });
   },
   // 全文那一轮停了、出错了，一个字都没有
   firstBlank(th) {
@@ -3211,8 +3230,8 @@ var RCChat = {
     const p2 = (v) => String(v).padStart(2, "0");
     const dt = new Date(th.at);
     const when = `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())} ${p2(dt.getHours())}:${p2(dt.getMinutes())}`;
-    const H = [];
-    if (th.saved === 0) H.push(`<h2>${esc(th.title)} · ${esc(when)} · ${esc(th.model)}</h2>`);
+    const H = [], by = (this._noteBy ||= new Map());
+    if (th.saved === 0 || (by.has(parent.id) && by.get(parent.id) !== th)) H.push(`<h2>${esc(th.title)} · ${esc(when)} · ${esc(th.model)}</h2>`);
     for (const x of fresh) {
       if (x.role === "me") {
         if (x.task || x.fig) continue;
@@ -3234,7 +3253,7 @@ var RCChat = {
     }
     if (correctionHTML) H.push(correctionHTML);
     try {
-      const ours = (n) => n && n.isNote() && !n.deleted && n.parentItemID === parent.id && n.hasTag("AI解答") && /^AI 解答/.test(n.getNoteTitle());
+      const ours = (n) => n && n.isNote() && !n.deleted && n.parentItemID === parent.id && n.hasTag("AI解答") && /^AI 解答｜/.test(n.getNoteTitle()); // 你自己的“AI 解答整理”不往里写
       let note = th.noteID && Zotero.Items.exists(th.noteID) ? Zotero.Items.get(th.noteID) : null;
       if (!ours(note)) note = parent.getNotes().map((id) => Zotero.Items.get(id)).find(ours);
       if (!note) {
@@ -3251,6 +3270,7 @@ var RCChat = {
       await note.saveTx({ skipSelect: true });
       th.noteErr = "";
       th.noteID = note.id;
+      by.set(parent.id, th);
       th.saved = upto;
       th.noteSaved = Date.now();
     } catch (e) {
@@ -3509,16 +3529,32 @@ var RCChat = {
   unsent(th) {
     return !!th.pending || !!th.unsent || (this._drafts || []).some((e) => e.th === th && e.text.trim()); // 排着队的、没读成退回来的，也算
   },
-  // 打了一半、排着队、没发成的问题：[[哪一篇, 那句话]…]。自动更新等它们，换了版这些字就没了。删掉的条目不算
-  unsentAny() {
-    const out = (this._drafts || []).filter((x) => x.text.trim() && ReadingCard.alive(x.id)).map((x) => [x.id, x.text]);
-    // 问某一张图、写了一半的：跟着那张图走
-    for (const x of this._figDrafts || []) {
-      const ann = x.text.trim() && Zotero.Items.get(Number(String(x.key).split(":")[1])), it = ann && ReadingCard.alive(ann.id) && ReadingCard.target(ann.parentItem);
-      if (it && ReadingCard.alive(it.id)) out.push([it.id, x.text]);
+  got: (a) => a?.role === "ai" && (a.status === "done" || (a.status === "stop" && !!a.text?.trim())), // 答了一半你自己停下的也算答了
+  // 问了没得到回答（断网、没读成、正在答就关掉了）、后来也没问成、也没写进笔记的那几句
+  missed(th) {
+    const won = [this.thread(th.itemID), ...this.history(th.itemID)].flatMap((t) => (t?.turns || []).filter((q, i, a) => this.got(a[i + 1])));
+    return (th.turns || []).filter((q, i, a) => i >= (th.saved || 0) && q.role === "me" && q.text && !q.task && !q.fig && !this.got(a[i + 1]) && !won.some((w) => w.text === q.text && w.at > q.at));
+  },
+  owes(th) {
+    return this.unsent(th) || this.missed(th).length > 0;
+  },
+  // 没发出去的字，关 Zotero、换版本之前交出去：打了一半、排着队、没发成的跟着那一篇，问某一张图的跟着那张图
+  stow() {
+    const drafts = (this._drafts || []).map((x) => [x.id, x.text]), chat = [...drafts], has = ([, t]) => t.trim();
+    for (const [id, th] of this.threads()) for (const t of [th, ...this.history(id)]) chat.push([id, [t.pending, t.unsent].filter(Boolean).join("\n")]);
+    for (const [id, th] of this.threads()) {
+      // 框里的草稿可能在后面又添了几个字，开头一样就算有了；别处的整句一样才算
+      const kept = (q) => drafts.some(([i, s]) => i === id && `\n${s}`.includes("\n" + q.text)) || chat.some(([i, s]) => i === id && `\n${s}\n`.includes(`\n${q.text}\n`));
+      for (const q of [th, ...this.history(id)].flatMap((t) => this.missed(t)).sort((a, b) => a.at - b.at)) if (!kept(q)) chat.push([id, q.text]);
     }
-    for (const [id, th] of this.threads()) if (ReadingCard.alive(id)) for (const t of [th, ...this.history(id)]) if (t.pending || t.unsent) out.push([id, t.pending || t.unsent]);
-    return out;
+    return { chat: chat.filter(has), figs: (this._figDrafts || []).map((x) => [x.key, x.text]).filter(has) };
+  },
+  // 下次打开再放回去，谁先打开这一篇就给谁。一篇里有好几句的，放进同一个输入框
+  unstow({ chat = [], figs = [] }) {
+    const by = new Map();
+    for (const [id, text] of chat) by.set(id, [by.get(id), text].filter(Boolean).join("\n"));
+    this._drafts = [...(this._drafts || []), ...[...by].map(([id, text]) => ({ id, th: null, who: 0, text }))];
+    this._figDrafts = [...(this._figDrafts || []), ...figs.map(([key, text]) => ({ key, who: 0, text }))];
   },
   // 这几份里该给这张卡的是哪一份：自己写的；同一个窗口里关掉的那张卡写的；关掉的窗口写的
   ownDraft(view, all) {
@@ -3536,6 +3572,7 @@ var RCChat = {
   },
   takeDraft(view, th, opening) {
     const list = this._drafts || [], got = [];
+    if (opening) for (const e of list) if (!e.th && e.id !== view.itemID && Zotero.Items.get(e.id)?.parentItemID === view.itemID) e.id = view.itemID; // 上回写在单独的 PDF 上，后来给它建了条目
     for (const t of new Set(opening ? [th || null, null] : [th || null])) { // 还没有对话时写的，只在卡刚打开时接过来，不半路冒出来
       const e = this.ownDraft(view, list.filter((x) => x.id === view.itemID && x.th === t));
       if (e) got.push(e);
@@ -3548,8 +3585,9 @@ var RCChat = {
     const cur = this.thread(from), old = this.history(from), all = cur ? [cur, ...old] : old, there = this.thread(to);
     if (all.length && !all.some((t) => t.status === "run" || t.planning || t.drawing || t.marking)) {
       for (const t of all) t.itemID = to;
+      for (const t of [...all].reverse()) if (this.left(t)) this.saveNote(t).catch((e) => Zotero.logError(e)); // 单独的 PDF 没处存：现在有条目了，补上
       this.threads().delete(from);
-      if (there) ReadingCard._thHist.set(to, [...this.history(to), ...all].filter((t, i) => i < 8 || this.unsent(t))); // 条目名下已经有对话：这几段排在它后面，“之前的对话”里找得到
+      if (there) ReadingCard._thHist.set(to, [...this.history(to), ...all].filter((t, i) => i < 8 || this.owes(t))); // 条目名下已经有对话：这几段排在它后面，“之前的对话”里找得到
       else {
         for (const t of [...old].reverse()) this.threads().set(to, t);
         if (cur) this.threads().set(to, cur);
@@ -3903,6 +3941,7 @@ var RCChat = {
         if (!q || !view.ask || view.dead || view.ask.value || !cur || !cur.fig || cur.fig.src !== src || cur.status !== "done") return;
         view.ask.value = q;
         RCView.grow(view.ask);
+        this.keepDraft(view, cur);
         this.paintSend && this.paintSend(view);
       });
     }
@@ -4111,7 +4150,17 @@ var RCChat = {
       return i >= 0 && text.indexOf(s, i + 1) < 0 ? { from: i, to: i + s.length } : null;
     };
     const kind = this.kindOf(x);
-    if (kind === "err") return x.swap ? once(x.swap.from) : null;
+    if (kind === "err") {
+      if (x.loose) return null;
+      const s = x.swap?.from, at = once(s);
+      if (!at) return null;
+      // 只对上半个数、半个词的不算：115、1.15、−15、“1 500”（中间是不换行的空格）、1.5e-15 里的 15 或 500，category 里的 cat。“10-15”“15.”里的 15 是完整的
+      const left = text.slice(0, at.from), right = text.slice(at.to), num = /\p{Nd}(?:[.．,\u00a0\u2009\u202f]|[eE][+−-]?)?$|(?:^|[^\p{Script=Latin}\p{Nd}])[.．+＋−±－-]$/u, abc = "\\p{Script=Latin}";
+      if (/^[.．]?\p{Nd}/u.test(s) && num.test(left)) return null;
+      if (/\p{Nd}$/u.test(s) && /^(?:[.．,\u00a0\u2009\u202f]|[eE][+−-]?)?\p{Nd}/u.test(right)) return null;
+      if (new RegExp("^" + abc, "u").test(s) && new RegExp(abc + "$", "u").test(left)) return null;
+      return new RegExp(abc + "$", "u").test(s) && new RegExp("^" + abc, "u").test(right) ? null : at;
+    }
     if (kind !== "wait") return null;
     const said = x.issue + "\n" + x.fix;
     const words = [...said.matchAll(/[“「『]([^”」』\n]{1,16})[”」』]/g)].map((m) => m[1]);
@@ -4186,6 +4235,7 @@ var RCChat = {
     view._fixFold = null;
     (th.handled ||= {})[x.id] = { ...h, key: x.q, at: Date.now() };
     if (h.after) {
+      for (const y of this.fixItems(th)) if (y !== x && y.q === x.q && y.swap && !th.handled[y.id]?.after && !this.spot(h.before, y)) y.loose = true; // 有两处一样、分不清是哪一处的：改掉其中一处以后，剩下那处也不一定就是它
       th.answers = { ...th.answers, [x.q]: RCData.sig(h.after) }; // 同一问里别的批注还算数
       this.write(view, x.q, h.after);
     }
@@ -4497,7 +4547,7 @@ var RCChat = {
       const n = parent
         .getNotes()
         .map((id) => Zotero.Items.get(id))
-        .find((x) => x && !x.deleted && x.hasTag(RCAir.INDEX_TAG));
+        .find((x) => x && !x.deleted && RCAir.isIndex(x));
       if (n) ReadingCard.openNoteWindow(n.id);
     } catch (e) {
       Zotero.logError(e);
@@ -4528,7 +4578,7 @@ var RCChat = {
         // 保留旧回答和输入框里的草稿。首问的全文已经在历史里了。
         const sent = q.ref ? q.sent : q.text;
         th.turns.push({ role: "me", text: q.text, ref: q.ref, sent, at: Date.now() });
-        th.msgs.push({ role: "user", content: sent });
+        this.addMsg(th, sent);
         view._pin = th.id;
         this.ask(th);
       });
@@ -4633,7 +4683,9 @@ var RCChat = {
     const doc = view.doc;
     const T = (t) => this.phraseNodes(doc, t);
     // **粗体**、`代码`、页码（第 102 页、p.102、pp. 102–103）
-    const re = /\*\*([^*]+)\*\*|`([^`]+)`|(第\s*(\d{1,4})\s*页|pp?\.\s*(\d{1,4})(?:\s*[-–]\s*\d{1,4})?)/g;
+    const labels = th?.pages && /第|p\./.test(text) ? [...th.pages.map((p) => p.label), ...(th.more?.keys() || [])].filter((x) => x && !/^\d{1,4}$/.test(x)) : [];
+    const page = [...labels.sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "\\d{1,4}"].join("|");
+    const re = new RegExp("\\*\\*([^*\\n]+)\\*\\*|`([^`]+)`|(第\\s*(" + page + ")\\s*页|pp?\\.\\s*(" + page + ")(?![a-zA-Z0-9])(?:\\s*[-–]\\s*(?:" + page + ")(?![a-zA-Z0-9]))?)", "g");
     let at = 0;
     let m;
     const s = String(text);
@@ -4642,8 +4694,9 @@ var RCChat = {
       if (m[1]) el.append(this.inline(view, RCView.el(doc, "b"), m[1], th));
       else if (m[2]) el.append(RCView.el(doc, "code", { text: m[2] }));
       else {
-        const label = m[4] || m[5];
-        const has = th && (th.pages.some((p) => p.label === label) || th.more?.has(label));
+        // “PDF 第 3 页”数的是 PDF 的页，不是印着的页码
+        const label = (m[4] && /PDF\s*$/i.test(s.slice(0, m.index)) && th?.pages?.find((p) => p.i === m[4] - 1)?.label) || m[4] || m[5];
+        const has = th?.pages?.some((p) => p.label === label) || th?.more?.has(label);
         if (has) {
           const link = RCView.el(doc, "span", { class: "rc-pgl", "data-page": label, role: "link", tabindex: "0", text: m[3], title: `看第 ${label} 页的原句`, onclick: () => Promise.resolve(typeof RCCite === "undefined" ? this.goPage(view, label, th) : RCCite.open(view, th, link, label)).catch((e) => Zotero.logError(e)), onkeydown: (e) => {
             if (e.key === "Enter") {
@@ -4758,7 +4811,7 @@ var RCChat = {
   // 存进笔记用的 HTML（同样的几种块）
   mdHTML(text) {
     const esc = (s) => RCAir.esc(String(s || ""));
-    const inl = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\n/g, "<br>");
+    const inl = (s) => esc(s).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\n/g, "<br>");
     return this.blocks(text)
       .map((b) => {
         if (b.k === "h") return `<h3>${inl(b.text)}</h3>`;

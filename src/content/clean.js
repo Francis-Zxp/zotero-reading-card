@@ -69,7 +69,8 @@ var RCClean = {
     // 提问卡自己的笔记和冲突副本必须留在条目下，不能放进回收站。
     if (n.hasTag?.(ReadingCard.TAG) || ReadingCard.ownsNote?.(item, n)) return false;
     const tags = this.noteTags(), figs = new Set(ReadingCard.ATLAS);
-    for (const tag of tags) if (n.hasTag?.(tag) && (!figs.has(tag) || this.drawn(n.getNote?.()))) return true;
+    // “AI解答”这个标签你自己的笔记也可能有：标题是插件写的才算
+    for (const tag of tags) if (n.hasTag?.(tag) && (tag === RCAir.INDEX_TAG ? RCAir.isIndex(n) : tag === "AI解答" ? /^AI 解答｜/.test(n.getNoteTitle()) : !figs.has(tag) || this.drawn(n.getNote?.()))) return true;
     return false;
   },
 
@@ -101,6 +102,7 @@ var RCClean = {
       task: th.task || "",
       title: th.title || "",
       cite: th.cite || "",
+      more: th.more && [...th.more], // 看图时补读的那几页：回答里的页码靠它点得开
       model: th.model || "",
       host: th.host || "",
       at: th.at || 0,
@@ -127,11 +129,12 @@ var RCClean = {
     };
   },
 
-  restoreThread(raw) {
-    const th = this.clone(raw);
+  restoreThread(raw, connection) {
+    const th = Object.assign(this.clone(raw), connection);
     th.id = RCChat._seq = (RCChat._seq || 0) + 1; // 每段对话一个新编号，两段恢复的不会互相顶
     if (th.fig?.png) th.fig.bytes = Uint8Array.from(RCAI.win().atob(th.fig.png), (c) => c.charCodeAt(0));
     if (th.fig) delete th.fig.png;
+    if (th.more) th.more = new Map(th.more);
     if (th.attID) th.att = Zotero.Items.get(th.attID) || null;
     if (th.fig?.src?.annKey && th.fig.src.annLib) {
       th.fig.src.ann = Zotero.Items.getByLibraryAndKey(th.fig.src.annLib, th.fig.src.annKey) || th.fig.src;
@@ -434,6 +437,11 @@ var RCClean = {
         }
       }
 
+      const hist = D.histThreads.filter((t) => t !== D.curThread);
+      const asks = new Map();
+      if (chosen.includes("chat")) for (const v of ReadingCard._views?.get(item.id) || []) {
+        asks.set(v, { text: v.ask?.value, prev: v._prevAsk, key: v._figDraftKey });
+      }
       const snap = {
         v: 1,
         at: now,
@@ -449,9 +457,9 @@ var RCClean = {
         },
         chat: {
           cur: this.serializeThread(D.curThread),
-          hist: D.histThreads.filter((t) => t !== D.curThread).map((t) => this.serializeThread(t)),
-          drafts: typeof RCChat !== "undefined" ? this.clone((RCChat._drafts || []).filter((e) => e.id === item.id).map((e) => ({ id: e.id, text: e.text, at: e.th?.at || 0, task: e.th?.task || "" }))) : [],
-          figDrafts: typeof RCChat !== "undefined" ? this.clone((RCChat._figDrafts || []).filter((e) => D.figAnnIDs.has(Number(String(e.key).split(":")[1]))).map((e) => ({ key: e.key, text: e.text }))) : [],
+          hist: hist.map((t) => this.serializeThread(t)),
+          drafts: typeof RCChat !== "undefined" ? (RCChat._drafts || []).filter((e) => e.id === item.id).map((e) => ({ id: e.id, who: e.who, text: e.text, at: e.th?.at || 0, task: e.th?.task || "" })) : [],
+          figDrafts: typeof RCChat !== "undefined" ? (RCChat._figDrafts || []).filter((e) => D.figAnnIDs.has(Number(String(e.key).split(":")[1]))).map((e) => ({ key: e.key, who: e.who, text: e.text })) : [],
           patches: patchSnapshots,
         },
         highlights: {
@@ -475,6 +483,8 @@ var RCClean = {
         },
       };
 
+      // 写备份的这会儿，另一个窗口里又写了字、又问了一句：备份里没有，就不能清
+      const sum = () => { const t = typeof RCChat !== "undefined" && RCChat.thread(item.id); return JSON.stringify([d.f, d.qs, d.ok, t?.id, t?.turns?.length]); }, was = sum();
       const file = PathUtils.join(this.dir(), `${item.libraryID}_${item.key}_${now}_${Math.random().toString(36).slice(2, 6)}.json`);
       try {
         await IOUtils.makeDirectory(this.dir(), { createAncestors: true, ignoreExisting: true });
@@ -484,6 +494,7 @@ var RCClean = {
         this.notify(item.id, "备份没写进磁盘，什么都没删：" + (e?.message || e), true);
         return { ok: false, err: "备份没写进磁盘，什么都没删" };
       }
+      if (sum() !== was) return { ok: false, err: "备份的时候这篇又写了新的，什么都没删。再清理一次就行" };
 
       // 备份已落盘，再按勾选执行清理。
       const pickSet = new Set(chosen);
@@ -547,6 +558,7 @@ var RCClean = {
         cardDirty = true;
       }
 
+      if (clearedPasses || pickSet.has("time")) info.card.paused = false; // 是清理让表停的，不算你按了暂停
       if (cardDirty) {
         RCData.setMeta(d, { wiped: { ...d.f.meta?.wiped, ...wiped } }, now);
         d.updated = now;
@@ -558,6 +570,8 @@ var RCClean = {
 
       if (pickSet.has("chat")) {
         done.push("chat");
+        // 连接只留在十分钟的撤销记录里，顺序和备份里的对话相同
+        undoInfo.connections = [D.curThread, ...hist].map((t) => t && ({ guard: t.guard, opts: t.opts, vsee: t.vsee, rev: t.rev }));
         if (typeof RCFig !== "undefined" && RCFig._saving) {
           try {
             await RCFig._saving;
@@ -566,22 +580,33 @@ var RCClean = {
         if (typeof RCChat !== "undefined") {
           RCChat.threads().delete(item.id);
           ReadingCard._thHist?.delete(item.id);
-          if (Array.isArray(RCChat._drafts)) RCChat._drafts = RCChat._drafts.filter((e) => e.id !== item.id);
+          if (Array.isArray(RCChat._drafts)) RCChat._drafts = RCChat._drafts.filter((e) => {
+            if (e.id !== item.id) return true;
+            if (snap.chat.drafts.some((d) => d.who === e.who && d.at === (e.th?.at || 0) && d.task === (e.th?.task || "") && d.text === e.text)) return false;
+            e.th = null; // 对话清掉了，新写的字跟着这篇走
+            return true;
+          });
           for (const v of ReadingCard._views?.get(item.id) || []) {
             if (v.dead) continue;
-            v._prevAsk = ""; // 先扔掉：收确认框时会把它放回输入框，又当草稿存一遍
-            if (v._submitFig) RCChat.tray(v, null);
-            v._quote = null;
-            v._free = null;
-            if (v.ask) {
+            const was = asks.get(v), same = was && was.text === v.ask?.value && was.key === v._figDraftKey;
+            v._draftThread = null; // 草稿已跟到这篇，重画时别再从旧对话搬一遍
+            if (was && was.prev === v._prevAsk) v._prevAsk = "";
+            if (v._submitFig) {
+              if (same) {
+                snap.chat.figDrafts.push({ key: was.key, who: v._who, text: was.text });
+                RCChat.tray(v, null);
+              } else v._trayThread = null;
+            } else if (same && v.ask) {
               v.ask.value = "";
               RCView.grow(v.ask);
             }
+            v._quote = null;
+            v._free = null;
             if (RCChat.drawerOpen?.(v)) RCChat.closeChat(v);
             if (v._pdf && typeof RCFig !== "undefined") RCFig.clearPDF(v);
           }
           // 收确认框时会把没发的字存回来：收完了再清
-          if (Array.isArray(RCChat._figDrafts)) RCChat._figDrafts = RCChat._figDrafts.filter((e) => !D.figAnnIDs.has(Number(String(e.key).split(":")[1])));
+          if (Array.isArray(RCChat._figDrafts)) RCChat._figDrafts = RCChat._figDrafts.filter((e) => !snap.chat.figDrafts.some((d) => d.who === e.who && d.key === e.key && d.text === e.text));
           RCChat.emit(item.id, true);
         }
         for (const p of patchSnapshots) await IOUtils.remove(p.path, { ignoreAbsent: true });
@@ -596,10 +621,11 @@ var RCClean = {
           if (!entry) continue;
           const L = entry.L;
           const edited = entry.editedKeys;
-          // 只留用户改动过的记录，避免清掉 AI 标注后账本还显示“可撤销/清除”。
+          // 只留用户改动过的记录，避免清掉 AI 标注后账本还显示“可撤销/清除”。本来就没画过的（待核实、读对）不是高亮，跟着笔记走
           L.batches = (L.batches || []).filter((b) => {
+            const drew = !!b.anns?.length;
             b.anns = (b.anns || []).filter((a) => edited.has(a.key));
-            return b.anns.length > 0;
+            return b.anns.length > 0 || (!drew && !pickSet.has("notes"));
           });
           await ReadingCard.airSaveLedger(att, L);
         }
@@ -658,7 +684,7 @@ var RCClean = {
       const names = chosen.map((id) => rowMap.get(id).name.replace("（字留着）", ""));
       const label = chosen.length === info.rows.length ? "这一篇的全部内容" : names.length > 3 ? names.slice(0, 2).join("、") + "等 " + names.length + " 样" : names.join("、");
       this.prune();
-      this.rememberUndo(item, { file, label, picks: chosen, back });
+      this.rememberUndo(item, { ...undoInfo, label, picks: chosen });
       return { ok: true, file, label, picks: chosen };
     } catch (e) {
       Zotero.logError(e);
@@ -683,6 +709,8 @@ var RCClean = {
       file: info.file,
       label: info.label,
       picks: info.picks,
+      connections: info.connections,
+      times: new Set(),
       back: info.back || [], // 内存里的对话跟着改过的几处，撤销时改回去
       timer: RC_TIMER.setTimeout(() => {
         if (this._undo.get(item.id) === rec) {
@@ -728,13 +756,14 @@ var RCClean = {
         return { ok: false, err: "备份读不出来，没能撤销" };
       }
 
-      const pickSet = new Set(rec.picks || snap.picks);
+      const pickSet = new Set(rec.picks);
+      const got = (...ids) => { rec.picks = rec.picks.filter((id) => !ids.includes(id)); }; // 拿回来一样划掉一样：后面哪一步没成、再撤一次，只做剩下的
       const card = await ReadingCard.load(item);
       const d = card.data;
       const old = snap.card?.data;
       const now = Date.now();
       let cardDirty = false;
-      let kept = 0; // 清完以后又写了字的几问：新写的留着，旧的还在备份里
+      const kept = (rec.kept ||= []); // 清完以后又写了字的几问：新写的留着，旧的还在备份里
 
       if (old) {
         const meta = RCData.meta(d);
@@ -751,7 +780,7 @@ var RCClean = {
           const fields = RC_PASSES[n - 1].fields;
           for (const k of fields) {
             if (d.f[k].src?.trim() || d.f[k].mine?.trim() || (k === "q7" && d.f.q7.choice?.length)) {
-              kept++;
+              kept.push(k);
               continue;
             }
             d.f[k].src = old.f?.[k]?.src || "";
@@ -763,15 +792,15 @@ var RCClean = {
             else delete okSig[k];
             if (oldMeta.na[k]) na[k] = true;
             else delete na[k];
-            if (old.f?.ai?.q?.[k]) {
+            if (old.f?.ai?.q?.[k] && !freshAI?.q?.[k]) { // 清完以后又贴了新终稿：新的留着
               if (!d.f.ai || typeof d.f.ai !== "object") d.f.ai = { at: now, note: "", q: {} };
               d.f.ai.q = d.f.ai.q || {};
               d.f.ai.q[k] = old.f.ai.q[k];
             }
             for (const [uk, uv] of Object.entries(old.used || {})) if (uv === k) d.used[uk] = uv;
           }
-          this.addTime(d, old, n);
-          doneAt = kept ? 0 : oldMeta.doneAt || doneAt;
+          this.addTime(d, old, n, rec);
+          doneAt = kept.length ? 0 : oldMeta.doneAt || doneAt;
           cardDirty = true;
         }
 
@@ -780,6 +809,7 @@ var RCClean = {
             // 清完以后又存过新终稿：新的留着，只补它没写的几问
             const fresh = freshAI ? d.f.ai : null;
             d.f.ai = this.clone(old.f.ai);
+            for (const k of kept) delete d.f.ai.q?.[k]; // 你又写了新答案的那几问，旧终稿不跟回来
             if (fresh) d.f.ai = { ...d.f.ai, ...fresh, at: now, note: freshAI.note || d.f.ai.note || "", q: { ...d.f.ai.q, ...freshAI.q } };
           }
           else if (d.f.ai) d.f.ai.at = now;
@@ -787,7 +817,7 @@ var RCClean = {
         }
 
         if (pickSet.has("time")) {
-          for (const n of [1, 2, 3]) if (!pickSet.has("p" + n)) this.addTime(d, old, n);
+          for (const n of [1, 2, 3]) if (!pickSet.has("p" + n)) this.addTime(d, old, n, rec);
           cardDirty = true;
         }
 
@@ -814,6 +844,7 @@ var RCClean = {
             v.settled = {};
           }
           ReadingCard.schedule(item, { structural: true });
+          got("p1", "p2", "p3", "time", "doubts");
           await ReadingCard.flush(item);
           ReadingCard.sync(item.id, null);
           ReadingCard.beat();
@@ -821,13 +852,21 @@ var RCClean = {
       }
 
       if (pickSet.has("chat") && snap.chat) {
-        for (const p of snap.chat.patches || []) {
-          await IOUtils.makeDirectory(ReadingCard.airDir("图表译文"), { createAncestors: true, ignoreExisting: true });
-          await IOUtils.writeUTF8(p.path, p.text, { tmpPath: p.path + ".tmp" });
+        if (snap.chat.patches?.length) {
+          const fig = typeof RCFig !== "undefined" && RCFig;
+          const restore = Promise.resolve(fig._saving).then(async () => {
+            await IOUtils.makeDirectory(ReadingCard.airDir("图表译文"), { createAncestors: true, ignoreExisting: true });
+            for (const p of snap.chat.patches) {
+              if (await IOUtils.exists(p.path)) continue;
+              await IOUtils.writeUTF8(p.path, p.text, { tmpPath: p.path + ".tmp" });
+            }
+          });
+          if (fig) fig._saving = restore.catch(() => {}); // 撤销失败也不能挡住下一次补图
+          await restore;
         }
         if (typeof RCChat !== "undefined") {
-          const hist = (snap.chat.hist || []).map((t) => this.restoreThread(t));
-          const cur = snap.chat.cur ? this.restoreThread(snap.chat.cur) : null;
+          const hist = (snap.chat.hist || []).map((t, i) => this.restoreThread(t, rec.connections[i + 1]));
+          const cur = snap.chat.cur ? this.restoreThread(snap.chat.cur, rec.connections[0]) : null;
           // 清完以后新问的排在前面
           const fresh = [RCChat.thread(item.id), ...RCChat.history(item.id)].filter((t, i, a) => t?.turns?.length && a.indexOf(t) === i);
           const all = [...fresh, cur, ...hist].filter(Boolean);
@@ -840,21 +879,37 @@ var RCClean = {
             RCChat._drafts = RCChat._drafts || [];
             for (const dr of snap.chat.drafts) {
               const targetTh = all.find((t) => t.at === dr.at && t.task === dr.task) || cur || null;
-              RCChat._drafts.push({ id: item.id, th: targetTh, who: 0, text: dr.text });
+              const e = targetTh === cur && RCChat._drafts.find((e) => e.id === item.id && e.who === dr.who && !e.th), text = !targetTh && e ? dr.text + "\n" + e.text : dr.text;
+              if (e && e.text.includes(dr.text)) continue; // 框里已经有这一句了；打的是别的话，两句都留
+              if (!targetTh && e) e.text = text; // 还没有对话：两句本来就是同一格的，并成一份
+              else RCChat._drafts.push({ id: item.id, th: targetTh, who: dr.who || 0, text });
+              if (!all.length) for (const v of ReadingCard._views?.get(item.id) || []) {
+                const mine = v._who === dr.who;
+                if (v._submitFig) { if (mine) v._prevAsk = text; else if (!v._prevAsk) v._draftThread = undefined; } // 正开着读图的确认条：框里那句先收在一边
+                else if (v.ask && (mine || !v.ask.value)) { v.ask.value = ""; v._draftThread = undefined; } // 框里照着重摆，不然再打一个字就把它盖了。卡关了又打开过、框还空着的也摆上
+              }
             }
           }
           if (snap.chat.figDrafts?.length) {
             RCChat._figDrafts = RCChat._figDrafts || [];
-            for (const dr of snap.chat.figDrafts) RCChat._figDrafts.push({ key: dr.key, who: 0, text: dr.text });
+            for (const dr of snap.chat.figDrafts) {
+              if (!RCChat._figDrafts.some((e) => e.key === dr.key && e.who === dr.who)) RCChat._figDrafts.push(dr);
+            }
           }
           RCChat.emit(item.id, true);
         }
+        got("chat");
       }
 
       if (pickSet.has("highlights") && snap.highlights) {
-        const keyMap = new Map();
+        const keyMap = (rec.keys ||= new Map()); // 上回撤到一半时放回去的也在里面
         const renderAttIDs = new Set();
         const byAtt = new Map();
+        const books = []; // 现在的账先读出来再动手
+        for (const recL of snap.highlights.ledgers || []) {
+          const att = Zotero.Items.get(recL.attID) || Zotero.Items.getByLibraryAndKey(recL.attLib, recL.attKey);
+          if (att) books.push({ recL, att, now: await ReadingCard.airLedger(att) });
+        }
         for (const a of snap.highlights.anns || []) {
           const att = Zotero.Items.get(a.attID) || Zotero.Items.getByLibraryAndKey(a.attLib, a.attKey);
           if (!att || att.deleted) continue;
@@ -865,6 +920,8 @@ var RCClean = {
           const queue = new Zotero.Notifier.Queue();
           try {
             for (const a of list) {
+              if (a.json.type === "image") renderAttIDs.add(att.id);
+              if (keyMap.has(a.json.key)) continue;
               const json = this.clone(a.json);
               let saved = null;
               try {
@@ -874,10 +931,7 @@ var RCClean = {
                 json.key = Zotero.DataObjectUtilities.generateKey();
                 saved = await Zotero.Annotations.saveFromJSON(att, json, { notifierQueue: queue });
               }
-              if (saved) {
-                keyMap.set(a.json.key, saved.key);
-                if (json.type === "image") renderAttIDs.add(att.id);
-              }
+              if (saved) keyMap.set(a.json.key, saved.key);
             }
           } finally {
             try {
@@ -888,10 +942,8 @@ var RCClean = {
         for (const id of renderAttIDs) {
           Zotero.PDFWorker?.renderAttachmentAnnotations?.(id).catch((e) => Zotero.logError(e));
         }
-        for (const recL of snap.highlights.ledgers || []) {
-          const att = Zotero.Items.get(recL.attID) || Zotero.Items.getByLibraryAndKey(recL.attLib, recL.attKey);
-          if (!att) continue;
-          const L = this.clone(recL.ledger), now = await ReadingCard.airLedger(att).catch(() => null);
+        for (const { recL, att, now } of books) {
+          const L = this.clone(recL.ledger);
           if (keyMap.size) {
             for (const b of L.batches || []) {
               for (const a of b.anns || []) if (keyMap.has(a.key)) a.key = keyMap.get(a.key);
@@ -900,7 +952,7 @@ var RCClean = {
           }
           // 清完以后又标了新的一批：接在后面，菜单里照样能撤
           const had = new Set((L.batches || []).flatMap((b) => (b.anns || []).map((a) => a.key)));
-          const later = (now?.batches || []).filter((b) => (b.anns || []).some((a) => !had.has(a.key)));
+          const later = now.batches.filter((b) => (b.anns || []).some((a) => !had.has(a.key)));
           if (later.length) L.batches = [...(L.batches || []), ...later];
           ReadingCard._airL = ReadingCard._airL || new Map();
           ReadingCard._airL.set(`${att.libraryID}_${att.key}`, L);
@@ -911,6 +963,7 @@ var RCClean = {
             await Zotero.File.removeIfExists(ReadingCard.airLedgerPath(att));
           }
         }
+        got("highlights");
         ReadingCard.airPaintMenus(item);
         const hl = await ReadingCard.highlights(item);
         for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.refreshHighlights(v, hl);
@@ -961,8 +1014,14 @@ var RCClean = {
       for (const f of rec.back) f();
       if (rec.back.length && typeof RCChat !== "undefined") RCChat.emit(item.id, true);
       this.dismissUndo(item.id);
-      for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.status?.(v, kept ? `已恢复。有 ${kept} 问你后来又写了，留着新写的` : "已恢复：" + rec.label);
+      const late = card.fails ? "。" + card.failText : ""; // 没存上：别说得像已经存好了
+      for (const v of ReadingCard._views?.get(item.id) || []) if (!v.dead) RCView.status?.(v, (kept.length ? `已恢复。有 ${kept.length} 问你后来又写了，留着新写的` : "已恢复：" + rec.label) + late, !!late);
       return { ok: true };
+    } catch (e) {
+      Zotero.logError(e);
+      const err = "撤销没做完，再点一次“撤销”接着来";
+      this.notify(item.id, err + "：" + (e?.message || e), true);
+      return { ok: false, err };
     } finally {
       this._busy.delete(item.id);
       this.paintAll(item.id); // 收尾以后再画一次，“撤销”才按得动
@@ -970,9 +1029,11 @@ var RCClean = {
   },
 
   // 清完以后又读了一会儿：两段加起来
-  addTime(d, old, n) {
+  addTime(d, old, n, rec) {
+    if (rec.times.has(n)) return;
     const o = old.t?.[n] || {}, t = d.t[n];
     d.t[n] = { ...t, acc: (o.acc || 0) + (t.acc || 0), gap: (o.gap || 0) + (t.gap || 0) };
+    rec.times.add(n);
   },
 
   notify(itemID, text, err) {
@@ -986,7 +1047,13 @@ var RCClean = {
     if (!view || view.dead || !view.ctx.editable) return;
     const item = Zotero.Items.get(view.itemID);
     if (!item) return;
-    const info = await this.inspect(item);
+    let info;
+    try {
+      info = await this.inspect(item);
+    } catch (e) {
+      Zotero.logError(e);
+      return this.notify(item.id, "这会儿清理不了：" + (e?.message || e), true);
+    }
     if (view.dead) return;
     const doc = view.doc;
     if (!view.cleanmenu) {
@@ -1017,6 +1084,8 @@ var RCClean = {
     let info;
     try {
       info = await this.inspect(item);
+    } catch (e) {
+      return Zotero.logError(e);
     } finally {
       view._cleanReading = false;
     }

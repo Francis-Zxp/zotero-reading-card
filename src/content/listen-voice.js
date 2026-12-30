@@ -96,13 +96,14 @@ Object.assign(RCListen, {
     if (!on) this._noBridge = Date.now() + 300000;
     return on;
   },
-  // o：first 排到最前面；still() 回 false 就不用合成了
+  // o：first 排到最前面；still() 回 false 就不用合成了。排队的时候换了一家，也不再发给原来那家
   async speech(input, who = "a", o = {}) {
     if (!this.SOUND.test(input)) throw Object.assign(new Error("这一句没有可念的字"), { skip: true });
-    const T = this.tts();
-    try { return await this.voice(T, input, who, o); } catch (e) {
+    const T = this.tts(), on = { ...o, still: () => { const N = this.tts(); return N.k === T.k && N.base === T.base && (!o.still || o.still()); } };
+    try { return await this.voice(T, input, who, on); } catch (e) {
       if (e.skip) throw e;
-      const blob = await this.spare(input, who, o, T.k);
+      if (!on.still()) throw Object.assign(e, { skip: true });
+      const blob = await this.spare(input, who, on, T.k);
       if (!blob) throw e;
       blob.rcWhy = this.plain(e, "，先用免费的声音念。");
       return blob;
@@ -137,7 +138,7 @@ Object.assign(RCListen, {
     if (off?.until > Date.now()) throw new Error(off.why);
     for (let n = 0; ; n++) {
       try {
-        const blob = await this.queue(T.k, () => this.ask1(T, input, who), o);
+        const blob = await this.queue(T.k, () => this.ask1(T, input, who, o.still), o);
         this.again(T.k);
         if (file) { await this.store(file, blob); blob.rcFile = file; } // 放不出来的时候，好知道是哪个文件坏了
         return blob;
@@ -156,17 +157,17 @@ Object.assign(RCListen, {
     const key = await RCAI.key(T.base, "t").catch(() => "");
     return key || this.textKey(T);
   },
+  // 声音和文字模型是同一家的：用同一把密钥，不用再贴一遍
   async textKey(T) {
-    if (T.k !== "own" && T.k !== "deepseek") return "";
-    const base = RCAI.cfg().base;
-    const same = T.k === "deepseek" ? RCAI.host(base) === "api.deepseek.com" : RCAI.norm(T.base) === RCAI.norm(base);
+    const { base } = RCAI.cfg(), own = T.k === "own", at = own ? RCAI.norm(base) : RCAI.origin(base);
+    const same = own ? at && at === RCAI.norm(T.base) : at.startsWith("https://") && at === RCAI.origin(T.base);
     return same ? RCAI.key(base).catch(() => "") : "";
   },
   requests: new Set(),
-  async ask1(T, input, who) {
+  async ask1(T, input, who, still) {
     if (T.k === "free") return this.offline(input, who);
     const key = await this.keyOf(T), url = (RCAI.norm(T.base) || T.base.replace(/\/+$/, "")) + "/audio/speech", no = (m, o) => Object.assign(new Error(m), { rc: true }, o), C = this.CLOUD[T.k];
-    if (this.gone) throw no("不用念了", { skip: true });
+    if (this.gone || (still && !still())) throw no("不用念了", { skip: true }); // 取密钥的工夫换了一家的，也不发
     if (this.ENGINES[T.k].page && !key) throw no("还没填密钥", { stop: true });
     if (!T.base) throw no("还没填地址", { stop: true });
     const body = { model: T.model, input, ...(T.k === "moss" ? { voice_id: T[who], language: /[\u4e00-\u9fff]/.test(input) ? "Chinese" : "English" } : { voice: T[who] }), response_format: /^google\//.test(T.model) ? "wav" : "mp3", ...(T.say ? { instructions: T.say } : {}) };
@@ -175,7 +176,7 @@ Object.assign(RCListen, {
     try {
       const q = C?.speak(T, input, who, key) || { url, headers: { "Content-Type": "application/json", ...(T.k === "bridge" ? { "X-Reading-Card": "1" } : {}), ...(key ? { Authorization: "Bearer " + key } : {}) }, body: JSON.stringify(body) };
       const r = await this.call(q.url, { method: "POST", signal: ac.signal, headers: q.headers, body: q.body });
-      if (!r.ok) throw no(...(await this.fault(r, T.k)));
+      if (!r.ok) throw no(...(await this.fault(r, T.k, key)));
       const x = await C?.sound(r, (u) => this.call(u, { signal: ac.signal })), blob = x ? new (RCAI.ctor("Blob"))([x.bytes], { type: x.type }) : await r.blob();
       if ((T.k !== "deepseek" && blob.size < 200) || /json|html|text/.test(blob.type)) throw no("回来的不是声音");
       return blob;
@@ -184,12 +185,12 @@ Object.assign(RCListen, {
     } finally { this.requests.delete(ac); RC_TIMER.clearTimeout(timer); }
   },
   // 服务的报错换成人话。stop：改了设置才有用；wait：等一下再要
-  async fault(r, k) {
+  async fault(r, k, key) {
     const text = (await r.text().catch(() => "")).slice(0, 4000), own = this.CLOUD.fault(k, r.status, (h) => r.headers.get(h), text);
     if (own) return own;
     let e = {};
     try { const j = JSON.parse(text); e = j.error || j; } catch (x) {}
-    const said = String(e.message || (typeof e === "string" ? e : "")).replace(/\s+/g, " ").trim().slice(0, 80), all = `${e.code || ""} ${e.type || ""} ${said}`;
+    const said = RCAI.veil(e.message || (typeof e === "string" ? e : ""), key).replace(/\s+/g, " ").trim().slice(0, 80), all = `${e.code || ""} ${e.type || ""} ${said}`;
     if (r.status === 402 || /insufficient|余额|欠费/i.test(all)) return ["的余额用完了", { stop: true }];
     if (/guardrail|safety|moderat|安全/i.test(all)) return ["不肯念这一句"];
     if (r.status === 401 || r.status === 403) return ["不认这把密钥", { stop: true }];
@@ -229,7 +230,7 @@ Object.assign(RCListen, {
     try {
       await ReadingCard.mkdir(this.shelf());
       await IOUtils.write(file, new Uint8Array(await blob.arrayBuffer()), { tmpPath: file + ".tmp" });
-      if ((this._stored = (this._stored || 0) + 1) % 100 === 1) await this.tidy();
+      if ((this._stored = (this._stored || 0) + 1) % 100 === 1) this.tidy().catch((e) => Zotero.logError(e));
     } catch (e) { Zotero.logError(e); } // 存不下不耽误听
   },
   async kept() {
@@ -238,9 +239,18 @@ Object.assign(RCListen, {
     return { all, size: all.reduce((n, x) => n + x.size, 0) };
   },
   async tidy(limit = this.LIMIT) {
-    const { all, size } = await this.kept();
-    let n = size;
-    for (const x of n > limit ? all.sort((a, b) => a.at - b.at) : []) { if (n <= limit * 0.75) break; await IOUtils.remove(x.f, { ignoreAbsent: true }); n -= x.size; }
+    if (this._tidying) return;
+    this._tidying = true;
+    try {
+      const { all, size } = await this.kept();
+      let n = size;
+      for (const x of n > limit ? all.sort((a, b) => a.at - b.at) : []) {
+        if (n <= limit * 0.75) break;
+        if (this.flying.has(x.f.replace(/\.tmp$/, ""))) continue;
+        await IOUtils.remove(x.f, { ignoreAbsent: true });
+        n -= x.size;
+      }
+    } finally { this._tidying = false; }
   },
   // 念完这一份还要多少字、多少钱
   async bill(d) {
@@ -271,7 +281,7 @@ Object.assign(RCListen, {
   async audition(win, who, say, good = "接通了。") {
     const T = this.tts(), turn = this.stopTry(), P = this.player, up = this.awake();
     this._tryOwner = say;
-    if (P?.state === "playing" || P?.state === "loading") { this.toggle(P.item, P.kind); P.held = true; } // 正在念稿子就先停一下，听完接着念
+    this.giveWay();
     // 试听的窗口关了，等不到“放完了”：为它停下的稿子接着念。关的就是念稿子的那个窗口，停在那一句
     const own = P?.win === win, left = () => { if (turn !== this._try) return; if (own && this.player === P) P.held = false; this.quiet(); };
     win.addEventListener?.("unload", left, { once: true });
@@ -279,7 +289,7 @@ Object.assign(RCListen, {
     try {
       const free = !!this.ENGINES[T.k].page && !(await this.keyOf(T));
       if (!free) this.again(T.k);
-      const blob = free ? await this.sample(T, T[who]) : await this.voice(T, this.TRY, who);
+      const blob = free ? await this.sample(T, T[who]) : await this.voice(T, this.TRY, who, { still: () => turn === this._try && this.engine() === T.k });
       if (up) await up;
       if (turn !== this._try) return;
       if (this.swapped(say, T.k)) return this.quiet(); // 不放，也不说
@@ -295,10 +305,17 @@ Object.assign(RCListen, {
     } catch (e) { if (turn === this._try && !this.swapped(say, T.k)) say(this.plain(e, "。"), "err"); } finally { try { win.removeEventListener?.("unload", left); } catch (e) {} }
     if (turn === this._try) this.quiet(); // 连着试几个时，等最后一个放完
   },
-  // 不试听了（换了一家、收起设置、换了论文）：停下，为它让过路的稿子接着念
+  // 试听、示例要出声：正在念的稿子、回答先停一下，听完由 quiet 接着放
+  giveWay() {
+    const P = this.player, V = this.voicing;
+    if (P?.state === "playing" || P?.state === "loading") { this.toggle(P.item, P.kind); P.held = true; }
+    if (V) { V.stop(); V.held = true; }
+  },
+  // 不试听了（换了一家、收起设置、换了论文）：停下，为它让过路的稿子、回答接着念
   quiet() {
     this.stopTry();
-    const P = this.player;
+    const P = this.player, V = this.voicing;
+    if (V?.held) { V.held = false; V.go(); }
     if (!P?.held) return;
     P.held = false;
     if (P.state === "paused") this.toggle(P.item, P.kind);
@@ -323,7 +340,7 @@ Object.assign(RCListen, {
     try {
       const r = await this.call(T.base + path, { method: body ? "POST" : "GET", signal: ac.signal, headers: { Authorization: "Bearer " + key, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
         .catch(() => { throw new Error(this.lead(this.ENGINES[T.k].tag) + (ac.signal.aborted ? "没回应" : "连不上")); });
-      if (!r.ok) throw new Error(this.lead(this.ENGINES[T.k].tag) + (await this.fault(r, T.k))[0]);
+      if (!r.ok) throw new Error(this.lead(this.ENGINES[T.k].tag) + (await this.fault(r, T.k, key))[0]);
       return await r.json();
     } finally { RC_TIMER.clearTimeout(timer); }
   },
@@ -458,13 +475,13 @@ Object.assign(RCListen, {
     return hosts.flatMap((h) => [...(h?.querySelectorAll(".rl-secret") || [])]);
   },
   textChanged() {
-    this.again("deepseek");
-    for (const x of this.voiceKeys()) x._text?.();
+    for (const k of this.SAYERS) this.again(k);
+    for (const x of this.voiceKeys()) x._text();
   },
   // 听写和声音共用密码库里的同一把。只填听写时不试听，免得拿另一家的声音来试。
   voiceKey(doc, T, say, change) {
-    const G = this.ENGINES[T.k], B = (text, onclick, title) => RCView.btn(doc, { kind: "ghost", cls: "rl-side", text, title, onclick });
-    const key = RCView.el(doc, "input", { class: "rc-input rl-in rl-secret", type: "password", autocomplete: "off", spellcheck: "false", "aria-label": "密钥", placeholder: T.k === "own" ? "本机的服务一般不用填" : "粘贴到这里" });
+    const G = this.ENGINES[T.k], blank = T.k === "own" ? "本机的服务一般不用填" : "粘贴到这里", B = (text, onclick, title) => RCView.btn(doc, { kind: "ghost", cls: "rl-side", text, title, onclick });
+    const key = RCView.el(doc, "input", { class: "rc-input rl-in rl-secret", type: "password", autocomplete: "off", spellcheck: "false", "aria-label": "密钥", placeholder: blank });
     const box = RCView.secret(doc, key), get = G.page && B("申请密钥", () => Zotero.launchURL(G.page), "打开 " + G.page);
     const drop = B("删掉", () => store(""), "从 Zotero 的密码库里删掉");
     const row = this.formRow(doc, "密钥", box, get, drop);
@@ -488,23 +505,21 @@ Object.assign(RCListen, {
       } catch (e) { say("文字模型没存好，请再试一次。", "err"); }
       finally { share.disabled = false; key._text(); }
     });
-    if (share) {
-      share.hidden = true;
-      key._text = async () => {
-        share.hidden = !key._kept || RCAI.ready();
-        if (key._kept) return;
-        const borrowed = await this.textKey(T);
-        if (key._kept || key.fresh()) return;
-        get.hidden = !!borrowed;
-        key.placeholder = borrowed ? "正在用文字模型的那把" : "粘贴到这里";
-      };
-    }
+    key._text = async () => {
+      if (share) share.hidden = !key._kept || RCAI.ready();
+      if (key._kept) return;
+      const borrowed = await this.textKey(T);
+      if (key._kept || key.fresh()) return;
+      if (get) get.hidden = !!borrowed;
+      key.placeholder = borrowed ? "正在用文字模型的那把" : blank;
+    };
+    if (share) share.hidden = true;
     const has = (v, saved) => {
       key.keep(v);
       key.shut();
       drop.hidden = !v;
       if (get) get.hidden = !!v;
-      key._text?.();
+      key._text();
       change?.(v, saved);
     };
     const store = async (v) => {

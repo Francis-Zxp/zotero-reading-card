@@ -42,9 +42,12 @@ Object.assign(RCListen, {
     return new win.Blob([bytes], { type: "audio/" + ({ wav: "wav", mp3: "mpeg", m4a: "mp4", flac: "flac" }[ext] || "ogg") });
   },
   // 稿.txt 给录音的人或工具看；稿.json 留着原句和页码，换一台电脑也接得上。先写到旁边再换过去，别人不会读到半截
-  async exportScript(item, kind, dir, keep) {
-    const d = await this.load(item, kind);
-    if (!d) throw new Error("先生成讲解稿。");
+  async exportScript(item, kind, dir, d, keep) {
+    if (!d) { // 手选的文件夹没经过 tapeDir，先认稿再动笔
+      d = await this.load(item, kind);
+      if (!d) throw new Error("先生成讲解稿。");
+      if ((await IOUtils.getChildren(dir)).some((f) => this.TAPE.test(PathUtils.filename(f))) && !(await this.sameTape(dir, kind, d))) throw new Error("这个文件夹里已经有另一份稿子的录音，换一个空的。");
+    }
     const list = d.paras.flatMap((p) => p.s), put = (name, s) => { const f = PathUtils.join(dir, name); return IOUtils.writeUTF8(f, s, { tmpPath: f + ".tmp" }); };
     await put("稿.txt", "\ufeff" + list.map((s, i) => this.tapeNo(i + 1, list.length) + "|" + this.spoken(s, d.gloss)).join("\r\n") + "\r\n");
     await put("稿.json", JSON.stringify({ schema: "rc-listen/1", kind, title: item.getField("title"), terms: Object.entries(d.gloss).map(([x, zh]) => ({ zh, ...this.termOf(x) })), paras: d.paras }));
@@ -289,6 +292,7 @@ Object.assign(RCListen, {
   leave(id) {
     const T = this.talks.get(id);
     if (T?.stage === "hear" && !this.shown(id, T.on)) T.ac?.abort();
+    if (T?.read && !T.ac && !this.shown(id)) T.paper = T.read = T.units = null;
   },
   // 停在手边的是哪一份：同一份 PDF 的才算。已经念完、眼前又换成了另一种听法的，说的是眼前这份
   atHand(item, kind, d) {
@@ -308,10 +312,16 @@ Object.assign(RCListen, {
     return T.last === me && !T.ac;
   },
   goOn: (q) => /^(?:好的?|行|嗯|可以)?[，,\s]*(?:继续|接着|往下)(?:念|听|读|往下|放)?(?:吧|了)?[。.!！]?$/.test(q),
+  // 等上一问收尾、听写和读论文都要时间：先记下这次要用的连接和输入框。
+  askLink(bar) {
+    const eyes = typeof RCFig !== "undefined" && RCFig.eyes?.();
+    return { guard: RCAI.textGuard(), eyes, rev: eyes?.able && RCAI.rev(), att: bar && this.beam?.att };
+  },
   // bar：在字幕条上问的，光从字幕条飞出去
   async askText(body, q, bar = false) {
     const { item, kind } = body._rl, T = this.talk(item);
     if (!(q = q.trim()) || (T.ac && !bar)) return;
+    const link = this.askLink(bar);
     this.touch();
     this.alone();
     this.hushTalk(); // 别的论文也许还在答：一次只有一个声音
@@ -319,13 +329,14 @@ Object.assign(RCListen, {
     T.bar = bar;
     if (this.goOn(q)) return this.rejoin(), this.home(), this.resume(item, kind, body._rl.d);
     this.hold();
-    await this.withTalk(item, body.ownerDocument.defaultView, (ac) => this.answer(body, item, kind, q, ac));
+    await this.withTalk(item, body.ownerDocument.defaultView, (ac) => this.answer(body, item, kind, q, ac, link));
   },
   // 说完自动停；答完接着听下一问，八秒没人说话就收
   async askVoice(body, bar = false) {
     const S = body._rl, { item, kind } = S, T = this.talk(item), win = body.ownerDocument.defaultView;
     if (T.stage === "hear") return Date.now() - T.since < 500 ? undefined : T.mic ? T.mic.finish() : T.ac.abort(); // 连点两下当一下。麦克风还没打开就再点：不问了
     if (T.ac && !bar) return T.ac.abort();
+    const link = this.askLink(bar);
     this.touch();
     this.alone();
     this.hushTalk();
@@ -340,19 +351,18 @@ Object.assign(RCListen, {
     const watch = win.setInterval(() => this.leave(item.id), 400), esc = (e) => { if (e.key === "Escape" && !e.isComposing && !e.target?.openInParentProcess && this.unhear(item)) { e.preventDefault(); e.stopImmediatePropagation(); } }; // 栏收起来了、字幕条关了、去看别的标签页了：麦克风马上关
     win.addEventListener?.("keydown", esc, true);
     await this.withTalk(item, win, async (ac) => {
-      const hear = () => this.stage(item, { stage: "hear", note: "", mic: null, since: Date.now(), levels: [] });
-      hear(); // 先亮起来再看找谁听写：这一会儿里再点一下，认得出是连点
-      const ear = await this.earKind();
-      if (ear === "sys") return void (typed = !ac.signal.aborted);
       for (let n = 0; !ac.signal.aborted; n++) {
         if (n && !this.shown(item.id, T.on)) return; // 答的时候界面没了：不再打开麦克风
-        if (n) hear();
+        this.stage(item, { stage: "hear", note: "", mic: null, since: Date.now(), levels: [] }); // 先亮起来再看找谁听写：这一会儿里再点一下，认得出是连点
+        const ear = await this.earKind();
+        if (ac.signal.aborted) return;
+        if (ear === "sys") return void (typed = true);
         const q = await this.listen(win, ac.signal, T, () => this.stage(item, { stage: "write" }), ear);
         if (ac.signal.aborted) return;
         if (q === null) { if (!n) T.note = "没听到说话。检查一下麦克风，或者直接打字问。"; return; }
         if (!q) { if (!n) T.note = "没听清，再说一遍。"; return; }
         if ((on = this.goOn(q))) return;
-        await this.answer(body, item, kind, q, ac);
+        await this.answer(body, item, kind, q, ac, link);
       }
     });
     try { win.clearInterval(watch); win.removeEventListener?.("keydown", esc, true); } catch (e) {} // 窗口可能已经关了
@@ -370,27 +380,44 @@ Object.assign(RCListen, {
     let done;
     T.over = new Promise((ok) => (done = ok));
     T.note = "";
+    T.retry = null;
     win.addEventListener("unload", gone, { once: true }); // 窗口关了就不问了：没人听，也别让这一篇一直停在“在听”
     try { await run(ac); } catch (e) {
-      if (!ac.signal.aborted) { ac.abort(); T.note = this.plain(e); Zotero.logError(e); } // 写到一半断了，已经排队的回答也停下来
+      if (!ac.signal.aborted) {
+        Zotero.logError(e);
+        if (T.retry && !T.list.at(-1)?.s.length) T.retry(this.plain(e)); // 一句都没答上来：问题放回格子里，不用重打
+        else { ac.abort(); T.note = this.plain(e); } // 写到一半断了，已经排队的回答也停下来
+      }
     }
     try { win.removeEventListener("unload", gone); } catch (e) {}
     T.ac = T.mic = null;
     done();
     const told = this.beam?.telling === item.id;
     this.stage(item, { stage: "", saying: -1 });
+    this.leave(item.id);
     const B = this.beam;
     if (T.note && T.bar && !told && this.player?.itemID === item.id && B?.bar?.hidden === false) this.toast(T.note);
     if (B?.att === T.att?.id) this.linger(B, ac.signal.aborted ? 0 : 2600);
   },
   // 答完了，依据再亮一会儿就淡下去
   linger(B, ms) { const lit = B?.proof; if (lit) B.win.setTimeout(() => { if (B.proof === lit) this.unprove(B); }, ms); },
-  async answer(body, item, kind, q, ac) {
+  async answer(body, item, kind, q, ac, link = this.askLink(this.talk(item).bar)) {
     const T = this.talk(item), stop = () => ac.signal.aborted, x = { q, s: [], at: Date.now() };
     T.list.push(x);
     T.saying = -1; // 连着问：别拿上一个回答念到第几句来用
+    const S = body._rl, { eyes, att } = link, moved = link.guard();
+    const retry = (why) => {
+      T.list.pop();
+      T.note = why;
+      ac.abort();
+      const id = att || item.id, box = att ? this.beam?.att === att && this.beam.askQ : body._rl?.item.id === item.id && body._rl.box;
+      const text = this.draftText(q, box?.value, this.drafts.get(id));
+      this.drafts.set(id, text);
+      if (box) { box.value = text; if (!att) this.typedBack(body._rl); }
+    };
+    T.retry = retry;
+    if (moved) return retry(moved);
     if (!RCAI.ready()) throw new Error("先在设置里接好文字模型。");
-    const S = body._rl, eyes = RCFig.eyes?.();
     const P = this.atHand(item, kind, T.bar ? null : S?.d), here = S?.item?.id === item.id && S.kind === kind && S.d; // 旁边开着附录、念着的是正文：问的是眼前这一份。在字幕条上问的，就是正在念的那份
     const heard = P?.list[P.i];
     // 一问只对着一份 PDF：眼前这句是照哪份写的，就读哪份（附录旁边摆着的可以是正文的稿子）。那份已经不在了才读旁边这份
@@ -415,8 +442,12 @@ Object.assign(RCListen, {
       const of = (s) => RCTables.refs(s).filter((r) => r.kind === kind);
       figs = [...figs, ...(of(at?.s).length ? of(at.s) : of(past.findLast((y) => of(y.q).length)?.q))];
     }
-    const seen = T.att && figs.length ? (this.stage(item, { stage: "look" }), await RCFig.look(T.att, figs, q, { signal: ac.signal, eyes }).catch((e) => Zotero.logError(e))) : null;
+    const guard = () => link.guard() || (figs.length && eyes?.able && RCAI.rev() !== link.rev ? "连接已更换，请重试。" : "");
+    const why = guard();
+    if (why) return retry(why);
+    const seen = T.att && figs.length ? (this.stage(item, { stage: "look" }), await RCFig.look(T.att, figs, q, { signal: ac.signal, eyes, guard }).catch((e) => Zotero.logError(e))) : null;
     if (stop()) return;
+    if (figs.length && guard()) return retry(guard());
     this.stage(item, { stage: "think" });
     const old = past.slice(-6).filter((y) => y.s.length).flatMap((y) => [{ role: "user", content: y.q }, { role: "assistant", content: `原文：${y.clue || "无"}\n${y.s.join("")}` }]);
     const han = (T.paper.match(/[\u4e00-\u9fff]/g)?.length || 0) > T.paper.length / 4;
@@ -446,15 +477,21 @@ Object.assign(RCListen, {
       { role: "system", content: this.ASK + "\n\n论文全文：\n\n" + T.paper }, ...old,
       { role: "user", content: (at ? `我刚听到第 ${this.leafOf(P?.d || d, at.p, at.n).page} 页的这一句：${at.s.replace(/〔[^〕]*〕/g, "")}\n\n` : "") + q + (seen?.text ? "\n\n" + seen.text : "") },
     ], {
-      ...this.quick(this.opts()), signal: ac.signal,
+      ...this.quick(this.opts(guard)), signal: ac.signal,
       on: (e) => {
         if (e.type === "think") return;
         buf += e.text;
         take();
       },
+    }).catch((e) => {
+      const why = e?.rcKind === "text-conn" ? e.message : guard();
+      if (!why || stop()) throw e;
+      retry(why);
     });
+    if (stop()) return;
     take(true);
-    if (x.s.length) await this.keep(item, x).catch((e) => Zotero.logError(e)); // 写完就记下：嫌念得慢按了停，也不丢
+    if (!x.s.length) return retry("没有收到回答，请再试一次。"); // 只回了出处
+    await this.keep(item, x).catch((e) => Zotero.logError(e)); // 写完就记下：嫌念得慢按了停，也不丢
     await say.end();
   },
   // 依据的那一句亮起来，光从这一问飞过去
@@ -500,8 +537,10 @@ Object.assign(RCListen, {
           await Promise.race([off, this.local(win, text, true, rate, () => {
             signal.addEventListener("abort", () => win.speechSynthesis.cancel(), { once: true });
             if (signal.aborted || this.rival()) return false;
-            const long = ((this.sayLength(text) / this.pace) * 1000) / rate, t = Date.now();
-            V = this.voicing = { said: () => Math.min(1, (Date.now() - t) / long) }; // 没有时长：按字数估，字才跟着走
+            const long = ((this.sayLength(text) / this.pace) * 1000) / rate;
+            let t = Date.now(), since = 0;
+            V = this.voicing = { stop: () => { since ||= Date.now(); win.speechSynthesis.pause(); }, go: () => { t += Date.now() - since; since = 0; win.speechSynthesis.resume(); this.ripples(); }, said: () => Math.min(1, ((since || Date.now()) - t) / long) }; // 没有时长：按字数估，字才跟着走。停着的时候不算
+            if (this._tryOwner) { V.stop(); V.held = true; } // 正在试听：听完再念
             const eye = win.setInterval(() => { if (this.voicing !== V) win.clearInterval(eye); else if (this.rival()) win.speechSynthesis.cancel(); }, 250);
             this.ripples();
             return true;
@@ -516,13 +555,14 @@ Object.assign(RCListen, {
   once(win, blob, signal) {
     return new Promise((ok) => {
       const url = win.URL.createObjectURL(blob), a = new win.Audio(url), done = (e) => { a.pause(); win.URL.revokeObjectURL(url); if (this.voicing?.a === a) this.voicing = null; ok(!e || (e.type !== "error" && (!e.name || e.name === "AbortError"))); };
+      const go = () => signal.aborted || (this.rival() ? done() : this._tryOwner ? (V.held = true) : a.play().catch(done)); // 合成、等音箱醒的时候 Zotero 自己的朗读开口了：让它念。正在试听：听完再念
       // 声纹：量好了就画，量不到也照样念
-      const V = (this.voicing = { a, peaks: null, said: () => (a.duration > 0 ? a.currentTime / a.duration : 0), long: () => (a.duration > 0 ? a.duration * 1000 : 0), to: (f) => f * a.duration });
+      const V = (this.voicing = { a, go, stop: () => a.pause(), peaks: null, said: () => (a.duration > 0 ? a.currentTime / a.duration : 0), long: () => (a.duration > 0 ? a.duration * 1000 : 0), to: (f) => f * a.duration });
       this.edges(win, blob).then((x) => { if (x.wave && this.voicing === V) { const from = x.lead, n = () => x.end - from; Object.assign(V, { peaks: x.wave, tones: x.tones, said: () => Math.min(1, Math.max(0, (a.currentTime - from) / n())), long: () => n() * 1000, to: (f) => from + n() * f }); this.ripples(); } }).catch(() => {});
       a.onplaying = () => this.ripples();
       Object.assign(a, { volume: this.volume, preservesPitch: true, playbackRate: Number(this.pref("rate")) || 1, onended: done, onerror: done, ontimeupdate: () => { if (this.rival()) done(); } }); // 念到一半它开口了，也让
       signal.addEventListener("abort", done, { once: true });
-      const up = this.awake(), go = () => signal.aborted || (this.rival() ? done() : a.play().catch(done)); // 合成、等音箱醒的时候 Zotero 自己的朗读开口了：让它念
+      const up = this.awake();
       if (up) up.then(go); else go();
     });
   },
@@ -549,6 +589,9 @@ Object.assign(RCListen, {
     const wav = await (stream ? this.record(win, stream, signal, T) : this.recordWin(signal, T));
     if (!wav) return null;
     writing();
+    const now = this.pref("ears");
+    if (now === "sys") return "";
+    if (now === "free" && k !== "free") return (await this.packed("ear")) ? this.offlineEar(wav) : "";
     return k === "free" ? this.offlineEar(wav) : k === "bridge" ? this.hear(win, wav, signal) : this.cloudEar(k, wav, signal);
   },
   // Zotero 11 自己拿不到麦克风：用 Windows 的录音接口，录系统设置里选的那个（speech/mic-worker.js）
@@ -595,10 +638,12 @@ Object.assign(RCListen, {
     };
   },
   async cloudEar(k, wav, signal) {
-    const T = this.tts(k), G = this.ENGINES[k], C = this.CLOUD[k], q = C.hear(G.ears, wav, await this.keyOf(T)), name = this.lead(G.tag);
+    const T = this.tts(k), G = this.ENGINES[k], C = this.CLOUD[k], key = await this.keyOf(T);
+    if (signal.aborted || this.pref("ears") !== k) return "";
+    const q = C.hear(G.ears, wav, key), name = this.lead(G.tag);
     let r;
     try { r = await this.call(q.url, { method: "POST", signal, headers: q.headers, body: q.body }); } catch (e) { throw signal.aborted ? e : new Error(name + "连不上，直接打字问也行。"); }
-    if (!r.ok) throw new Error(name + (await this.fault(r, k))[0] + "。");
+    if (!r.ok) throw new Error(name + (await this.fault(r, k, key))[0] + "。");
     try { return (await C.words(r)).trim(); } catch (e) { throw new Error(name + this.plain(e, "。")); }
   },
   /* 兜底：电脑自带的语音输入。光标放进提问框，替人按下 Win + H；说的话由系统打进框里，按回车就问 */
@@ -700,7 +745,9 @@ Object.assign(RCListen, {
     return new Uint8Array(v.buffer);
   },
   async hear(win, wav, signal) {
-    const T = this.tts(), base = this.earBase(), key = await RCAI.key(base, "t").catch(() => ""), form = new win.FormData();
+    const T = this.tts(), base = this.earBase(), key = await RCAI.key(base, "t").catch(() => ""), now = this.pref("ears");
+    if (signal.aborted || (now && now !== "bridge")) return "";
+    const form = new win.FormData();
     form.append("file", new win.Blob([wav], { type: "audio/wav" }), "question.wav");
     form.append("model", T.ear);
     form.append("language", "zh");

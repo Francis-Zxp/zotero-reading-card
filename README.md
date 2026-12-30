@@ -140,7 +140,7 @@ PDF 里的表抽成文字会散掉。插件照每个字的位置把行列拼回�
 
 ## 自动更新
 
-Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 小时查一次。自动安装会等你停表、退出输入框、保存好内容；正在听读、写稿，或者有一句问题还没发出去时，也先不换。更新后写过的卡都在。
+Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 小时查一次。自动安装会等你停表、退出输入框、保存好内容；正在听读、写稿时也先不换。更新后，写过的卡和打了一半没发的问题都在。
 
 卡片右上角的 **⋯** 菜单可以检查更新、立即更新、退回上一版或关闭自动更新。
 
@@ -150,7 +150,7 @@ Zotero 会检查更新，插件默认在启动 20 秒后查一次，之后每 3 
 > **用「卡里的 AI」时，点任务就会把从 PDF 提取的全文发给你配置的服务，过长会截断。** 随同发出的还有提示词、文献信息、相关卡片内容和未解决的疑问。选「连到我的题目」还会附上你的研究题目。追问会带上此前的对话和你引用的批注。画论文图也会发送全文、你的答案和研究题目，一张图请 AI 三次；设置里选了「画图参考」，还会附上那份技能说明的一段。读图会把框选的图片发给你选的看图服务，点「用 MinerU 核对数字」时，表格图片还会上传到 `mineru.net`，两边不一样的数会再请看图服务看一次。服务可能收费，发送前请确认这些内容可以分享。
 
 - **听读**：点「生成听读稿」会把正文分段发给文字模型的服务，认出来的参考文献不发。念的时候，念到哪句就把哪句发给你选的那家声音服务，念过的录音存在本机。用离线声音或系统自带的声音时，句子不离开这台电脑；离线声音和离线听写从 GitHub 下载一次。旧稿子对回原文先在本机做，拿不准的几句会连同附近的原文发给文字模型认一次，可以关掉。照着译文念、又没有现成的译文时，正文会发给文字模型去翻。边听边问，会把问题、刚听到的那一句和论文全文发给文字模型的服务；问到图或表，那张图发给看图模型的服务；回答发给声音服务去念。背景声在本机播放。说话提问选了离线听写，录音只在本机认、不存盘；选了阿里、豆包、谷歌，录音会发给它；用电脑自带的语音输入，由 Windows 处理。收费的声音服务要自己注册、充值，密钥存在 Zotero 的密码库里。
-- **保存卡片**无需另注册账号。每篇文献的卡片存为一条子笔记，随 Zotero 同步，并在 Zotero 数据文件夹里备份。附件还没有上级条目时，卡片先只存在本机。
+- **保存卡片**无需另注册账号。每篇文献的卡片存为一条子笔记，随 Zotero 同步，并在 Zotero 数据文件夹里备份。附件还没有上级条目时，卡片先只存在本机。打了一半没发的问题也只记在本机。
 - **回答和追问**会另存为「AI 解答」子笔记，需要有可写的文献条目。群组文库里的子笔记对组员可见。
 - **复制模式**只把文字放进剪贴板，由你决定粘给谁。这时读图、画论文图和最下面的输入框仍然用卡里连的 AI。选「本机 agent」时，复制的文字还可能包含附件路径、条目链接和标识。
 - **连接设置**中的各种密钥和 MinerU 令牌保存在 Zotero 的密码库里，不写入设置文件。设置页里用圆点遮着，点小眼睛才显示。没有接入服务时，插件不会把论文或图片发给它。
@@ -198,7 +198,7 @@ Works with **Zotero 7 to 11**. From 1.9.4 on it is tested on Zotero 11 only, so 
 
 ### Automatic updates
 
-Zotero checks for updates. The plugin also checks 20 seconds after startup and every three hours by default. Automatic installation waits until the timer stops, you leave the input field and your work is saved. It also waits while a paper is being read aloud, a script is being written or a question is still unsent. Your cards stay in place. Use the card’s **⋯** menu to check now, update now, roll back or turn off automatic updates.
+Zotero checks for updates. The plugin also checks 20 seconds after startup and every three hours by default. Automatic installation waits until the timer stops, you leave the input field and your work is saved. It also waits while a paper is being read aloud or a script is being written. Your cards stay in place, and so does a question you have typed but not sent. Use the card’s **⋯** menu to check now, update now, roll back or turn off automatic updates.
 
 ### Data and privacy
 
@@ -206,7 +206,7 @@ Zotero checks for updates. The plugin also checks 20 seconds after startup and e
 > **Starting an in-card task sends the PDF’s extracted full text to your configured AI service.** Very long texts are truncated. The request includes the prompt, citation, relevant card entries and open questions. The **连到我的题目** task also includes your research topic. Follow-ups resend the conversation with any correction you quote. Drawing a framework figure also sends the full text, your answers and your research topic, in three requests, plus an excerpt of the local drawing guide if you chose one in settings. Reading a figure sends the selected image to the vision service you chose. Checking numbers with MinerU uploads the table image to `mineru.net`, and any mismatched numbers go back to the vision service for a second look. Your provider may charge for requests. Check that you can share this material before sending it.
 
 - **Listening.** Generating a script sends the body of the paper to your text model service in parts, without the reference list when it can be recognised. While it reads aloud, each sentence goes to the voice service you chose, and the audio is kept on your computer. With the free offline voice or the system voice nothing leaves your computer; the offline voice and offline dictation are downloaded once from GitHub. Scripts written by 1.9.4 are matched to the paper on your computer, and only the few doubtful sentences are checked by your text model, which you can turn off. Reading a translation that does not exist yet sends the body to your text model. Spoken questions stay on your computer with offline dictation, and go to Alibaba Cloud, Doubao or Google only if you choose them. A question goes to the text model service together with the sentence you just heard and the full text of the paper. If you ask about a figure or table, its picture goes to the vision model service. The voice service reads the answers aloud. Background sound plays locally.
-- **Storage.** No separate plugin account is needed. Cards sync as Zotero child notes, with backups in the Zotero data folder. Attachments without a parent item have only a local backup.
+- **Storage.** No separate plugin account is needed. Cards sync as Zotero child notes, with backups in the Zotero data folder. Attachments without a parent item have only a local backup. A question you have typed but not sent is also kept on your computer only.
 - **Conversations.** For writable parent items, completed answers and follow-ups are saved in a separate **AI 解答** child note. Group members can see child notes in a group library.
 - **Copy mode** only puts text on the clipboard. You choose where to paste it. Figures, paper figures and the input box still use the AI connected in the card. Local agent mode can include the attachment path, item link and identifiers.
 - **Connection.** Zotero’s password manager stores all keys and the MinerU token outside the settings file. The settings page shows them as dots until you click the eye. Without a configured service, the plugin does not send papers or images to it.

@@ -130,8 +130,9 @@ Object.assign(RCListen, {
     const tone = new win.MutationObserver(() => this.tint(B));
     tone.observe(doc.documentElement, { attributes: true });
     B.off.push(() => tone.disconnect());
-    // 换了强调色、动效档位
-    const seen = { observe: () => { if (this.beam === B) { B.motion = this.motion(win); this.tint(B); this.lit(); } } };
+    // 换了强调色、动效档位，系统里开了“减少动态效果”
+    const seen = { observe: () => { if (this.beam === B) { B.motion = this.motion(win); if (B.motion !== "rich") B.flock?.stop(); this.tint(B); this.lit(); } } };
+    on(this.calm(win), "change", seen.observe);
     for (const k of ["motion", "accent", "face", "listen.spot", "listen.caption", "listen.follow"]) { const name = "extensions.zotero.readingcard." + k; Services.prefs.addObserver(name, seen); B.off.push(() => Services.prefs.removeObserver(name, seen)); }
   },
   // 阅读模式开了、关了，PDF 重新载入了：光搬到看得见的那一面。那一面刚摆上、里面还没加载好：等它好了再搬，停着的时候没有下一句来补。
@@ -428,7 +429,7 @@ Object.assign(RCListen, {
     const turn = (this._ray = (this._ray || 0) + 1), B = await this.lamp(P.d.att), ok = () => this.player === P && this.beam === B && this._ray === turn;
     if (!B || !ok()) return;
     // 旧稿没记每句的出处，或者有几句改过：边听边补，补好就亮。没补成的过几秒再试；请模型核对，念着的时候才问，每次播放只问一回
-    if (!P.filled || this.thin(P.d) || this.edited(P.d)) { const ask = P.state !== "paused"; if (this.fill(P.item, P.kind, P.d, { ask }) && ask) P.filled = true; }
+    if (!P.filled || this.thin(P.d) || this.edited(P.d)) { const ask = this.runs(P); if (this.fill(P.item, P.kind, P.d, { ask }) && ask) P.filled = true; }
     this.caption(B, P);
     if (B.once?.i >= 0 && B.once.i !== P.i) B.once = false;
     if (!redraw && B.free && this.followOn() && !B.down && !B.proof && Date.now() > (B.hold || 0) && Date.now() - Math.max(B.hand, B.stir || 0) > this.LATE) B.free = false;
@@ -875,6 +876,7 @@ Object.assign(RCListen, {
     const B = this.beam;
     if (!B) return;
     this.beam = null;
+    if (this.player) this.leave(this.player.itemID);
     for (const f of [...B.off, () => B.untie?.()]) try { f(); } catch (e) {} // 阅读器可能已经关了
     try {
       B.win.clearInterval(B.ticker || 0);
@@ -942,8 +944,11 @@ Object.assign(RCListen, {
   },
   inkPrint: (a) => JSON.stringify([a.annotationColor, a.annotationComment || "", a.annotationText, a.annotationPosition]),
   inks: (att) => { const a = Zotero.Items.get(att); return a?.isFileAttachment?.() ? a.getAnnotations().filter((x) => x.annotationType === "highlight" && x.hasTag(RCListen.MARK)) : []; },
-  // 同一处：同一页、一样多行，第一行上下对得上，左右差不到几个字母（有一回可能是估的位置）
-  near: (a, b) => a.pageIndex === b.pageIndex && a.rects.length === b.rects.length && a.rects[0].every((v, k) => Math.abs(v - b.rects[0][k]) < (k % 2 ? 3 : 15)),
+  // 有一回可能是估的位置，左右容得下几个字母的差别
+  near(a, b) {
+    const same = (x, y) => x.length === y.length && x.every((r, i) => r.every((v, k) => Math.abs(v - y[i][k]) < (k % 2 ? 3 : 15)));
+    return a.pageIndex === b.pageIndex && same(a.rects, b.rects) && same(a.nextPageRects || [], b.nextPageRects || []);
+  },
   // 这一句已经标了没有
   jotted(P, x) {
     const key = x.src && this.code(x.src), at = (this._inked ||= new Map()).get(P.d.att + "|" + key);

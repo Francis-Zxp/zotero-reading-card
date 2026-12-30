@@ -517,7 +517,7 @@ Object.assign(RCListen, {
     for (const pg of pages) {
       const P = page(pg.i), lines = pg.text.split("\n"), rows = P ? this.rows(P) : [], hold = new Map();
       // 一张表算一句：整张给模型看，念到它时整张框起来
-      if (P) for (const t of tables(P)) { const on = t.sure ? t.lines : t.loose ? [...new Set([...t.loose.lines, t.lines[0]])] : t.plain ? t.lines : []; if (on.length > 1) for (const k of on) if (!hold.has(k)) hold.set(k, t); }
+      if (P) for (const t of pg.tables || tables(P)) { const on = t.sure ? t.lines : t.loose ? [...new Set([...t.loose.lines, t.lines[0]])] : t.plain ? t.lines : []; if (on.length > 1) for (const k of on) if (!hold.has(k)) hold.set(k, t); }
       lines.forEach((text, n) => {
         const from = at, r = rows[n], same = r && r.text === text;
         at += text.length + 1;

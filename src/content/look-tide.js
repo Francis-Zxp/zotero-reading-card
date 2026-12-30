@@ -17,6 +17,7 @@ RCListen.LOOKS.tide = (() => {
       const run = 1 - Math.exp(-f.dt / 24); // 一处声峰往前走，不是一整排一起跳
       for (let i = 31; i; i--) trail[i] += (trail[i - 1] - trail[i]) * run;
       trail[0] = level;
+      if (!g) return;
       // 按屏幕的像素摆，格子边缘才是利的
       const px = (v) => Math.round(v * k) / k, dx = Math.max(3, Math.round((mini ? 3 : 3.4) * k)) / k, size = Math.max(2, Math.round((mini ? 1.8 : 2.05) * k)) / k, pad = mini ? 16 : 1, count = Math.floor((w - pad * 2 - size) / dx);
       if (count < 8) return false;

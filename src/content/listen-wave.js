@@ -24,7 +24,7 @@ Object.assign(RCListen, {
   sounding(id) {
     if (id?.sound) return id.sound(); // 示例：自己说自己放到哪
     const T = this.talks.get(id), P = this.player, V = this.voicing, of = (x, key) => ({ key, peaks: x.peaks, tones: x.tones, at: x.said(), long: x.long(), rate: x.a.playbackRate, going: !x.a.paused, a: x.a });
-    if (T?.ac) return T.stage === "hear" ? { key: "hear", live: (T.levels ||= []) } : T.stage === "say" && V ? (V.a ? of(V, V.a) : { key: V, at: V.said(), long: 1e9, going: true }) : { key: "wait", wait: true };
+    if (T?.ac) return T.stage === "hear" ? { key: "hear", live: (T.levels ||= []) } : T.stage === "say" && V ? (V.a ? of(V, V.a) : { key: V, at: V.said(), long: 1e9, going: !V.held }) : { key: "wait", wait: true };
     if (P?.itemID !== id || P.state === "done" || P.state === "err") return { key: "" };
     if (P.audio && P.said) return of({ a: P.audio, peaks: P.peaks, tones: P.tones, said: P.said, long: P.long }, P.audio);
     if (P.say && P.guess) return { key: P.say, at: P.guess(), long: 1e9, going: P.state === "playing", loose: P.span || 1 }; // 系统的声音：按字数估。loose：大约多长，能从半句接着念，只是要重新开口

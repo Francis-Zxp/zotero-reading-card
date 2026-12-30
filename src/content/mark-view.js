@@ -122,6 +122,7 @@ var RCMarkView = {
       link.setAttribute("aria-description", c?.quote ? [c.quote, c.note].filter(Boolean).join(" ") : "看第 " + page + " 页的原句");
       if (!link.hasAttribute("aria-haspopup")) this.bindPage(view, th, link, page);
     }
+    if (counts.size && typeof RCCite !== "undefined") RCCite.warm(view, th);
   },
   bindPage(view, th, link, page) {
     const E = (...a) => RCView.el(view.doc, ...a);

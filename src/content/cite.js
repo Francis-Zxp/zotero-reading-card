@@ -120,6 +120,13 @@ var RCCite = {
     }
     return K?.deck || null;
   },
+  // 回答里有页码，人多半要点。趁着还在看字，先把论文读成一句一句的，头一回点也不用等。阅读器里没开着这一篇的不读
+  warm(view, th) {
+    const att = (th.att || th.plan?.att)?.id, open = () => typeof RCListen !== "undefined" && !RCListen.books.has(att) && RCListen.desk(att);
+    if (!att || view._warm === att || !open()) return;
+    view._warm = att;
+    RCView.later(view, () => { view._warm = 0; if (RCChat.drawerOpen(view) && open()) this.book(att).catch((e) => Zotero.logError(e)); }, 800);
+  },
   // 页码所在的那一段字，和里面每个页码的起止。表格按一行算
   around(link) {
     const box = link.closest("tr, li, p, blockquote, .rc-md-h") || link.parentNode, links = [];
@@ -269,10 +276,10 @@ var RCCite = {
     if (!RCAI.ready() || !RCListen.checks()) return null;
     const AC = RCAI.ctor("AbortController"), ac = new AC(), main = says.filter((x) => x.w === 1).map((x) => x.t).join(" "), rest = says.filter((x) => x.w < 1).map((x) => x.t).join(" ");
     const text = `${this.ASK}\n\n【原文】\n${pool.map((j) => `[${K.list[j].id}] ${K.list[j].table ? "【表】" : ""}${K.list[j].text.replace(/\s+/g, " ").slice(0, 480)}`).join("\n")}\n\n【中文】\n${main}${rest ? `\n（前后还说了：${rest}）` : ""}`;
-    const r = await Promise.race([RCAI.chat([{ role: "user", content: text }], { ...RCListen.opts(), signal: ac.signal, guard: () => (live() ? "" : "又点了别处"), guardKind: "stop" }), Zotero.Promise.delay(6000).then(() => { ac.abort(); return null; })]).catch((e) => { if (e?.rcKind !== "stop") Zotero.logError(e); return null; });
-    const ids = (r?.text.match(/\d+/g) || []).map(Number);
-    if (!ids.length) return null;
-    return ids[0] === 0 ? [] : [...new Set(ids.map((id) => pool.find((j) => K.list[j].id === id)))].filter((j) => j !== undefined).slice(0, 3);
+    const r = await Promise.race([RCAI.chat([{ role: "user", content: text }], { ...RCListen.opts(), signal: ac.signal, guard: () => (live() ? "" : "又点了别处"), guardKind: "stop" }), Zotero.Promise.delay(6000).then(() => { ac.abort(); return null; })]).catch((e) => { if (e?.rcKind !== "stop") Zotero.logError(e); return e?.rcKind === "empty" ? { text: "" } : null; }); // 只想了一通、没写出字来的，也是答过了
+    const ids = (r?.text.replace(/\d*[.．]\d+/g, " ").match(/\d+/g) || []).map(Number); // “第 2 句（p = 0.04）”里的小数不是编号
+    if (!ids.length) return r ? undefined : null; // 回了，可是一个编号也没有：算问过了，再点不再花钱
+    return ids.includes(0) ? [] : [...new Set(ids.map((id) => pool.find((j) => K.list[j].id === id)))].filter((j) => j !== undefined).slice(0, 3);
   },
   // 看图问答，点的又是图自己那一页：图在哪
   frame(th, label) {
@@ -305,26 +312,35 @@ var RCCite = {
   finding: new Map(), // 正在找的：同一个页码又点了一下，等同一份，不再问一遍模型
   // still：还要不要。读论文的工夫里又点了别的页码，就不为这一次花钱问模型
   async find(th, link, label, ask, said, still = () => true) {
+    const rev = ask && RCListen.checks() ? RCAI.trev() : null;
     // 旁边的话先记下来：读论文的工夫里，这一段回答可能又重画了一遍
     const att = (th.att || th.plan?.att)?.id, { text, links, k, box } = said ? { k: -1 } : this.around(link), quote = link?._cite?.quote || said?.[0].t || "", K = await this.book(att);
     if (!K) return null;
     let says = said || (k < 0 ? [] : this.says(text, links.map(([a, b]) => [a, b]), k));
     // 这一行只有一个页码、一两个字的：看上一行在说什么
     if (!said && says.reduce((n, x) => n + RCListen.bare(x.t).length, 0) < 8) { const up = (box.previousElementSibling || box.parentNode?.previousElementSibling)?.textContent || ""; if (up) says = [...says, { t: up.slice(-240), w: 0.7 }]; }
-    const at = this.frame(th, label), seen = at ? [] : this.looked(th, label, link), key = [att, label, at ? at.rects[0].join() : "", seen.map((x) => x.name + x.rect), quote, ...says.map((x) => x.w + x.t)].join("|"), had = this.found.get(key), on = this.finding.get(key);
-    if (had && had.K === K && (had.asked || !ask || !(had.rough || had.again))) return had;
+    const at = this.frame(th, label), seen = at ? [] : this.looked(th, label, link);
+    const key = [att, RCListen.books.get(att)?.t, label, at ? at.rects[0].join() : "", seen.map((x) => x.name + x.rect), RCData.sig(quote), ...says.map((x) => x.w + ":" + RCData.sig(x.t))].join("|"), had = this.found.get(key), on = this.finding.get(key);
+    if (had && (had.asked || !ask || !(had.rough || had.again))) {
+      const r = { K, ...had };
+      if (had.frame) {
+        r.cap = had.cap.map((n) => K.units[n]);
+        r.list = had.list.map((j) => this.brief(K, j, at ? th.fig.res?.labels : undefined));
+      }
+      return r;
+    }
     if (on && on.K === K && (on.ask || !ask)) { if (ask) on.who.push(still); return on.job; }
-    const who = [still], job = this.seek({ K, th, label, ask, said, says, quote, at, seen, key, live: () => who.some((f) => f()) });
+    const who = [still], live = () => who.some((f) => f()) && RCAI.trev() === rev && RCListen.checks() && !th.guard?.();
+    const job = this.seek({ K, th, label, ask, said, says, quote, at, seen, key, live });
     this.finding.set(key, { K, ask, job, who });
     try { return await job; } finally { if (this.finding.get(key)?.job === job) this.finding.delete(key); }
   },
   async seek({ K, th, label, ask, said, says, quote, at, seen, key, live }) {
-    const out = { K, js: [], src: null, rough: false }, no = (x) => [...RCListen.charts(x.name).keys()][0] || "", named = quote ? null : this.among(seen, says.filter((x) => x.w === 1).map((x) => x.t).join(" "));
+    const out = { js: [], src: null, rough: false }, no = (x) => [...RCListen.charts(x.name).keys()][0] || "", named = quote ? null : this.among(seen, says.filter((x) => x.w === 1).map((x) => x.t).join(" "));
     // 指的是一张图：图框、图题，和正文里讲它的几句
     const figure = (pos, cap, res, name = "") => Object.assign(out, { frame: pos, cap: cap.cap || [], name: cap.key ? (cap.key[0] === "f" ? "图 " : "表 ") + cap.key.slice(1) : name, list: this.about(K, { key: cap.key, labels: res?.labels || [], i: pos.pageIndex, says }).map((j) => this.brief(K, j, res?.labels)) }), glance = (x) => { const pos = { pageIndex: x.i, rects: [x.rect] }; return figure(pos, { key: no(x), ...this.capOf(K, pos) }, null, x.name); };
     if (at) {
-      const F = th.fig;
-      figure(at, (F.cap = F.cap?.K === K ? F.cap : { K, ...this.capOf(K, at) }), F.res);
+      figure(at, this.capOf(K, at) || {}, th.fig.res);
     } else if (named) glance(named);
     else {
       const on = this.sheets(K, th, label), all = K.list.map((_, j) => j), pool = all.filter((j) => on.includes(K.list[j].i) || K.list[j].segs?.some((g) => on.includes(g.p))); // 从上一页说过来的那句，也在这一页上
@@ -370,7 +386,7 @@ var RCCite = {
           // 让一拍再看还要不要：同一个页码连点两下的，后一下这时已经等着同一份了
           if (out.rough && ask && pool.length && says.some((x) => RCListen.bare(x.t)) && (await Zotero.Promise.delay(0), live())) {
             const js = await this.ask(K, pool, says, live);
-            out.asked = !!js;
+            out.asked = js !== null;
             if (js?.length) Object.assign(out, { js, rough: false });
             else if (js && beats(3, 1.8)) Object.assign(out, there()); // 模型也说这一页没有，别处有一句像的
             else if (js && !(r[0]?.s >= 1.2)) out.js = [];
@@ -381,9 +397,10 @@ var RCCite = {
         }
       }
     }
-    if (this.found.size > 200) this.found.clear();
-    this.found.set(key, out);
-    return out;
+    // 本机找的随时能重算，问过模型的丢了就要再花一次钱
+    if (this.found.size && this.found.size % 200 === 0) for (const [k, hit] of this.found) if (!hit.asked) this.found.delete(k);
+    this.found.set(key, out.frame ? { ...out, cap: out.cap.map((u) => K.units.indexOf(u)), list: out.list.map((x) => x.j) } : out);
+    return { K, ...out };
   },
   // 单子上的一行：长句子从讲到图上那样东西的半句写起（“……：The clearance rule ensures…”）。有译文写译文
   brief(K, j, labels = []) {
@@ -513,7 +530,7 @@ var RCCite = {
     if (!at || !att || typeof RCListen === "undefined") return "";
     const K = await Promise.race([this.book(att), Zotero.Promise.delay(5000).then(() => null)]).catch((e) => { Zotero.logError(e); return null; });
     if (!K) return "";
-    const cap = (F.cap = F.cap?.K === K ? F.cap : { K, ...this.capOf(K, at) }), js = this.about(K, { key: cap.key, labels: F.res?.labels || [], i: at.pageIndex, says: [{ t: q, w: 1 }], all: true }, 10);
+    const cap = this.capOf(K, at), js = this.about(K, { key: cap?.key, labels: F.res?.labels || [], i: at.pageIndex, says: [{ t: q, w: 1 }], all: true }, 10);
     if (!js.length) return "";
     const more = (th.more ||= new Map());
     for (const j of js) { const u = K.list[j], x = more.get(u.page) || more.set(u.page, { i: u.i, js: [] }).get(u.page); if (!x.js.includes(j)) x.js.push(j); }

@@ -56,6 +56,7 @@
   /* 画一张图。sp.clean = 1 是“放进论文 / PPT 的干净版”：去掉页码、脚注和给自己看的话。
      左栏不给 y 就自动排；内容多了画布会变高，不缩字。 */
   function render(sp) {
+    const N = root.AtlasSpec.num;
     const font = sp.lang === "kr" || sp.lang === "ko" ? A.FONT_KR : A.FONT, clean = !!sp.clean;
     A.keep(sp.names); // 组名在哪儿都不拆成两行
     const tx = (x, y, s, o = {}) => { const t = A.text(x, y, s, { font, size: Z.b, ...o }); if (o.p) t.svg = mark(o.p, t.svg); return t; };
@@ -116,7 +117,7 @@
           y = y0 + Math.max(hh, 18 + lastH) + (r.padB == null ? 12 : r.padB);
         }
         if (r.k === "bars") {
-          const N = (q) => (typeof q === "number" ? q : parseFloat(String(q).replace("−", "-"))), one = r.series.length === 1 && !r.series[0];
+          const one = r.series.length === 1 && !r.series[0];
           const bh = r.bh || (one ? 26 : 21), st = r.step || (one ? 40 : 40), sl = one ? 0 : r.seriesW || Math.min(120, Math.max(...r.series.map((q) => measure(q, Z.s, 400, font))) + 13), max = r.max || Math.max(...r.cells.flat().map(N).filter(Number.isFinite)), dw = r.diff && r.diff.some((q) => q && q.some(Boolean)) ? 50 : 0;
           const nw = Math.max(...r.cells.flat().map((q) => measure(r.fmt ? r.fmt(q) : String(q == null ? "" : q), Z.num, 700, font))), full = iw - sl - (r.numW || nw + dw + 14);
           body += label(r, y0 + 14, lw, p);
@@ -142,14 +143,14 @@
           }
         }
         if (r.k === "coef") { // 系数：从中间的 0 往两边走
-          const bh = 16, N = (q) => parseFloat(String(q).replace("−", "-")), CS = R.rows.filter((q) => q.k === "coef"), all = CS.flatMap((q) => q.cells.map(N)).filter(Number.isFinite), neg = all.some((q) => q < 0), pos = all.some((q) => q >= 0);
+          const bh = 16, CS = R.rows.filter((q) => q.k === "coef"), all = CS.flatMap((q) => q.cells.map(N)).filter(Number.isFinite), neg = all.some((q) => q < 0), pos = all.some((q) => q >= 0);
           const nw = Math.max(...CS.flatMap((q) => q.cells.map((z, i) => measure(String(z) + (q.sig && q.sig[i] ? " " + q.sig[i] : ""), 19, 700, font)))) + 10, mid = r.zero != null ? iw * r.zero : neg && pos ? iw / 2 : neg ? iw - 4 : 4, lim = r.lim || Math.max(...all.map(Math.abs), 1e-6), k = Math.max(8, Math.min(neg ? mid - nw : 1e9, pos ? iw - mid - nw : 1e9)) / lim;
           body += label(r, y0 + 14, lw, p);
           r.cells.forEach((q, i) => {
             const c = R.cols[i], v = N(q), t = tone(r.tone || c.tone), x0 = cx(i) + mid, sg = r.sig && r.sig[i], off = sg === "ns" || sg === "n.s."; body += line(x0, y0 - 7, x0, y0 + bh + 7, { stroke: "#C4C9D1", sw: 1.2 });
             if (!Number.isFinite(v)) { body += tx(x0 + 10, y0 + 14, "—", { size: Z.b, fill: G2 }).svg; return; }
             const w = Math.max(1.5, Math.abs(v) * k), s = String(q).replace("-", "−") + (sg && !off ? " " + sg : "");
-            body += mark(`${p}.v.${i}`, rect(v < 0 ? x0 - w : x0, y0, w, bh, { r: 2, fill: off ? "#DADDE3" : (r.tone || c.tone) === "ink" ? "#7A808C" : t.c }) + tx(v < 0 ? x0 - w - 8 : x0 + w + 8, y0 + 14.4, s, { size: 19, weight: 700, fill: off ? G2 : t.deep, anchor: v < 0 ? "end" : "start" }).svg);
+            body += mark(`${p}.v.${i}${r.at ? r.at[i] : ""}`, rect(v < 0 ? x0 - w : x0, y0, w, bh, { r: 2, fill: off ? "#DADDE3" : (r.tone || c.tone) === "ink" ? "#7A808C" : t.c }) + tx(v < 0 ? x0 - w - 8 : x0 + w + 8, y0 + 14.4, s, { size: 19, weight: 700, fill: off ? G2 : t.deep, anchor: v < 0 ? "end" : "start" }).svg);
           });
           y = y0 + Math.max(bh, lastH - 6) + (r.padB == null ? 12 : r.padB);
         }
@@ -254,8 +255,8 @@
         if (b.more) { put(line(LX + 24, end + 17, LX + LW, end + 17, { stroke: INK.line, sw: 1 })); const t = tx(LX + 24, end + 41, b.more, { size: Z.s, fill: INK.ink2, width: LW - 24, lh: 1.55, p: p + ".more" }); put(t); end += 41 + t.h - 18; }
       }
       if (b.k === "bars") { // 左栏的小横条
-        const mw = Math.min(150, Math.max(...b.rows.map((r) => measure(r.t, 16, 400, font))) + 12), full = LW - 24 - mw - 74, max = b.max || Math.max(...b.rows.map((r) => Math.abs(parseFloat(r.v))).filter(Number.isFinite), 1e-6);
-        b.rows.forEach((r, i) => { const yy = y0 + i * 30, t = tone(r.tone || "grey"), v = parseFloat(r.v), bw = Number.isFinite(v) ? Math.max(1.5, (full * Math.abs(v)) / max) : 0; put(tx(LX + 24, yy + 4, r.t, { size: 16, fill: INK.ink2, p: `${p}.rows.${i}.t` })); put(mark(`${p}.rows.${i}.v`, rect(LX + 24 + mw, yy - 9, bw, 16, { r: 2, fill: (r.tone || "grey") === "grey" ? "#BFC4CC" : t.c }) + tx(LX + 24 + mw + bw + 8, yy + 5.4, String(r.v), { size: 18, weight: 700, fill: t.deep }).svg)); });
+        const mw = Math.min(150, Math.max(...b.rows.map((r) => measure(r.t, 16, 400, font))) + 12), full = LW - 24 - mw - 74, max = b.max || Math.max(...b.rows.map((r) => Math.abs(N(r.v))).filter(Number.isFinite), 1e-6);
+        b.rows.forEach((r, i) => { const yy = y0 + i * 30, t = tone(r.tone || "grey"), v = N(r.v), bw = Number.isFinite(v) ? Math.max(1.5, (full * Math.abs(v)) / max) : 0; put(tx(LX + 24, yy + 4, r.t, { size: 16, fill: INK.ink2, p: `${p}.rows.${i}.t` })); put(mark(`${p}.rows.${i}.v`, rect(LX + 24 + mw, yy - 9, bw, 16, { r: 2, fill: (r.tone || "grey") === "grey" ? "#BFC4CC" : t.c }) + tx(LX + 24 + mw + bw + 8, yy + 5.4, String(r.v), { size: 18, weight: 700, fill: t.deep }).svg)); });
         end = y0 + (b.rows.length - 1) * 30 + 10; if (b.note && !clean) { const t = tx(LX + 24, end + 24, b.note, { size: Z.s, fill: G2, width: LW - 24, lh: 1.55, p: p + ".note" }); put(t); end += 24 + t.h - 18; }
       }
       if (b.k === "draw") { put(b.draw({ ...ctx, x: LX + 24, y: y0, w: LW - 24 })); end = y0 + (b.h || 0); }
@@ -298,7 +299,7 @@
       hh = fy + (nn - 1) * Z.b * 1.5 + 34;
     }
     const HH = clean || sp.auto ? Math.max(sp.auto && !clean ? 740 : 0, Math.round(hh)) : Math.max(H, Math.round(hh));
-    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${HH}" viewBox="0 0 ${W} ${HH}">${rect(0, 0, W, HH, { fill: "#fff" })}${out}</svg>`, tableBottom: y, W, H: HH, slot: { x: LX + 24, y: leftEnd + 40, w: LW - 24, h: y - leftEnd - 40 } }; // slot：左栏下面空着的那一块，能放一张原文里的图
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${HH}" viewBox="0 0 ${W} ${HH}">${rect(0, 0, W, HH, { fill: "#fff" })}${out}</svg>`, W, H: HH, slot: { x: LX + 24, y: leftEnd + 40, w: LW - 24, h: y - leftEnd - 40 } }; // slot：左栏下面空着的那一块，能放一张原文里的图
   }
 
   // 场景小图：由 AtlasScenes 画；没有这种场景就退回大图标 + 值

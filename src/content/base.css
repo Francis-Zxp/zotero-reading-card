@@ -238,7 +238,8 @@
 .rc :where(button, [role="button"], [tabindex]):focus-visible { border-radius: var(--rc-r1); }
 .rc.rc :where(button, [role="button"], [tabindex]):focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 2px; box-shadow: none; } /* 压过 Zotero 的蓝圈 */
 .rc :where(button):disabled { color: var(--rc-ink-3); }
-.rc-loading { padding: var(--s4) var(--g); color: var(--rc-ink-3); }
+.rc-loading { padding: var(--s4) var(--g); color: var(--rc-ink-3); animation: rc-late 1ms 200ms backwards; } /* 一眨眼就画好的，不闪这行字 */
+@keyframes rc-late { from { opacity: 0; } }
 
 /* ---- 图标 16 px，线宽 1.5 ---- */
 .rc-ico { display: block; flex: none; min-width: 16px; min-height: 16px; width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
@@ -384,13 +385,11 @@
 .rc-menu .rc-mi > .rc-btn-t { flex: 1 1 auto; }
 .rc-menu .rc-mi small { color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); }
 .rc-menu .rc-mi[aria-checked="true"] > .rc-ico { color: var(--rc-ink); }
-.rc-mi-rec > .rc-btn-t { font-weight: 600; }
 .rc-mi.ask { color: var(--rc-err); }
 .rc-mi-text { padding: var(--s1) calc(10 * var(--px)); color: var(--rc-ink-3); font-size: var(--f1); line-height: var(--l1); overflow-wrap: anywhere; }
 .rc-mi-sep { height: 1px; margin: calc(5 * var(--px)) calc(10 * var(--px)); background: var(--rc-line); }
 .rc-mi-sec { display: contents; }
 .rc-ico-blank { visibility: hidden; }
-.rc-aihub > .rc-aihub-chev { transform: rotate(-90deg); }
 .rc-upd-chev { color: var(--rc-ink-3); transition: transform var(--d2) var(--rc-move); }
 [aria-expanded="true"] > .rc-upd-chev { transform: rotate(180deg); }
 

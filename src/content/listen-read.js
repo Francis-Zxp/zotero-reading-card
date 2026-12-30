@@ -587,7 +587,7 @@ Object.assign(RCListen, {
     try {
       this.writable(item);
       if (!RCAI.ready()) throw new Error("先在设置里接好文字模型，再翻译全文。");
-      const o = { ...this.opts(), signal: ac.signal };
+      const o = { ...this.opts(RCAI.textGuard()), signal: ac.signal };
       step({});
       const { att, list, skip, unmark } = await this.readPaper(item, body, this.still(item, seen) || undefined, T); // 摆着哪份就译哪份
       if (was && att.id !== seen && !this.notes(item, "trans", seen).some((n) => n.id === was)) throw RCAI.err("stop"); // 读着读着换成了另一份 PDF，旧译文这会儿也删了（在文库里删的也算）：没人答应过译这一份
@@ -601,11 +601,14 @@ Object.assign(RCListen, {
             if (ac.signal.aborted) throw RCAI.err("stop");
             const r = await RCAI.chat([{ role: "system", content: this.TRANSLATE }, { role: "user", content: this.show(need) }], o);
             if (ac.signal.aborted) throw RCAI.err("stop");
-            const ids = new Set(need.map((u) => u.id)), lines = r.text.split(/\r?\n/);
+            const ids = new Map(need.map((u) => [u.id, u])), lines = r.text.split(/\r?\n/);
             if (r.finish === "length" && !/[。！？.!?]$/.test(lines.at(-1))) lines.pop(); // 最后一行只翻了半句，和漏句一起补
             for (const line of lines) {
               const m = line.trim().match(/^\[(\d+)\]\s*(\S.*)$/);
-              if (m && ids.delete(+m[1])) by.set(+m[1], m[2]);
+              const u = m && ids.get(+m[1]);
+              if (!u || (RCAir.norm(u.text) && !RCAir.norm(m[2]))) continue; // 只回了个破折号的，不算翻了
+              ids.delete(u.id);
+              by.set(u.id, m[2]);
             }
             need = need.filter((u) => ids.has(u.id));
           }
@@ -616,6 +619,17 @@ Object.assign(RCListen, {
       if (ac.signal.aborted) throw RCAI.err("stop");
       // 大半没按编号答：存下来就是一份英文，还会把旧译文换掉
       const lost = list.filter((u) => !by.has(u.id)).length, had = this.notes(item, "trans").length ? "原来的译文没动。" : "";
+      // 正文大半还是外文，几乎没有一句变成中文：模型没翻，存下来会把旧译文换掉。汉字比原句多、或者原句的假名没了，才算变成了中文；两边的文献引用都不算
+      const han = (s) => s.match(/\p{Script=Han}/gu)?.length || 0, kana = (s) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(s);
+      let all = 0, done = 0, left = 0;
+      for (const u of list) {
+        if (u.cap) continue;
+        const [s, t] = [u.text, by.get(u.id) || ""].map((x) => RCEnglish.uncite(x) || x);
+        all++;
+        if (han(t) > han(s) || (han(t) && kana(s) && !kana(t))) done++;
+        else if (kana(s) || this.tongue(s) !== "zh") left++;
+      }
+      if (lost < list.length && done * 19 < left && left * 2 > all) throw new Error((done ? `正文 ${done + left} 句里只翻出 ${done} 句，就没有存。` : "正文一句也没翻出来。") + had);
       if (lost === list.length || lost > Math.max(2, list.length * 0.2)) throw new Error((lost === list.length ? "模型没有按编号答，一句也没翻出来。" : `${list.length} 句里有 ${lost} 句没翻出来，就没有存。`) + had + "再试一次，或者在设置里换一个文字模型。");
       const saved = await this.save(item, att, { kind: "trans", model: o.model, paras: this.readParas(list, list.map((u) => by.get(u.id))), skip });
       if (!ac.signal.aborted) T.saved = saved;

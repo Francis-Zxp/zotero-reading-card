@@ -1335,10 +1335,12 @@ var RCTables = (() => {
   }
   /* ---- 图 ---- */
   // 一段话里提到的图、表：“看图 3 和 5”“Fig. 2a, Table A1”。no 和题注的编号是同一种写法，name 用来显示。
-  const kinds = "(?:(?<![A-Za-z])((?:extended\\s+data|supplement(?:ary|al)|supporting|suppl?\\.|appendix)\\s+)?(?:(fig(?:ure)?s?\\.?|scheme)|(tables?|tab\\.))|(?<![地插企试力构截贴拼绘制]|(?<![注留])意|[标標关關备備批附专專倾傾投脚腳灌贯貫夹夾评評译譯校旁眉尾押赌賭]注意|[保停去挽残殘遗遺滞滯逗居收截拘扣预預驻駐存弥彌]留意)([续附]?[图圖図](?!表))|(그림)|(?<![代发外仪手钟报图列填])([续附]?表格?|표))";
-  const unit = "(?!\\s*[个個种種张張幅篇组組条條次项項类類位名人元天年月日度倍%％])";
+  const kinds = "(?:(?<![A-Za-z])((?:extended\\s+data|supplement(?:ary|al)|supporting|suppl?\\.|appendix)\\s+)?(?:(fig(?:ure)?s?\\.?|scheme)|(tables?|tab\\.))|(?<![地插企试力构截贴拼绘制]|(?<![注留])意|[标標关關备備批附专專倾傾投脚腳灌贯貫夹夾评評译譯校旁眉尾押赌賭]注意|[保停去挽残殘遗遺滞滯逗居收截拘扣预預驻駐存弥彌]留意)([续附]?[图圖図](?!表))|(그림)|(?<![代发外仪手钟报图列填张張个個此该該本这這那])([续附]?表格?|표))"; // “这张表 65 dB”“本表 3 行”里的数不是表号
+  // “表 1 人口统计”“图 3 组间差异”里的“人”“组”不是量词
+  const nouns = "人(?:[口流员員数數群际際均物]|[体體](?![验驗]))|[组組][间間内內别別合]|[类類][别別型似目]|位[置点點移]|名[称稱义義字]|元(?:[素件]|分析)|天[空花然气氣窗津]|年[龄齡级級代均度份轻輕]|月[份收均度]|日[照光期常均间間]|度[数數量]|倍[数數率]|[条條][件形目]|次[数數序要]|[项項]目(?![标標])|[种種](?:[类類](?!型)|[植族])|[张張]力|幅度|篇幅|[个個](?:[体體](?![验驗])|性(?![别別])|[别別案]|人[信特因差背资資属屬])";
+  const unit = "(?!(?:[.–-]\\d+)*\\s*(?!" + nouns + ")(?:[个個种種张張幅篇组組条條次项項类類位名人元天年月日度倍%％°℃]|分[贝貝钟鐘]|小时|毫[升米秒]|岁|(?:dBA?|lx|lux|k?Hz)(?![a-z])))";
   const said = new RegExp(kinds + "\\s*[<＜〈《]?\\s*((?:[A-Z]{1,2}[.-]?)?\\d+(?:[.–-]\\d+)*[a-z]?|[IVX]{2,}|[IVX](?=[^\\w]|$))(?![\\w%])" + unit, "gi");
-  const plus = new RegExp("^\\s*(?:[、,，和及与&]|and|以及)\\s*(\\d+(?:[.–-]\\d+)*[a-z]?)(?![\\w%])" + unit, "i");
+  const plus = new RegExp("^\\s*(?:[、,，和及与&]|and|以及)\\s*(\\d+(?:[.–-]\\d+)*[a-z]?)(?![\\w%]|[.–-]\\d)(?!\\s+(?:K|m?s|min|h|[cm]?m|[km]?g|ml|lm|cd|W|V)\\b)" + unit, "i"); // “表 2，65 dB”后面那个数不是表号
   function refs(text) {
     const out = [], s = String(text || "").normalize("NFKC");
     const put = (figure, from, n, text, more) => {
@@ -1355,7 +1357,10 @@ var RCTables = (() => {
       if (/^[ivx]+$/i.test(m[7]) && !/^(?:[A-Z]|\S*[图圖図表표그])/.test(m[0])) continue; // “the table I saw”
       const figure = m[2] || m[4] || m[5], from = /^ext/i.test(m[1] || "") ? "E" : /^app/i.test(m[1] || "") || /附/.test(m[4] || m[6] || "") ? "A" : m[1] ? "S" : "";
       put(figure, from, m[7], m[0].trim());
-      for (let at = m.index + m[0].length, x; (x = s.slice(at).match(plus)); at += x[0].length) put(figure, from, x[1], x[1], true);
+      for (let at = m.index + m[0].length, last = m[7], x; (x = s.slice(at).match(plus)); at += x[0].length) {
+        if (/[smghkwv]$/i.test(x[1]) && !/\d[a-z]$/i.test(last)) continue; // “图 3，4s 时”“表 2、4000K”是单位，“图 3j 和 3k”才是分图
+        put(figure, from, last = x[1], x[1], x[0].trim()[0]);
+      }
     }
     return out;
   }
@@ -1447,7 +1452,7 @@ var RCTables = (() => {
     const count = list => { const m = new Map(); for (const x of figures(list)) { const c = m.get(x.key) || { n: 0, neg: 0, s: x.s }; c.n++; c.neg += x.neg; m.set(x.key, c); } return m; };
     const size = m => [...m.values()].reduce((a, c) => a + c.n, 0), hits = m => [...mine].reduce((a, [k, c]) => a + Math.min(c.n, m.get(k)?.n || 0), 0);
     const body = md.split("\n").filter(l => /\d/.test(l)), read = () => count(body.flatMap(l => l.split("|")));
-    const own = of(t), all = own.map(b => b.s), page = count(boxes(() => true).map(b => b.s)), rows = baselines(own);
+    const own = of(t), all = own.map(b => b.s), words = boxes(() => true).map(b => b.s), page = count(words), rows = baselines(own);
     // 表身的范围有时会连着下面的正文和下一节的标题一起圈进来，那几行里的数字不算漏抄
     const here = count(rows.filter(r => !prose(r) && !para(rows, r) && !label(text(r)) && !(r.cells.length === 1 && /^\d+(?:\.\d+)+\.?\s+\p{L}/u.test(text(r)))).flatMap(r => r.cells.map(b => b.s)));
     const flat = P.chars.map(c => c.c).join("").replace(/\s/g, "").replace(/(\d)[:;·](?=\d)/g, "$1.");
@@ -1455,7 +1460,8 @@ var RCTables = (() => {
     let mine = read(), lost = [...here].filter(([k, c]) => c.n > (mine.get(k)?.n || 0)).map(([k]) => k), extra = [...mine].filter(([k, c]) => c.n > (page.get(k)?.n || 0)).map(([k]) => k);
     const was = size(mine), other = was > 5 && find(P).some(u => u.label !== t.label && hits(count(of(u).map(b => b.s))) > hits(count(all)) + .3 * was);
     // 数字后面挨着的脚注号，文字层里会连成一串：0.35 和 0.351
-    for (const k of [...extra]) { const b = lost.find(b => b.startsWith(k) && b.length - k.length < 3); if (b) { extra = extra.filter(x => x !== k); lost = lost.filter(x => x !== b); } }
+    const foot = new Map();
+    for (const k of [...extra]) { const b = lost.find(b => b.startsWith(k) && b.length - k.length < 3); if (b) { foot.set(k, b); extra = extra.filter(x => x !== k); lost = lost.filter(x => x !== b); } }
     const fixed = [], swap = (k, to) => { // 只在这个数恰好出现一次时动手
       const re = new RegExp("(?<![\\d.,])" + mine.get(k).s.replace(/[.]/g, "\\.") + "(?![\\d]|[.,]\\d)", "g");
       if ((body.join("\n").match(re) || []).length !== 1) return false;
@@ -1477,9 +1483,20 @@ var RCTables = (() => {
     // 印着的负号，看图时漏了
     for (const [k, c] of [...mine]) { const p = page.get(k); if (p && c.n === 1 && p.n === 1 && p.neg && !c.neg && swap(k, "−" + c.s)) fixed.push([c.s, "−" + c.s]); }
     extra = extra.filter(k => !page.has(k) && !(k.length > 1 && flat.includes(k)) || lost.some(b => one(k, b)));
+    // 抄成了负数，这一页上这个数前面却没有横线。文字层也可能丢负号：只提醒，不替原表改成正数
+    const signed = words.join(" ").normalize("NFKC").replace(/[\u0001−‐-―-]\s*/g, "-").replace(/(\d)[:;·](?=\d)/g, "$1.").replace(/(\d)\s+(?=[.,]\d)/g, "$1");
+    const dash = new Set(signed.match(/-(?:\d+(?:[.,]\d+)*|\.\d+)(?:[eE][+-]?\d+)?/g));
+    // 正文里另有一个 0.57 时，表里带脚注的 −0.57¹ 在上面没配上，到没抄到的里面找
+    const note = k => lost.filter(b => b.startsWith(k) && /^[1-9]\d?$/.test(b.slice(k.length)));
+    for (const [k, c] of mine) if (c.neg && !page.get(k)?.neg && ![k, c.s, foot.get(k), ...note(k)].some((x) => dash.has("-" + x) || dash.has("-0" + x))) {
+      extra = extra.filter(x => x !== k);
+      extra.push("−" + c.s);
+    }
     // 单个的数字多半是上标、脚注号。整张表本来就是个位数的才逐个报
-    const n = size(mine), few = [...here].reduce((a, [k, c]) => a + (k.length < 2 ? c.n : 0), 0) < .5 * size(here);
-    return { md, n, near: n ? hits(page) / n : 0, other, total: figures(all).length, fixed, extra: extra.map(k => mine.get(k)?.s || k), lost: lost.filter(k => !few || k.length > 1).map(k => here.get(k).s) };
+    const n = size(mine), few = [...here].reduce((a, [k, c]) => a + (k.length < 2 ? c.n : 0), 0) < .5 * size(here), told = k => !few || k.length > 1;
+    // 同一个数正的负的都印着（−0.34 和 0.34），负的抄少了：个数对得上，上面看不出来
+    const now = read(), minus = [...here].filter(([k, c]) => !(told(k) && lost.includes(k)) && c.neg > (now.get(k)?.neg ?? c.neg)).map(([, c]) => "−" + c.s);
+    return { md, n, near: n ? hits(page) / n : 0, other, total: figures(all).length, fixed, extra: extra.map(k => mine.get(k)?.s || k), lost: [...lost.filter(told).map(k => here.get(k).s), ...minus] };
   }
 
   return { find, one, top, refs, figs, area, maybe, place, compare, rows: printed, tableNo: s => numbered(s, title)?.key || "", figNo: s => numbered(s, drawn)?.key || "" };

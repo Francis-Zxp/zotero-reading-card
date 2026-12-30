@@ -1,13 +1,19 @@
 {
  "id": "reading-card@local.zotero",
- "version": "1.9.5",
- "file": "reading-card-1.9.5.xpi",
- "sha256": "ddec08c60477e8f90fa0085ce482b232161dd9bfc64d1dd4f2cba5b79342f926",
- "size": 1493789,
+ "version": "1.9.6",
+ "file": "reading-card-1.9.6.xpi",
+ "sha256": "dbc1ea28a4094cc6256c10f790aee7cc633dbb2e3edc111bc309430c5a4405e0",
+ "size": 1510778,
  "minZotero": "7.0",
- "date": "2026-12-30T09:18:55+0900",
- "notes": "念到哪，原文亮到哪；点页码，原句亮起来；听读整个重做，六套样子，不用密钥也能听；修好一句话开头几个字被吞、没连 AI 时小球像没出来",
+ "date": "2026-12-31T04:45:09+0900",
+ "notes": "没发出去的话关掉也不会丢；同一家的密钥只贴一次；修好几十处会丢字、会给错内容的毛病",
  "history": [
+  {
+   "version": "1.9.5",
+   "file": "reading-card-1.9.5.xpi",
+   "sha256": "ddec08c60477e8f90fa0085ce482b232161dd9bfc64d1dd4f2cba5b79342f926",
+   "size": 1493789
+  },
   {
    "version": "1.9.4",
    "file": "reading-card-1.9.4.xpi",
@@ -37,12 +43,6 @@
    "file": "reading-card-1.9.0.xpi",
    "sha256": "9898edc8edc2f59209da7e5b15b3956b2048673b0508865e8d059a1a448dde0e",
    "size": 685275
-  },
-  {
-   "version": "1.8.0",
-   "file": "reading-card-1.8.0.xpi",
-   "sha256": "9bc919c318004da7b85b6c3d42a1fc71f663389ac37338872bec0a8028ee3aef",
-   "size": 595118
   }
  ]
 }

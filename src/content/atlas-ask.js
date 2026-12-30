@@ -506,5 +506,26 @@ ${JSON.stringify(EX)}
     return out;
   }
 
-  root.AtlasAsk = { VER, SYS, build, rules, partial, parse, mend, check, found, nums, spelled, id, flat, clean, isQuote, compare, EX };
+  function review(items, ck = {}) {
+    const bad = [], good = [], yours = [];
+    let total = 0, missing = 0, quotes = 0, exact = 0, kept = 0, pending = 0, partial = false, empty = false;
+    for (const it of items) {
+      const c = ck[it.path], quote = isQuote(clean(it.quote)), values = it.nums.flatMap(nums);
+      const ids = new Set(values.map(id));
+      values.push(...it.soft.flatMap(nums).filter((n) => !ids.has(id(n))));
+      if (!values.length && !quote && c?.s !== "look") continue;
+      if (c?.noText) { empty = true; continue; }
+      if (!c || c.wait || (c.s === "none" && !it.soft.length)) { pending++; continue; }
+      partial ||= !!c.partial;
+      total += values.length;
+      missing += values.filter((n) => c.miss?.includes(n.s) || (c.signs ? c.signs.includes(id(n)) : c.odd?.includes(n.s))).length;
+      if (quote) { quotes++; if (!c.noq && !c.seen?.quote) exact++; }
+      if (c.s === "look") bad.push(it);
+      else if (c.own) { kept++; yours.push(it); }
+      else if (c.s === "ok") good.push(it);
+    }
+    return { bad, good, yours, nums: total, missing, quotes, exact, kept, pending, partial, empty, checked: total || quotes || bad.length || good.length };
+  }
+
+  root.AtlasAsk = { VER, SYS, build, rules, partial, parse, mend, check, review, found, nums, spelled, id, flat, clean, isQuote, compare, EX };
 })(typeof window !== "undefined" ? window : globalThis);

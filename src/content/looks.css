@@ -17,6 +17,9 @@
   --rc-stage-lift: 0 0 0 1px rgba(255, 255, 255, .07), 0 1px 2px rgba(0, 0, 0, .12), 0 16px 30px -16px rgba(12, 14, 22, .5);
 }
 .rc-listen[data-dark] :is(.rl-face, .rl-set) { background: var(--rc-stage); }
+@media (prefers-color-scheme: dark) {
+  .rc-listen[data-dark][data-rc-look="glass"] .rc-seg2:not(.rl-leaves) { --rc-thumb-ink: var(--rc-on-pri); --rc-film: var(--rc-pri); }
+}
 .rc-listen[data-rl="edge"] :is(.rl-face, .rl-set), .rc-listen[data-rl="edge"][data-full], .rl-look-f[data-look="edge"] { --rc-ink: #f8f3ec; --rc-ink-3: #97928b; }
 .rc-listen[data-rl="flow"] :is(.rl-face, .rl-set), .rc-listen[data-rl="flow"][data-full], .rl-look-f[data-look="flow"] { --rc-ground: #0d0e12; --rc-stage: #0d0e12; --rc-ink: #f2f4f8; --rc-ink-2: #bcc2cd; --rc-ink-3: #8a909c; --rc-pri: #f2f4f8; --rc-on-pri: #0d0e12; --rc-accent: #5aa8ff; --rc-accent-t: #8cc3ff; --rc-on-accent: #06101d; }
 .rc-listen[data-rl="tide"] :is(.rl-face, .rl-set), .rc-listen[data-rl="tide"][data-full], .rl-look-f[data-look="tide"] { --rc-ground: #121318; --rc-stage: #121318; --rc-ink: #f3f4fa; --rc-ink-2: #bfc1cc; --rc-ink-3: #8d909e; --rc-pri: #f3f4fa; --rc-on-pri: #121318; --rc-accent: #58f1d2; --rc-accent-t: #8bf5df; --rc-on-accent: #07211c; }

@@ -545,7 +545,7 @@ var RCFig = {
     return !!this.vmodel() && ReadingCard.pref("ai.vstale", false) !== true && (this.vbase() ? ReadingCard.pref("ai.vok", false) === true : RCAI.ready());
   },
   // 这一刻的看图服务。提问时记下来：读全文的工夫里换了别家，图也只发给这一家
-  eyes() { return { cfg: this.snap(), model: this.vmodel(), able: this.ready() }; },
+  eyes() { return { cfg: this.snap(), model: this.vmodel(), able: this.ready(), rev: RCAI.rev() }; },
   // 发给看图模型：一张图 + 一段话。温度 0（Claude 只认 1，就不发）；文字模型的附加参数（关思考之类）不带
   async see(dataURL, text, o = {}) {
     const model = o.model || this.vmodel();
@@ -593,11 +593,13 @@ var RCFig = {
   /* 1.9.4：问题里点了图号、表号，先看那张再答。refs 来自 RCTables.refs，图、表各最多看 3 张。
      图：文字模型只读得到图题。发出去的是图题旁边那一块，框得不准、模型说没看到时换成整页再看一次。同一张图、同一个问题只发一次。
      表：全文里已经逐格还原的不用看。只按位置排开的、是图片的，裁下来逐格抄，抄完对数字，存在本机，以后不再发。 */
-  async look(att, refs, ask, { signal, on = () => {}, late, eyes } = {}) {
-    const { cfg, model, able } = eyes || this.eyes(); // 从头到尾用提问那一刻的连接：途中换了服务，图也不会发给没测过的那一家
+  async look(att, refs, ask, { signal, on = () => {}, late, eyes, guard } = {}) {
+    const { cfg, model, able, rev } = eyes || this.eyes(); // 从头到尾用提问那一刻的连接：途中换了服务，图也不会发给没测过的那一家
     const doc = await ReadingCard.airDoc(att, [], true);
     if (!doc) return null;
     const all = [], todo = [], cache = (this._looks = this._looks || new Map());
+    const busy = (this._looking ||= new Map()), jobs = [];
+    let stop;
     const want = refs.filter((r) => r.kind === "表"), found = [], grids = [], none = [];
     const page = async (i) => (i < doc.n ? doc.page(i) || (await doc.ensure(i)) || doc.page(i) : null);
     try {
@@ -643,31 +645,35 @@ var RCFig = {
       if (!able) return !todo.length && !lost.length ? null : { seen: [], text: lost.map((s) => s + "\n").join("") + todo.map((x) => `【${x.name} 在 p. ${x.page}】这次没有看图模型，读到的只有图题和正文里的描述。要用到图里的内容时直说看不到，并告诉读者：在设置里选好看图模型，或者用“选择区域”框住这张图再问。`).join("\n") };
       on("看" + [...new Set([...todo, ...grids].map((x) => x.name))].join("、"));
       const shots = await Promise.all(grids.map((x) => this.tableShot(att, doc, x.i, x.t, x.P).catch((e) => Zotero.logError(e))));
-      const copied = this.readTables(grids.map((x, k) => ({ t: x.t, shot: shots[k] })), () => !!signal?.aborted, null, late, { cfg, model });
+      const copied = this.readTables(grids.map((x, k) => ({ t: x.t, shot: shots[k] })), () => !!signal?.aborted || !!guard?.(), null, late, { cfg, model, rev });
       for (const x of todo) {
-        x.id = [att.libraryID, att.key, doc.fp, x.f.i, x.f.no, model, ask].join("|");
-        if (!cache.has(x.id)) [x.box, x.url] = await (async (box) => [box, await doc.shot(x.f.i, box)])(RCTables.area(x.f.P, x.f)).catch((e) => (Zotero.logError(e), [null, ""]));
+        x.id = JSON.stringify([att.libraryID, att.key, doc.fp, x.f.i, x.f.no, RCAI.who(cfg.base, cfg.keySlot), rev, model, ask]);
+        if (!cache.has(x.id) && !busy.has(x.id)) [x.box, x.url] = await (async (box) => [box, await doc.shot(x.f.i, box)])(RCTables.area(x.f.P, x.f)).catch((e) => (Zotero.logError(e), [null, ""]));
       }
-      const read = async (x) => {
-        const say = (url) => this.see(url, `这是论文里的一块，要看的是图题为“${x.f.text.slice(0, 200)}”的那张图。读者问：“${ask.slice(0, 400)}”\n只看图，把回答要用到的内容读出来，用中文，分条写短句。图表：是什么图，横轴、纵轴各是什么、单位和刻度范围，图例，各组或各条线读得出的数值，印着的显著性标记。照片、示意图：画了什么，各部分怎么连。\n印着的字和数字照抄。按柱高、点位估出来的数前面写“约”。看不清的写“看不清”。不评价，不补充图里没有的内容。如果这一块里没有这张图，只回“没看到图”。`, { signal, max: 1500, cfg, model });
+      const read = async (x, quit) => {
+        const say = (url) => this.see(url, `这是论文里的一块，要看的是图题为“${x.f.text.slice(0, 200)}”的那张图。读者问：“${ask.slice(0, 400)}”\n只看图，把回答要用到的内容读出来，用中文，分条写短句。图表：是什么图，横轴、纵轴各是什么、单位和刻度范围，图例，各组或各条线读得出的数值，印着的显著性标记。照片、示意图：画了什么，各部分怎么连。\n印着的字和数字照抄。按柱高、点位估出来的数前面写“约”。看不清的写“看不清”。不评价，不补充图里没有的内容。如果这一块里没有这张图，只回“没看到图”。`, { guard: quit, guardKind: "stop", keep: false, max: 1500, cfg, model });
         let r = await say(x.url);
-        if (x.box && /没看到图/.test(String(r.text || "").slice(0, 30))) r = await say(await doc.shot(x.f.i));
+        if (x.box && !quit() && /没看到图/.test(String(r.text || "").slice(0, 30))) r = await say(await doc.shot(x.f.i));
         const s = String(r.text || "").trim();
-        return /^.{0,4}没看到图/.test(s) ? "" : s;
+        if (!s || /^.{0,4}没看到图/.test(s)) return "";
+        cache.set(x.id, s);
+        if (cache.size > 60) cache.delete(cache.keys().next().value);
+        return s;
       };
-      const done = await Promise.all(todo.map(async (x) => {
-        try {
-          if (!cache.has(x.id) && x.url) {
-            const s = await Promise.race([read(x), Zotero.Promise.delay(90000)]);
-            if (s) cache.set(x.id, s);
-          }
-        } catch (e) {
-          if (signal?.aborted) return "";
-          Zotero.logError(e);
+      const stopped = new Promise(ok => { stop = () => ok(""); });
+      signal?.addEventListener?.("abort", stop);
+      const done = await Promise.all(todo.map(x => {
+        if (signal?.aborted || cache.has(x.id)) return cache.get(x.id) || "";
+        const asks = busy.get(x.id)?.asks || new Set(), quit = () => guard?.() || ([...asks].every(s => s?.aborted) ? "停了" : "");
+        asks.add(signal);
+        if (!busy.has(x.id)) {
+          if (!x.url) return "";
+          const job = read(x, quit).catch(e => { if (e?.rcKind !== "stop") Zotero.logError(e); }).finally(() => busy.delete(x.id));
+          busy.set(x.id, { asks, job });
+          jobs.push(job);
         }
-        return cache.get(x.id) || "";
+        return Promise.race([busy.get(x.id).job, Zotero.Promise.delay(90000), stopped]);
       }));
-      for (const k of cache.keys()) if (cache.size > 60) cache.delete(k);
       const got = await copied;
       if (signal?.aborted) return null;
       const parts = [
@@ -680,7 +686,9 @@ var RCFig = {
       const seen = [...todo.filter((x, k) => done[k]), ...grids.filter((x, k) => got[k])].map((x) => ({ name: x.name, page: x.page, ...spot(x) }));
       return { seen: seen.filter((x, k) => seen.findIndex((y) => y.name === x.name && y.page === x.page) === k), parts, text: parts.join("\n\n") };
     } finally {
-      if (doc.opened === "dup") ReadingCard.airUnopen({ tabID: doc.tabID, kind: "dup" });
+      if (stop) signal?.removeEventListener?.("abort", stop);
+      // 迟到的回答说没看到图时，还得从这一页截整页。
+      if (doc.opened === "dup") Promise.allSettled(jobs).then(() => ReadingCard.airUnopen({ tabID: doc.tabID, kind: "dup" }));
     }
   },
   // 返回和 list 一样长的数组：读出来的是整段文字，没读出来的是空。一次最多同时读 3 张。
@@ -691,11 +699,13 @@ var RCFig = {
     const wrap = (t, md) => this.tableText(t, md);
     const busy = (this._tables = this._tables || new Map()); // 正在读的：再问一次时接着等，不重复发图
     let done = 0, over = false;
+    const rev = link.rev ?? RCAI.rev(), conn = [RCAI.who(cfg.base, cfg.keySlot), rev, model], newest = (this._newest = this._newest || new Map()); // 每张表最近是用哪一版连接在抄
     const work = async () => {
       for (let k; (k = left.shift()) !== undefined && !(stopped && stopped()); ) {
         const { t, shot } = list[k];
         if (!shot) continue;
-        const ours = busy.get(shot.id)?.asks || new Set(), quit = () => ([...ours].every((f) => f?.()) ? "停了" : ""); // 等这一份的都点了停止，才不再发
+        const id = JSON.stringify([shot.id, ...conn]); // 停下以后换了服务再问：不搭前一家那一趟
+        const ours = busy.get(id)?.asks || new Set(), quit = () => ([...ours].every((f) => f?.()) ? "停了" : ""); // 等这一份的都点了停止，才不再发
         ours.add(stopped);
         if (shot.md) { out[k] = wrap(t, shot.md); continue; }
         const read = async () => {
@@ -707,12 +717,13 @@ var RCFig = {
           await (this._saving = (this._saving || Promise.resolve()).then(async () => {
             const old = await IOUtils.readJSON(shot.file).catch(() => ({}));
             await IOUtils.makeDirectory(ReadingCard.airDir("图片表格"), { createAncestors: true, ignoreExisting: true });
+            if (rev < newest.get(shot.id)) return; // 换了服务以后又问过这一张：前一家晚到的不盖掉新的
             await IOUtils.writeUTF8(shot.file, JSON.stringify({ ...old, [shot.id]: md }), { tmpPath: shot.file + ".tmp" });
           }).catch((e) => Zotero.logError(e)));
           return md;
         };
-        if (!busy.has(shot.id)) busy.set(shot.id, { asks: ours, job: read().catch((e) => { if (e?.rcKind !== "stop") Zotero.logError(e); }).finally(() => busy.delete(shot.id)) });
-        const md = await busy.get(shot.id).job;
+        if (!busy.has(id)) newest.set(shot.id, Math.max(rev, newest.get(shot.id) || 0)), busy.set(id, { asks: ours, job: read().catch((e) => { if (e?.rcKind !== "stop") Zotero.logError(e); }).finally(() => busy.delete(id)) });
+        const md = await busy.get(id).job;
         if (md && over) late.push(wrap(t, md));
         else if (md) out[k] = wrap(t, md);
         if (on && !over) on(++done, list.length);
@@ -937,7 +948,12 @@ var RCFig = {
     if (!A.length || !B || !B.length) return null;
     const alignment = RCTable.alignTables(A, B);
     const cells = RCTable.diffCells(A, B, alignment);
-    for (const d of cells) if (d.kind !== "same" && !this.isNum(d.a) && !this.isNum(d.b)) d.kind = "text";
+    const number = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)/g;
+    for (const d of cells) if (d.kind !== "same" && !this.isNum(d.a) && !this.isNum(d.b)) {
+      const [a, b] = [d.a, d.b].map(s => RCTable.normCell(s).toLowerCase().replace(/\s/g, "").replace(number, RCTable.normCell));
+      if (a !== b && a.replace(number, " ") === b.replace(number, " ")) continue;
+      d.kind = "text";
+    }
     return { A, B, alignment, cells, differ: cells.filter((x) => x.kind === "differ"), only: cells.filter((x) => x.kind === "onlyA" || x.kind === "onlyB") };
   },
   // 裁决用的“锚”：这一行最左边有字的那一格、这一列从上往下的表头路径（合并单元格时只给行号列号，模型容易数错）
@@ -1051,7 +1067,7 @@ Object.assign(RCFig, {
     const old = RCChat.thread(item.id);
     if (old && old.status === "run") RCChat.stop(item.id, "换成了新任务");
     const label = src.label || (src.page ? `第 ${src.page} 页的一块` : "框选的一块");
-    const cfg = this.snap();
+    const cfg = this.snap(), rev = RCAI.rev();
     const th = {
       id: (RCChat._seq = (RCChat._seq || 0) + 1),
       itemID: item.id,
@@ -1064,10 +1080,10 @@ Object.assign(RCFig, {
       host: RCAI.host(cfg.base),
       opts: { model: this.vmodel(), noExtra: true, temp: /claude/i.test(this.vmodel()) ? "" : 0, cfg },
       vsee: { model: this.vmodel(), cfg },
-      rev: RCAI.rev(),
+      rev,
       guard: () => {
         const now = this.snap();
-        return RCAI.rev() !== th.rev || !this.ready() || cfg.keySlot !== now.keySlot || RCAI.norm(cfg.base) !== RCAI.norm(now.base)
+        return RCAI.rev() !== rev || !this.ready() || cfg.keySlot !== now.keySlot || RCAI.norm(cfg.base) !== RCAI.norm(now.base)
           ? "看图模型或它用的服务刚改过，这次读图停下了，不把图发给换过的服务。点“再试一次”用新的设置重读。" : "";
       },
       at: Date.now(),
@@ -1429,95 +1445,111 @@ Object.assign(RCFig, {
   },
 
   // 按原文或译文精确匹配行名、列名。取核对和手选后的值，不从模型的回答反推行号。
-  tableLookup(F, question) {
+  tableLookup(F, question, answer) {
     const grid = this.cells(F);
-    const q = question.toLowerCase(), words = q.split(/[^a-z]+/);
-    const matches = (c) => [c?.t, c?.zh].some((v) => {
-      const word = String(v || "").trim().toLowerCase();
-      if (!word || /^[-+−.\d]+$/.test(word)) return false;
-      return /^[a-z]+$/.test(word) ? words.includes(word) : q.includes(word);
+    const tidy = (s) => s.replace(/(\d)，|((?:表|표|table|tab\.)\s*\d+)[,、]/gi, "$1$2, "); // “表 2，65 dB”“0.30，95% CI”的逗号是断句，不连成 2,65
+    const norm = (s) => s.normalize("NFKC").toLowerCase().replace(/[−‐-―]|负(?=\s*\.?\d)/g, "-").replace(/(?<!\d\s*)([+±-])\s+(?=\.?\d)/g, "$1");
+    const bare = (s) => RCTables.refs(s).sort((a, b) => b.text.length - a.text.length).reduce((t, r) => r.more ? t : t.replaceAll(norm(r.text), " "), norm(s).replace(/第\s*\d+\s*页|\bp\.\s*\d+/g, " ")); // 去掉表号、页码。长的先去，“图 1”不会切坏“图 10”
+    const q = norm(tidy(question)), said = bare(tidy(answer)), nums = /\d/.test(said);
+    const values = (s) => [...s.matchAll(/(?<![\w.])(-?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+))(\s*%)?/g)].flatMap(([, n, unit]) => { const v = String(Number(n.replace(/,/g, ""))); return unit ? [v, v + "%"] : [v]; });
+    let rest = bare(tidy(question)); // 行名、列名也认出一样去掉一样，看还剩不剩别的数
+    // 165 dB、−65 dB 里的 65 dB，MSD、SD1 里的 SD，都不算；“65dB”和“65 dB”算一样
+    const matches = (c, text = q) => [c?.t, c?.zh].some((v) => {
+      const word = norm(String(v || "").trim());
+      if (!word || (text === q && /^[-+.\d]+$/.test(word))) return false; // 问句里光一个 65，认不准是行名还是别的数
+      const left = /^[+-]?\.?\d/.test(word) ? "(?<![a-z\\d.+±-]|\\d,)" : /^[a-z]/.test(word) ? "(?<![a-z\\d])" : "";
+      const right = (/[a-z\d]$/.test(word) ? "(?![a-z\\d])" : "") + (/\d$/.test(word) ? "(?![.,]\\d)" : "");
+      const body = word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace(/\s+/g, "\\s+").replace(/(\d)(?:\\s\+)?(?=[a-z])/g, "$1\\s*");
+      const re = new RegExp(left + body + right, "g");
+      if (text.search(re) < 0) return false;
+      if (text === q) rest = rest.replace(re, " ");
+      return true;
     });
     const rows = grid.filter((r) => !r[0]?.head && matches(r[0]));
     const row = rows[0];
     const cols = grid.flatMap((r) => r.flatMap((c, i) => c?.head && i && matches(c) ? [{ c, i }] : []));
-    const lookup = /多少|什么值|\bvalue\b/i.test(q) && !/比较|相差|差了|变化|解释|为何|为什么|怎么算/.test(q);
-    if (rows.length !== 1) return { missing: lookup && cols.length === 1 };
-    if (cols.length !== 1 || !lookup) return { row };
-    const { c, i } = cols[0];
-    return { row, head: c, cell: row[i] };
+    const asks = /多少|什么值|\bvalue\b/i.test(q);
+    const lookup = asks && !/比较|相差|差了|变化|解释|为何|为什么|怎么算|说明|含义|意思|意味|代表|区别|不同|分别/.test(q);
+    // 还剩别的数，就不只问这一格：“65 和 75 dB”“65，75 dB”是几行，“实验 2 的 65 dB”多一个条件
+    if (rows.length !== 1 || /\d/.test(rest)) {
+      const twins = rows.length > 1 && new Set(rows.map((r) => norm(String(r[0].t || "")))).size < 2;
+      // 回答给了数，可是几行同名；或者哪一行都没对上，也没说是哪一行
+      return { nums, missing: nums && cols.length === 1 && (twins || (asks && !rows.length && !grid.some((r) => !r[0]?.head && matches(r[0], said)))) };
+    }
+    if (cols.length !== 1 || !lookup) return { nums, row };
+    // 回答说没说到那一格：比数的大小，“0.30**”“0.3”“3.20 ± 0.30”都认得，格子里有几个数的要都说到；格子里是横线的，回答没给数就对
+    const { c, i } = cols[0], cell = row[i], text = norm(String(cell?.t || "").trim()), blank = /^-+$/.test(text), v = values(text), has = values(said);
+    return { row, head: c, cell, blank, told: blank ? !nums : v.length ? v.every((x) => has.includes(x)) : matches(cell, said) };
   },
   // 在本机核对出处。只查本 PDF、同一连接读过的表，不把历史截图拼到这次请求中。
+  // 模型的话一个字不删：问的恰好是一格、回答里又没有那个数，就在下面写出那一格；没核对的加一行提醒
   bindAnswer(th, turn, answer) {
     turn.text = answer;
     const q = String(th.msgs.at(-1)?.content || "");
-    const numbers = (s) => RCTables.refs(s).filter((r) => r.kind === "表" && !r.more).map((r) => r.no);
-    const figure = (s) => RCTables.refs(s).find((r) => r.kind === "图")?.no;
+    const numbers = (s) => RCTables.refs(s).filter((r) => r.kind === "表" && r.more !== ",").map((r) => r.no); // “表 2，65”里的 65 多半不是表号
+    const figure = (s) => RCTables.refs(s).find((r) => r.kind === "图")?.no, plain = answer.replaceAll("**", ""); // “详见表 **4**”
     const shown = (n) => "表 " + n.replace(/(?<=\d)[A-Z]$/, (c) => c.toLowerCase());
-    const cited = numbers(answer);
-    const ids = new Set([...numbers(q), ...cited]);
-    // 同时提到多张表时，不能把整段话挂在其中一张表上。
-    if (ids.size > 1) {
-      turn.text += "\n[需核实] 涉及多张表，请分别对照各表的页码和数据行。";
-      return;
-    }
-    const chartOnly = !cited.length && !!figure(answer);
-    if (chartOnly && figure(this.name(th.fig.src, th.fig.res)) !== figure(answer)) return;
-    const id = chartOnly ? null : ids.values().next().value;
-    const from = th.fig.src.ann.parentID;
-    const tables = new Map();
-    let missing = false;
+    const pageOf = (f) => f.src.page || f.src.ann.annotationPageLabel;
+    const add = (s, tag = "需核实") => { turn.text += `\n[${tag}] ${s}`; };
+    // 读过的表，这段对话里的排在最前
+    const from = th.fig.src.ann.parentID, read = [];
     for (const t of [th, ...RCChat.history(th.itemID)]) {
-      const f = t.fig;
-      if (!f?.res?.table || f.src.ann.deleted || t.rev !== th.rev) continue;
-      if (t !== th && (!from || f.src.ann.parentID !== from)) continue;
-      if (chartOnly || (!id && t !== th && (th.fig.res.table || figure(q)))) continue;
-      const n = numbers(f.res.table.title?.text || "")[0] || numbers(this.name(f.src, f.res))[0];
-      if (id && id !== n) continue;
-      const key = f.src.ann.id || f.src.ann;
-      if (tables.has(key)) continue;
-      const hit = this.tableLookup(f, q);
-      if (hit.missing) missing = true;
-      if (!id && t !== th && (!hit.head || !n)) continue;
-      tables.set(key, { f, n, ...hit });
+      const f = t.fig, ann = f?.src.ann;
+      if (!f?.res?.table || ann.deleted || t.rev !== th.rev || (t !== th && (!from || ann.parentID !== from))) continue;
+      if (read.some((x) => (x.f.src.ann.id || x.f.src.ann) === (ann.id || ann))) continue;
+      read.push({ f, n: numbers(f.res.table.title?.text || "")[0] || numbers(this.name(f.src, f.res))[0] });
     }
-    if (id && tables.size !== 1) {
-      turn.text = `没有读到能唯一对应的${shown(id)}，请框选原表核对。`;
-      return;
+    // 紧跟表号、或在「p.N · 表 M」里的页码，照读过的那张表改。同号的有好几页（续表）就不动，附表、图的页码也不动
+    for (const m of [...answer.matchAll(/(?:(?<!(?:extended\s+data|supplement(?:ary|al)|supporting|suppl?\.|appendix)\s+)\b(?:table|tab\.)|(?<![图附续續充录錄]\s*)表)\s*((?:[A-Z]{1,2}[.-]?)?\d+(?:[.–-]\d+)*[a-z]?|[IVX]+\b)/gi)].reverse()) {
+      const n = RCTables.tableNo("表 " + m[1]), [page, more] = new Set(read.filter((x) => x.n && x.n === n).map((x) => pageOf(x.f)));
+      if (!page || more) continue;
+      const left = turn.text.slice(0, m.index), right = turn.text.slice(m.index + m[0].length);
+      turn.text = left.replace(/\bp\.\s*\d+(\s*·\s*)$/i, (_, sep) => "p." + page + sep) + m[0] +
+        right.replace(/^(\s*[（(·]?\s*)(?:p\.\s*\d+|第\s*\d+\s*页)/i, (_, sep) => sep + "p." + page);
     }
-    if (tables.size > 1 || (!tables.size && missing)) {
-      turn.text = "无法确定对应的表格和数据行。请写明表号和行名。";
-      return;
+    const own = read.find((x) => x.f === th.fig), asked = numbers(q), cited = numbers(plain);
+    // 提到了没读过的表。这段对话里的表没框到表号时，多半说的就是它
+    const lost = own && !own.n ? [] : [...new Set([...asked, ...cited])].filter((n) => !read.some((x) => x.n === n));
+    if (lost.length) add(`没有读过${lost.map(shown).join("、")}，提到它的地方没有核对。要核对，请框选原表。`);
+    if (asked.some((n) => lost.includes(n))) return;
+    // 说的是哪张表：问句写了表号的照表号；没写的，这段对话是表就是这张，是图就看回答提到哪张，再看哪张读过的表里恰好有这一格
+    const named = asked.length ? asked : own ? [] : cited.filter((n) => !lost.includes(n));
+    const askFig = !asked.length && figure(q), fig = !cited.length && (figure(plain) || askFig);
+    let list = read.filter((x) => named.length ? named.includes(x.n) : own ? x === own : x.n && !cited.length && !fig);
+    list = (list.length || !own ? list : [own]).map((x) => ({ ...x, ...this.tableLookup(x.f, q, answer) }));
+    if (!named.length && !own) list = list.filter((x) => x.head);
+    const cells = list.filter((x) => x.head);
+    // 认不准是哪张：说到几张表，或者同号的两张（续表）这一格的数不一样
+    const unsure = new Set(list.map((x) => x.n)).size > 1 || new Set(cells.map((x) => x.cell?.t)).size > 1;
+    const many = unsure || new Set([...(asked.length || !own ? asked : [own.n]), ...cited].filter((n) => n && !lost.includes(n))).size > 1;
+    if (many) add("涉及不止一张表，请分别对照原表。");
+    if (unsure) return;
+    let hit = cells[0] || list[0];
+    const exact = hit?.head && (named.length || !askFig); // 问的是“图 3 里的 SD”，就不拿这张表的数去核
+    if (fig && !exact) {
+      if (figure(this.name(th.fig.src, th.fig.res)) !== fig) return;
+      hit = null;
     }
-    const hit = tables.size === 1 ? tables.values().next().value : null;
     const F = hit?.f || th.fig;
-    const { src, res } = F;
+    const { src, res } = F, page = pageOf(F);
     const name = hit?.n ? shown(hit.n) : this.name(src, res);
     let position;
     try { position = JSON.parse(src.ann.annotationPosition || "null"); } catch (e) {}
-    const page = src.page || src.ann.annotationPageLabel;
     const source = { name, page, position, attID: src.ann.parentID, label: page ? "p." + page + " · " + name : name };
     const crop = th.pages[0];
-    source.canMark = F === th.fig && !hit?.missing && !src.ann.deleted && !!crop &&
+    source.canMark = F === th.fig && !many && !hit?.missing && !src.ann.deleted && !!crop &&
       position?.pageIndex === crop.i && crop.bounds.every((n, i) => n === position.rects?.[0]?.[i]);
-    if (hit?.missing) turn.text = `${name}里没有找到唯一对应的数据行，请核对行名。`;
+    // 另一段对话里读过的表，模型这会儿没见着：问的不止一格，就写明没核对
+    if (!many && (hit?.missing || (hit?.nums && F !== th.fig))) add(`上面的数没有核对过，请对照${name}。`);
     if (hit?.row) source.row = hit.row.map((c) => c?.t || "");
-    if (hit?.head) {
-      const { row, head, cell } = hit;
-      const label = row[0].zh || row[0].t;
+    if (exact) {
+      const { row, head, cell, blank, told } = hit;
+      const at = `${name}${page ? `（p.${page}）` : ""}的${row[0].zh || row[0].t}行`;
       const sure = cell?.t && [row[0], head, cell].every((c) => !["differ", "unclear"].includes(c.st));
-      if (!sure || /^[-—–]+$/.test(cell.t.trim())) source.canMark = false;
-      if (!sure) turn.text = `${name}的${label}行读不清，请对照原表。`;
-      else if (/^[-—–]+$/.test(cell.t.trim())) turn.text = `${name}的${label}行，${head.zh || head.t} 一栏是“${cell.t}”，没有给出数值。`;
-      else turn.text = `${name}的${label}行，${head.zh || head.t} = ${cell.t}。`;
-    }
-    // 只校正紧跟表号或在「p.N · 表 M」里的页码，保留同一句中图的页码。
-    if (page && id) {
-      for (const m of [...turn.text.matchAll(/(?:\btable|\btab\.|(?<!图)表)\s*((?:[A-Z]{1,2}[.-]?)?\d+(?:[.–-]\d+)*[a-z]?|[IVX]+\b)/gi)].reverse()) {
-        if (RCTables.tableNo("表 " + m[1]) !== id) continue;
-        const left = turn.text.slice(0, m.index), right = turn.text.slice(m.index + m[0].length);
-        turn.text = left.replace(/\bp\.\s*\d+(\s*·\s*)$/i, (_, sep) => "p." + page + sep) + m[0] +
-          right.replace(/^(\s*[（(·]?\s*)(?:p\.\s*\d+|第\s*\d+\s*页)/i, (_, sep) => sep + "p." + page);
-      }
+      if (!sure || blank) source.canMark = false;
+      if (!sure) add(`${at}读不清，请对照原表。`);
+      else if (!told) add(`${at}，${head.zh || head.t}` + (blank ? ` 一栏是“${cell.t}”，没有给出数值。` : ` = ${cell.t}。`) +
+        (own || asked.length ? "" : "图里说的是不是同一项，请对照原表。"), "核对"); // 问的是图，表里同名的一格可能是另一项数据
     }
     turn.source = source;
     turn.noteHTML = RCChat.mdHTML(turn.text) + "<p>" + RCAir.esc(source.label) + "</p>";
@@ -2421,13 +2453,14 @@ Object.assign(RCFig, {
     if (!F.cmp)
       return T.grid.map((row, i) => row.map((t, j) => ({ t, zh: T.zh[i][j], head: i < T.head, ill: T.ill[i][j], st: T.ill[i][j] ? "unclear" : "", key: `${i},${j}` })));
     const { alignment, cells } = F.cmp;
+    const nums = s => (RCTable.normCell(s).match(/[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/g) || []).map(RCTable.normCell).join("|");
     const g = Array.from({ length: alignment.rows.length }, () => Array(alignment.cols.length).fill(null));
     for (const d of cells) {
       const bi = alignment.rows[d.r][1];
       const bj = alignment.cols[d.c][1];
       const key = `${d.r},${d.c}`;
       const head = bi !== null && bi < T.head;
-      const zh = bi !== null && bj !== null && !this.isNum(d.b) ? T.zh[bi][bj] : "";
+      let zh = bi !== null && bj !== null && !this.isNum(d.b) ? T.zh[bi][bj] : "";
       const v = F.verdicts[key];
       const ch = F.choices[key];
       let t = d.b !== null ? d.b : d.a;
@@ -2439,15 +2472,23 @@ Object.assign(RCFig, {
         t = v.text;
         st = "fixed";
       } else if (d.kind === "differ") st = v ? "unclear" : "differ";
+      if (zh && t !== d.b) {
+        const n = nums(t);
+        if (n !== nums(d.b) && n !== nums(zh)) zh = "";
+      }
       g[d.r][d.c] = { t, zh, head, d, v, st, key };
     }
     return g;
   },
   // 表格在“原表”上叠译文用的几段：有框（文字层对准的、或模型给的）的格子，加上图题
-  tableLabels(F) {
+  tableLabels(F, grid) {
     const R = F.res;
     if (!R || !R.table) return [];
-    const L = R.table.marks.filter((x) => x.box && this.wants(x));
+    let L = R.table.marks.filter((x) => x.box && this.wants(x));
+    if (F.cmp && L.length) {
+      const { rows, cols } = F.cmp.alignment, g = grid || this.cells(F);
+      L = L.filter(x => g[rows.findIndex(r => r[1] === x.r)]?.[cols.findIndex(c => c[1] === x.c)]?.zh);
+    }
     if (L.length && R.caption && R.caption.box && this.wants(R.caption)) L.push(R.caption);
     return L;
   },
@@ -3261,7 +3302,7 @@ Object.assign(RCFig, {
     const E = (...a) => RCView.el(doc, ...a);
     const F = th.fig;
     const T = F.res.table;
-    const marks = this.tableLabels(F);
+    const g = this.cells(F), marks = this.tableLabels(F, g);
     let mode = F.tmode || "zh";
     if (mode === "img" && (!marks.length || big)) mode = "zh";
     const say = E("span", { class: "rc-tbl-say" });
@@ -3300,7 +3341,6 @@ Object.assign(RCFig, {
     const scroll = E("div", { class: "rc-tbl-s" });
     const card = E("div", { class: "rc-tbl-card", hidden: true });
     const notes = E("div", { class: "rc-tbl-notes" });
-    const g = this.cells(F);
     // 首列可能跨行，第二行第一个 th 未必是首列。按网格列对齐，跨列标题保留原位。
     // 有的模型不标表头：一列里第一个数字以上的字都当列名。
     const numeric = g[0]?.map((_, j) => j ? g.findIndex(row => row[j] && !row[j].head && this.isNum(row[j].t)) : -1);

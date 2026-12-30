@@ -34,6 +34,7 @@ RCListen.LOOKS.edge = (() => {
       let off = Math.abs(S.energy - energy) + Math.abs(S.sun - sun) + Math.abs(S.orb - orb) + S.level;
       for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { off += Math.abs(S.tint[i][j] - tint[i][j]) / 900; S.tint[i][j] = go(S.tint[i][j], tint[i][j], 7); }
       if (f.busy && !f.still) S.time += dt;
+      if (!g) return;
       const t = S.time, E = S.energy, wander = Math.sin(t * 2.05) * 0.86;
 
       // 一列一列：这里离光心多远、这一段频率多响

@@ -44,8 +44,9 @@ RCListen.LOOKS.ink = (() => {
         const k = f.still ? 1 : 1 - Math.exp(-f.dt / (to > b.h ? 42 : 170));
         off = Math.max(off, Math.abs(to - b.h));
         b.h += (to - b.h) * k;
-        if (b.y >= lid) set[c].push(b);
+        if (g && b.y >= lid) set[c].push(b);
       }
+      if (!g) return;
       [rgba(rest, 0.75), rgba(ink, 0.42), rgba(hot, 1)].forEach((color, i) => {
         if (!set[i].length) return;
         g.fillStyle = color;

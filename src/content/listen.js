@@ -48,7 +48,7 @@ var RCListen = {
   pref(k) {
     return String(ReadingCard.pref("listen." + k, "") ?? "").trim();
   },
-  opts() {
+  opts(guard) {
     const c = RCAI.cfg(), own = this.pref("model"), extraText = this.pref("extra") || (own ? "" : c.extraText || "");
     let extra = {};
     if (extraText) {
@@ -56,7 +56,7 @@ var RCListen = {
       if (!extra || typeof extra !== "object" || Array.isArray(extra)) throw new Error("听读稿的“附加参数”不是 JSON 对象，请在设置里改好。");
     }
     const model = own || c.model;
-    return { model, temp: this.pref("temp") || (own ? "" : c.temp), noMax: true, cfg: { ...c, model, temp: "", extraText, extra } };
+    return { model, temp: this.pref("temp") || (own ? "" : c.temp), noMax: true, cfg: { ...c, model, temp: "", extraText, extra }, guard, guardKind: "text-conn" };
   },
 
   /* ---- 生成 ---- */
@@ -123,9 +123,14 @@ var RCListen = {
         if (one >= 0) out.push([a + one, back(a + one, k + W)]);
       }
     }
-    // 最后一段文献在后半篇：它后面的附录、作者简介也不听。在前半篇的（Nature 的方法写在文献后面）、按章写的书后面还有一大截的，照念
+    // 最后一段文献在后半篇：它后面的附录、作者简介也不听。在前半篇的（Nature 的方法写在文献后面）、按章写的书后面还有一大截的，照念。
+    // 文献后面单独一行“STAR★Methods”（Cell 那几家）：从它起是正文
     const z = out.at(-1);
-    if (z && z[0] > L / 2 && (out.length < 2 || L - z[1] < 2e4)) z[1] = L;
+    if (z) {
+      // 标题下面常是一张写满年份的资源表，也像文献，会被一起收进来：所以从文献开头找起。只写着 Methods 的一行可能是断在行里的期刊名，要在收尾的地方、后面又不接着文献才算；下一行是 n/a 的，是《自然》末尾那张报告清单
+      const from = z[0] + 1, m = [...t.slice(from).matchAll(/(?<=\n)[^\p{L}\n]{0,8}((?:online|star)[^\p{L}]{0,3}|materials?\s+and\s+)?methods[^\p{L}\n]{0,4}\n(?!n\/a)/giu)].find((x) => x[1] || (from + x.index > z[1] - 400 && !this.likeRefs(t.slice(from + x.index, from + x.index + W)))), at = m ? from + m.index : L;
+      if (at < z[1] || (z[0] > L / 2 && (out.length < 2 || L - z[1] < 2e4))) z[1] = at;
+    }
     return out;
   },
   // 一块约两页，五块一起写。skip：参考文献占着的是哪几页（第几个）
@@ -235,11 +240,12 @@ var RCListen = {
       this.writable(item);
       if (!RCAI.ready()) throw new Error("先在设置里接好文字模型，再生成讲解稿。");
       const from = yes?.to || this.source(item, body), own = this.still(item, from); // 点下去那一刻摆着的、旧稿用过的。赶在 step 重画界面之前看，画过就可能换人了
-      const o = { ...this.opts(), signal: ac.signal }, stop = () => ac.signal.aborted;
+      const o = { ...this.opts(RCAI.textGuard()), signal: ac.signal }, stop = () => ac.signal.aborted;
       step({});
       if (!own) this.readPDF(item, body); // 点中的那份已经不在了：先放开它，才挑得到别的
-      let paper = await RCAI.paper(item, own ? { rcItem: own } : body, stop);
-      if (paper.err && own && !this.still(item, from)) { this.readPDF(item, body); paper = await RCAI.paper(item, body, stop); } // 一读才知道它不在了：另挑一份
+      const read = (b) => RCAI.paper(item, b, stop, null, false, Infinity, true);
+      let paper = await read(own ? { rcItem: own } : body);
+      if (paper.err && own && !this.still(item, from)) { this.readPDF(item, body); paper = await read(body); } // 一读才知道它不在了：另挑一份
       if (paper.err || paper.junk) throw new Error(paper.err || paper.junk);
       this.sameFile(item, "full", from, paper.att, yes);
       const hit = [];
@@ -247,7 +253,7 @@ var RCListen = {
       const skip = this.span(paper.pages, hit), units = this.units(paper.pages, paper.page, this.refs(paper.pages.map((p) => p.text).join("\n")), (P) => RCTables.find(P)), blocks = this.chunks(units);
       if (!blocks.length) throw new Error("没有读到正文。");
       step({ stage: "统一术语", total: blocks.length, skip });
-      const terms = await this.terms(blocks.flat().map((u) => u.text).join("\n"), o);
+      const terms = await this.terms(blocks.flat().map((u) => u.text).join("\n").slice(0, RCAI.MAX_PAPER), o);
       step({ stage: "写稿" });
       const words = terms.map((t) => `${t.en} = ${t.zh}`).join("\n"), rule = this.pref("prompt") || this.PROMPT, parts = [];
       let next = 0;
@@ -295,11 +301,11 @@ var RCListen = {
       this.writable(item);
       if (!RCAI.ready()) throw new Error("先在设置里接好文字模型，再生成双人导读。");
       if (this.task(item, "full")?.ac) throw new Error("讲解稿正在重写，写完再生成双人导读。");
-      const full = await this.load(item, "full");
+      const o = { ...this.opts(RCAI.textGuard()), signal: ac.signal }, full = await this.load(item, "full");
       if (!full) throw new Error("先生成讲解稿，再把它改成双人导读。");
       step({});
       await this.fill(item, "full", full)?.local; // 全文稿没记出处的话先补上：双人导读亮哪里，跟着它走
-      const o = { ...this.opts(), signal: ac.signal }, said = this.flat(full);
+      const said = this.flat(full);
       let n = 0;
       const text = full.paras.map((p) => `${p.head ? "# " + p.head + "\n" : ""}【页码 ${p.page}】\n${p.s.map((x) => `[${++n}] ${x.replace(/〔[^〕]*〕/g, "")}`).join("\n")}`).join("\n"), ask = [{ role: "user", content: this.TALK + "\n\n听读稿：\n\n" + text }];
       let paras = [], left = Infinity;
@@ -320,7 +326,7 @@ var RCListen = {
         step({ stage: "改得更像聊天" });
         const r = await RCAI.chat([{ role: "user", content: `下面是两个人聊天里挑出来的几行，每行后面写着哪里要改。照着改，意思、事实都不变，口气像朋友说话。每行只回“行号|改好的话”，别的都不写。\n\n${odd.map(([k, why]) => `${k + 1}|${paras[k].who}：${paras[k].s[0]}\n要改：${why}`).join("\n\n")}` }], o);
         for (const m of r.text.matchAll(/^\s*(\d+)\s*[|｜]\s*(?:[甲乙]\s*[：:|｜]\s*)?(\S.*)$/gm)) { const k = m[1] - 1, t = m[2].trim(); if (odd.some((x) => x[0] === k) && t.length > 3 && !this.lineFault(t)) paras[k].s = [t]; }
-      } catch (e) { if (ac.signal.aborted) throw e; }
+      } catch (e) { if (ac.signal.aborted || e?.rcKind === "text-conn") throw e; }
       if (paras.length < 6) throw new Error("模型没有按格式写对话。换一个文字模型再试。");
       if (ac.signal.aborted) throw RCAI.err("stop");
       await this.save(item, (full.att && Zotero.Items.get(full.att)) || ReadingCard.fileFor(item), { kind: "talk", model: o.model, paras, terms: [] });
@@ -404,22 +410,38 @@ var RCListen = {
   read(note) {
     const DP = RCAI.ctor("DOMParser"), doc = new DP().parseFromString(note.getNote(), "text/html"), paras = [], gloss = {}, links = [...doc.querySelectorAll("a[href]")];
     for (const x of doc.querySelectorAll("p em")) { const m = /^〔([^〕]*)〕/.exec(x.nextSibling?.data || ""); if (m) gloss[m[1]] = x.textContent; }
-    let head = "", att = 0;
-    for (const n of doc.querySelectorAll("h2, p")) {
-      if (n.localName === "h2") { head = n.textContent.trim(); continue; }
-      const a = n.querySelector('a[href^="zotero://open-pdf/"]');
-      if (!a) continue;
-      const u = a.getAttribute("href"), q = new URLSearchParams(u.split("?")[1] || ""), key = u.match(/items\/([A-Z0-9]{8})/)?.[1];
-      if (!att && key) att = Zotero.Items.getIDFromLibraryAndKey(note.libraryID, key) || 0;
-      const who = n.querySelector("strong")?.textContent.trim() || "", s = [];
+    let head = "", att = 0, last = "", pre = [];
+    const lines = (n, a) => {
+      const s = [];
       let line = "";
       const walk = (x) => { for (const c of x.childNodes) { if (c.localName === "br") { s.push(line); line = ""; } else if (c === a) continue; else if (c.nodeType === 3) line += c.data; else walk(c); } };
       walk(n);
       s.push(line);
-      const list = s.map((x) => x.replace(/\s+/g, " ").trim()).filter((x, i) => x && !(i === 0 && x === who));
+      return s.map((x) => x.replace(/\s+/g, " ").trim());
+    };
+    for (const n of doc.querySelectorAll("h2, p")) {
+      if (n.localName === "h2") { head = n.textContent.trim(); continue; }
+      const a = n.querySelector('a[href^="zotero://open-pdf/"]');
+      if (!a) { // 在笔记里按回车分出来、添上的一段，没有页码：接在上一段后面念；写在新标题底下的，归这一节的头一段
+        const p = last && paras.at(-1), more = p || head ? lines(n).filter(Boolean) : [], who = /^[甲乙]$/.test(more[0]) && n.querySelector("strong")?.textContent.trim() === more[0] ? more.shift() : "";
+        if (head) pre.push(...more);
+        else if (more.length) Object.assign(p, { who: p.who || who, s: [...p.s, ...more], ...this.unstamp(last, [...p.s, ...more]) });
+        continue;
+      }
+      const u = a.getAttribute("href"), q = new URLSearchParams(u.split("?")[1] || ""), key = u.match(/items\/([A-Z0-9]{8})/)?.[1];
+      if (!att && key) att = Zotero.Items.getIDFromLibraryAndKey(note.libraryID, key) || 0;
+      const who = n.querySelector("strong")?.textContent.trim() || "", list = lines(n, a).filter((x, i) => x && !(i === 0 && x === who));
       if (list.length === 1 && this.NONE.test(list[0])) continue; // 旧稿里也有这样单独一个“无”
-      if (list.length) paras.push({ page: a.textContent.trim().replace(/^p\./, ""), i: Math.max(0, (parseInt(q.get("page")) || 1) - 1), lead: q.get("lead") || "", head, who, s: list, ...this.unstamp(u, list), link: links.indexOf(a) });
+      last = u;
+      list.unshift(...pre);
+      pre = [];
+      paras.push({ page: a.textContent.trim().replace(/^p\./, ""), i: Math.max(0, (parseInt(q.get("page")) || 1) - 1), lead: q.get("lead") || "", head, who, s: list, ...this.unstamp(u, list), link: links.indexOf(a) });
       head = "";
+    }
+    if (pre.length && last) Object.assign(paras.at(-1), { s: [...paras.at(-1).s, ...pre], ...this.unstamp(last, [...paras.at(-1).s, ...pre]) });
+    for (let k = paras.length; k--; ) if (!paras[k].s.length) { // 只剩页码、没有字的：去掉，小节的标题留给下一段
+      if (paras[k + 1]) paras[k + 1].head ||= paras[k].head;
+      paras.splice(k, 1);
     }
     const skip = /参考文献（(p\.[^）]+)）没有写进来/.exec(doc.querySelector("p")?.textContent || "")?.[1] || "";
     const title = doc.querySelector("h1")?.textContent || "";
@@ -712,14 +734,14 @@ var RCListen = {
     if (this.gone) return;
     this.touch();
     this.alone();
-    const seq = (this._seq = (this._seq || 0) + 1), d = ready || await this.load(item, kind, null, att || undefined);
+    const guard = this.hasTape(kind) && RCAI.textGuard(), seq = (this._seq = (this._seq || 0) + 1), d = ready || await this.load(item, kind, null, att || undefined);
     if (!d || seq !== this._seq) return; // 等稿子的时候又点了别的
     if (this._capOff !== d.att) this._capOff = 0; // 换了一份：上一份收起来的字幕不算数了
     this.close();
     this.quiet();
     this.again(); // 上次没接上的服务，这次重新试
     this.stuck.delete(d.noteID); // 上次没对回原文的，也重新试
-    const list = this.flat(d), i = Math.min(at ?? this.pos(item, kind, d), list.length - 1), P = (this.player = { itemID: item.id, item, kind, d, list, i, run: 0, state: "loading", engine: "api", note: "", made: new Map(), rate: Number(this.pref("rate")) || 1, voices: null, page: -1 }), T = this.task(item, kind);
+    const list = this.flat(d), i = Math.min(at ?? this.pos(item, kind, d), list.length - 1), P = (this.player = { itemID: item.id, item, kind, d, list, i, guard, run: 0, state: "loading", engine: "api", note: "", made: new Map(), rate: Number(this.pref("rate")) || 1, voices: null, page: -1 }), T = this.task(item, kind);
     if (T?.ask) T.err = ""; // 接着听旧稿了：“要照眼前这份重写吗”那句话收起来
     if (this.hasTape(kind) && this.folders()[this.slot(item, kind)]) { // 看录音文件夹要一会儿：先让按钮转起来、光先过去，再等它
       this.emit(item.id);
@@ -767,9 +789,13 @@ var RCListen = {
      正念的这句改了几个字：把旧的念完，再回来听就是新的。它被删了：从接上来的那句念起。句数变了、前后又都对不上：停下 */
   async retell(P) {
     if (!P.d.noteID) return;
-    const turn = (P.told = (P.told || 0) + 1), d = await this.load(P.item, P.kind, null, P.d.att), voices = d && this.hasTape(P.kind) ? await this.voices(P.item, P.kind, d).catch(() => null) : null;
+    const turn = (P.told = (P.told || 0) + 1), d = await this.load(P.item, P.kind, null, P.d.att);
     if (this.player !== P || P.told !== turn) return;
-    const list = d ? this.flat(d) : [], was = P.list, at = P.i, same = (n) => !was[at + n] || list[at + n]?.s === was[at + n].s;
+    const list = d ? this.flat(d) : [], was = P.list, changed = list.length !== was.length || list.some((x, k) => x.s !== was[k].s);
+    if (changed && this.fills.has(P.d.noteID)) this.unfill(P.d.noteID); // 只写回出处，字没变：接着核对
+    const voices = d && this.hasTape(P.kind) ? await this.voices(P.item, P.kind, d).catch(() => null) : null;
+    if (this.player !== P || P.told !== turn) return;
+    const at = P.i, same = (n) => !was[at + n] || list[at + n]?.s === was[at + n].s;
     const find = (s) => list.reduce((m, x, k) => (x.s === s && (m < 0 || Math.abs(k - at) < Math.abs(m - at)) ? k : m), -1);
     let i = list.length === was.length ? at : -1, over = false; // over：正念的是最后一句，它被删了，后面没有了
     if (i < 0 || !(same(0) || (same(-1) && same(1)))) for (const n of [0, -1, 1, -2, 2]) {
@@ -786,7 +812,7 @@ var RCListen = {
       else this.drop(P, v);
     }
     if (P.next != null) P.next = from > at ? i : i + 1;
-    Object.assign(P, { d, list, i, made, filled: P.filled && list.length === was.length && list.every((x, k) => x.s === was[k].s), ...(other ? { cut: null } : {}) }); // 字没变（只是出处写回来了）：这次播放问过的不再问
+    Object.assign(P, { d, list, i, made, filled: P.filled && !changed, ...(other ? { cut: null } : {}) });
     this.heard(P, voices);
     if (over && P.state !== "done") return void this.jump(list.length, 0, true);
     this.setPos(P.item, P.kind, P.state === "done" ? 0 : i, d);
@@ -971,22 +997,18 @@ var RCListen = {
     if ([...this.tasks.values()].some((T) => T.ac)) return "正在写听读稿";
     if ([...this.talks.values()].some((T) => T.ac)) return "听读里正在回答";
     if ([...this.fills.values()].some((F) => F.stage === "ask")) return "正请模型核对听读稿的出处";
-    return Object.values(this.packs).some((J) => J.job) ? "正在下载离线语音" : "";
-  },
-  // 打了一半、还没问出去的话：[[哪一篇, 那句话]…]
-  unasked() {
-    const B = this.beam;
-    return [...(B?.asking ? [[B.att, B.askQ?.value || ""]] : []), ...this.drafts, ...[...this.bodies].filter((b) => b._rl?.box?.value.trim()).map((b) => [b._rl.item.id, b._rl.box.value])].filter(([id]) => ReadingCard.alive(id));
+    if (Object.values(this.packs).some((J) => J.job)) return "正在下载离线语音";
+    return this.beam?.asking || [...this.bodies].some((b) => b._rl?.box && b.ownerDocument.activeElement === b._rl.box) ? "正在输入" : "";
   },
   // 有没有在出声，或者马上要出声
   sounds() { return ["playing", "loading"].includes(this.player?.state) || !!this.voicing || !!this._sample || [...this.talks.values()].some((T) => T.ac); },
   // 主声音八秒还没念出来，这一句先用免费的。它合成好了照样存下，下次再听就是它
   async soon(P, i) {
-    const job = this.make1(P, i), x = P.list[i];
+    const job = this.make1(P, i), x = P.list[i], run = P.run, on = () => this.player === P && P.run === run && P.made.get(P.i) === job;
     if (P.voices?.map.has(i) || ["free", "bridge", "own"].includes(this.engine())) return job;
-    if (await Promise.race([job.then(() => 1, () => 1), Zotero.Promise.delay(this.WAIT)])) return job;
+    if (await Promise.race([job.then(() => 1, () => 1), Zotero.Promise.delay(this.WAIT)]) || !on()) return job; // 等的时候换了声音、跳走了、按了暂停：不再找人替
     // 两边谁先好用谁
-    const got = await Promise.any([job, this.spare(this.spoken(x.s, P.d.gloss), x.p.who === "乙" ? "b" : "a", {}).then((b) => b || Promise.reject(new Error()))]).catch(() => job);
+    const got = await Promise.any([job, this.spare(this.spoken(x.s, P.d.gloss), x.p.who === "乙" ? "b" : "a", { still: on }).then((b) => b || Promise.reject(new Error()))]).catch(() => job);
     return got.url ? got : { url: P.win.URL.createObjectURL(got), why: this.lead(this.ENGINES[this.engine()].tag) + "太慢，先用免费的声音念。", once: true };
   },
   // 声音放在哪个窗口里。那个窗口关了就停在这一句，再点播放时换一个窗口接着念
@@ -1172,6 +1194,7 @@ var RCListen = {
     if (P.onUnload) P.win?.removeEventListener?.("unload", P.onUnload);
     P.win = null;
     this.player = null;
+    this.leave(P.itemID);
     this.emit(P.itemID);
   },
   // 原文跟着走：只动已经打开的阅读器，不替用户开新标签。光画不上的（重排的阅读模式、选了“不亮”），照旧只翻页

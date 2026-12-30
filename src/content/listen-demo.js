@@ -16,9 +16,9 @@ Object.assign(RCListen, {
   // 在“还没有稿子”那张卡里放。再按一下是停。画面和字用的就是选好的那一套样子
   async demo(S, key) {
     if (S.demo) return S.demo.pause();
-    const { body } = S, card = key.closest(".rl-blank"), doc = card.ownerDocument, win = doc.defaultView, E = (...a) => RCView.el(doc, ...a), D = this.DEMO, turn = this.stopTry(), P = this.player;
+    const { body } = S, card = key.closest(".rl-blank"), doc = card.ownerDocument, win = doc.defaultView, E = (...a) => RCView.el(doc, ...a), D = this.DEMO, turn = this.stopTry();
     this._tryOwner = S;
-    if (P?.state === "playing" || P?.state === "loading") { this.toggle(P.item, P.kind); P.held = true; } // 正在念别的：停一下，听完接着念
+    this.giveWay();
     const page = E("p", { lang: "en" }, ...D.map(([, , en]) => E("span", { class: "rl-demo-s", text: en }))), wave = E("div", { class: "rl-wave" }), say = E("p", { class: "rl-demo-say" });
     [...page.children].forEach((x, i) => i && x.before(" "));
     const box = E("div", { class: "rl-demo" }, E("div", { class: "rl-demo-page" }, E("span", { class: "rl-demo-tag", text: "示例，内容是编的" }), E("b", { lang: "en", text: "Do noisy cafes slow readers down?" }), page), say, wave);

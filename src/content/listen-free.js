@@ -50,6 +50,7 @@ Object.assign(RCListen, {
           };
           J.w.postMessage({ dir, files, keep: P.keep, words: P.words, sign: P.files[0][2] });
         });
+        if (own) await this.dropParts(k);
         delete this.packs[k];
         return true;
       } catch (e) {
@@ -60,9 +61,13 @@ Object.assign(RCListen, {
     this.packTell();
     return J.job;
   },
+  async dropParts(k) {
+    for (const [path] of this.PACKS[k].files) await IOUtils.remove(PathUtils.join(ReadingCard.backupDir(), "offline", path.split("/").pop() + ".part"), { ignoreAbsent: true }).catch((e) => Zotero.logError(e));
+  },
   async uninstall(k) {
     this.rest1(k);
     await IOUtils.remove(this.packDir(k), { recursive: true, ignoreAbsent: true });
+    await this.dropParts(k);
     this.fresh();
     this.packTell();
   },

@@ -113,11 +113,10 @@ Object.assign(RCListen, {
     const c = this.chart(P.d, P.kind), rail = (B.rail = this.node(B, "div", "rcl-rail"));
     rail._of = P.d;
     for (const h of c.heads) { const i = this.node(B, "i", "", this.node(B, "b", "")); i.style.flexGrow = h.n; if (c.heads.length > 1) i.title = h.head; rail.append(i); }
-    rail.addEventListener("click", (e) => {
+    this.railJump(rail, c.heads, (i) => {
       if (!this.player) return;
-      const all = [...rail.children], at = all.findIndex((x) => e.clientX <= x.getBoundingClientRect().right + 2), k = at < 0 ? all.length - 1 : at, r = all[k].getBoundingClientRect(), h = c.heads[k];
       this.rejoin();
-      this.jump(h.at + Math.min(h.n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * h.n))));
+      this.jump(i);
     });
     B.strip.append(rail);
   },
@@ -141,7 +140,7 @@ Object.assign(RCListen, {
     if (!on) this.askHere(false);
     B.bar.hidden = !on;
     B.stage?.rest(!on);
-    if (!on) return;
+    if (!on) return this.player && this.leave(this.player.itemID);
     this.fitBar(B);
     // 刚出来的几秒，上面那一排也亮着：看得见有哪些键
     B.bar.classList.add("fresh");
@@ -213,7 +212,7 @@ Object.assign(RCListen, {
   },
 
   /* ---- 在字幕条上问：不用离开论文，专注里也行。back：不问了，刚才在念就接着念；打了一半的字也不要了 ---- */
-  drafts: new Map(), // 哪份 PDF → 打了一半还没发的字。换一种听法，字幕条会重新搭，字不能跟着没
+  drafts: new Map(), // 打了一半还没发的字：字幕条上的记在那份 PDF 名下，侧栏里的记在那一篇名下。换听法、换论文、关了 Zotero 再开都还在
   askHere(on = true, back) {
     const B = this.beam, P = this.player, doc = B?.bar?.ownerDocument, at = doc?.activeElement;
     if (!B?.bar || on === !!B.asking) return;
@@ -458,6 +457,8 @@ html > :is(.rcl-bar, .rcl-back) { z-index: 2147483001; }
 .rcl-bar[data-rl="star"] .rcl-strip { cursor: default; }
 .rcl-bar[data-rl="star"] .rcl-spot { position: absolute; inset: 0; display: block; overflow: hidden; color: var(--ink-3); font-size: 12.5px; font-weight: 400; line-height: 34px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .rcl-rail { position: absolute; inset: 0; display: flex; align-items: center; gap: 3px; }
+.rcl-rail.many { gap: 1px; }
+.rcl-rail.many > i { min-width: min(3px, (100% + 1px) / var(--sections) - 1px); }
 .rcl-rail > i { position: relative; flex: 1 1 0; min-width: 2px; height: 100%; }
 .rcl-rail > i::before, .rcl-rail > i > b { content: ""; position: absolute; inset: calc(50% - 1.5px) 0; border-radius: 2px; background: var(--ink); }
 .rcl-rail > i::before { opacity: .2; }

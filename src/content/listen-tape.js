@@ -35,15 +35,18 @@ Object.assign(RCListen, {
     const who = item.getCreators?.()[0]?.lastName || item.getField("title").slice(0, 40), year = /\d{4}/.exec(item.getField("date") || "")?.[0];
     return [who, year, kind === "talk" ? "双人导读" : ""].filter(Boolean).join(" ").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/[\s.]+$/, "") || "论文";
   },
+  async sameTape(dir, kind, d) {
+    const text = (x) => JSON.stringify(x.paras.flatMap((p) => p.s.map((s) => [p.who || "", s])));
+    const j = await IOUtils.readJSON(PathUtils.join(dir, "稿.json")).catch(() => null);
+    return j?.kind === kind && Array.isArray(j.paras) && j.paras.every((p) => Array.isArray(p?.s)) && text(j) === text(d);
+  },
   // 同一份稿子接着用原来的文件夹；稿子改过就新开一个，没改的那些句子抄一份过来，不用重录
   async tapeDir(item, kind, d, home) {
-    const text = (x) => JSON.stringify(x.paras.flatMap((p) => p.s.map((s) => [p.who || "", s]))), want = text(d);
-    const same = async (dir) => { const j = await IOUtils.readJSON(PathUtils.join(dir, "稿.json")).catch(() => null); return j?.kind === kind && Array.isArray(j.paras) && j.paras.every((p) => Array.isArray(p?.s)) && text(j) === want; };
     const v = await this.voices(item, kind, d), root = home || this.tapeRoot(), name = this.tapeName(item, kind);
-    if (v && (!home || PathUtils.parent(v.dir) === home) && (await same(v.dir))) return v.dir; // home：只能放在这个文件夹下面，Muse 的定时任务只看这里
+    if (v && (!home || PathUtils.parent(v.dir) === home) && (await this.sameTape(v.dir, kind, d))) return v.dir; // home：只能放在这个文件夹下面，Muse 的定时任务只看这里
     for (let n = 1; ; n++) {
       const dir = PathUtils.join(root, n > 1 ? `${name} ${n}` : name);
-      if (await IOUtils.exists(dir)) { if (await same(dir)) return dir; continue; }
+      if (await IOUtils.exists(dir)) { if (await this.sameTape(dir, kind, d)) return dir; continue; }
       await IOUtils.makeDirectory(dir, { createAncestors: true });
       for (const [i, f] of v?.map || []) await IOUtils.copy(f, PathUtils.join(dir, this.tapeNo(i + 1, v.total) + f.slice(f.lastIndexOf(".")).toLowerCase()));
       return dir;
@@ -61,7 +64,7 @@ Object.assign(RCListen, {
     if (!(await this.unslip(key))) throw new Error(`“${this.SLIP}”收不回来。先到录音文件夹里删掉它，免得录两遍。`); // 现在就录：条子收回来，免得它的定时任务又录一遍
     const dir = await this.tapeDir(item, kind, d);
     if (this.gone) return;
-    const { text } = await this.exportScript(item, kind, dir);
+    const { text } = await this.exportScript(item, kind, dir, d);
     if (this.gone) return;
     Zotero.Utilities.Internal.copyTextToClipboard(text);
     let v = await this.voices(item, kind, d);
@@ -85,7 +88,7 @@ Object.assign(RCListen, {
     await this.unslip(key); // 从前放在别的文件夹里的先收回来
     const dir = await this.tapeDir(item, kind, d, this.handRoot());
     if (!still()) return;
-    const { text } = await this.exportScript(item, kind, dir, true); // 正听着也不打断
+    const { text } = await this.exportScript(item, kind, dir, d, true); // 正听着也不打断
     let v = await this.voices(item, kind, d);
     if (v.young) { await Zotero.Promise.delay(1300); v = await this.voices(item, kind, d); }
     if (v.map.size >= v.total || !still()) return;
@@ -187,13 +190,14 @@ Object.assign(RCListen, {
       if (P() && (!a.auto || P().tapes)) P().voices = v; // 自动录的：正用别的声音听着，就不在半路换人
       if (a.have >= a.total) return this.letGo(a.item, a.kind);
       this.emit(a.item.id);
-    } else if (!a.auto && Date.now() - Math.max(a.last, a.t) > this.LONG) {
+    }
+    if (!a.auto && Date.now() - Math.max(a.last, a.t) >= this.LONG) {
       const p = P();
       this.letGo(a.item, a.kind);
-      if (!a.have && p?.state === "loading") { // 一句都没录：停在这里，别过了半小时突然用别的声音念起来
+      if (p?.state === "loading" && !a.v.map.has(p.i)) { // 停在这里，别过了半小时突然用别的声音念起来
         p.run++;
         this.hush(p);
-        Object.assign(p, { state: "paused", note: "Muse 一直没有开始录。再点一次“请 Muse 念”，然后在它那里粘贴、回车。" });
+        Object.assign(p, { state: "paused", note: a.have ? "Muse 已经半小时没录新的一句了，先停在这里。" : "Muse 一直没有开始录。再点一次“请 Muse 念”，然后在它那里粘贴、回车。" });
         this.emit(p.itemID);
       }
     }

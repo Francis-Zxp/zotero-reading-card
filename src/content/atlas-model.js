@@ -63,7 +63,7 @@
       const visible = open ? items : items.slice(0, limit);
       groups.push({ name, items, visible, more: items.length - visible.length, total: items.length });
     }
-    return { groups, total: filtered.length, allCount: all.length };
+    return { groups, total: filtered.length };
   }
 
   // 画图模型允许超出最近 6 个；只要没换服务地址就继续认

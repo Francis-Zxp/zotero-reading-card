@@ -15,7 +15,8 @@ Object.assign(RCListen, {
     if (!this.LOOKS[k] || k === this.lookKey()) return;
     ReadingCard.setPref("listen.look", k);
     this.beam?.flock?.stop(); // 上一套的点还在飞：收掉
-    for (const b of this.bodies) if (b._rl) { this.dress(b, true); this.lookOn(b.ownerDocument, [b]); }
+    for (const b of this.bodies) if (b._rl) this.dress(b, true);
+    this.barOn();
     if (this.beam?.bar) this.dressBar(this.beam);
   },
 
@@ -68,13 +69,15 @@ Object.assign(RCListen, {
   carry(V, f, X) {
     const at = f.idle || f.kind === "rest" || f.kind === "done" ? 2 : f.at;
     if (!V || !!V.talk !== ["hear", "think", "say"].includes(f.kind) || (f.hold && at < 2)) return false; // 两句之间：新的一句已经摆上了，还没开口，先不亮
-    if (f.peaks && !V.timed) { V.time(f.peaks); X?.fresh(); }
+    const peaks = f.peaks || (f.going ? null : V.peaks); // 系统声音开口了才清掉上一份录音的停顿
+    if ((peaks && !V.timed) || (V.peaks && V.peaks !== peaks)) { V.time(peaks); X?.fresh(); } // 译文配原声只标 timed，不拿停顿对字
     return V.run(at);
   },
   sing(S, f) {
-    const on = this.carry(S.verse, f, S.stage);
-    if (S.verse && (on || S.lineIn?._top == null)) this.roll(S, S.verse);
-    if (!S.sung && S.lines?.[S.i] && this.wide(S) && !S.list.matches(":active")) this.setSung(S); // 念到的时候正选着它的字，没换上：不选了，马上补
+    if (!this.wide(S)) {
+      const on = this.carry(S.verse, f, S.stage);
+      if (S.verse && (on || S.lineIn?._top == null)) this.roll(S, S.verse);
+    } else if (!S.sung && S.lines?.[S.i] && !S.list.matches(":active")) this.setSung(S); // 念到的时候正选着它的字，没换上：不选了，马上补
     if (this.lineSung(S)) this.carry(S.sung, f, S.stage); else S.sung?.run(2);
     if (S.root.dataset.s !== f.kind) S.root.dataset.s = f.kind;
     S.part = f.part;
@@ -114,7 +117,7 @@ Object.assign(RCListen, {
   /* ---- 挑样子 ----
      六张小图是用那套画笔真画出来的，指上去会动。选了马上换，声音不停 */
   // Zotero 设置页里的那一块：样子、飞点快慢、论文上的浮窗
-  faceForm(doc, changed) { return [...this.lookForm(doc, changed), ...this.barForm(doc, changed)]; },
+  faceForm(doc) { return [...this.lookForm(doc), ...this.barForm(doc)]; },
   // 论文上的浮窗：两种都写着正在念的那句，都能打字问、说话问
   BARKINDS: { "": ["细条", "一行字，最省地方"], card: ["卡片", "换句、画面、提问都在面上"] },
   barKind() { return this.pref("bar") === "card" ? "card" : ""; },
@@ -124,12 +127,19 @@ Object.assign(RCListen, {
     if (this.beam?.bar) this.dressBar(this.beam);
     this.barOn();
   },
-  barOn() { for (const doc of this.setDocs()) for (const b of doc.querySelectorAll(".rl-barkind")) b.setAttribute("aria-checked", String(b.dataset.k === this.barKind())); },
+  barOn() {
+    for (const doc of this.setDocs()) {
+      this.lookOn(doc);
+      for (const b of doc.querySelectorAll(".rl-barkind")) b.setAttribute("aria-checked", String(b.dataset.k === this.barKind()));
+      for (const s of doc.querySelectorAll(".rl-caps")) s.closest(".rl-f").paint();
+    }
+    if (typeof RCPane !== "undefined") for (const v of RCPane.views) if (!v.dead && v.s?.rFace) RCSet.paintRows(v); // 总览那一行也跟着改
+  },
   // 开着设置的那几扇窗口：主窗口、阅读器自己的窗口、Zotero 设置
   setDocs() { return new Set([...[...this.bodies].map((b) => b.ownerDocument), ...(typeof RCPane === "undefined" ? [] : [...RCPane.views].filter((v) => !v.dead).map((v) => v.doc))]); },
-  barForm(doc, changed) {
-    const E = (...a) => RCView.el(doc, ...a), box = E("div", { class: "rl-bars", role: "radiogroup", "aria-label": "浮窗的样子" }, ...Object.entries(this.BARKINDS).map(([k, [name, about]]) => E("button", { type: "button", class: "rl-barkind", role: "radio", "data-k": k, "aria-checked": String(k === this.barKind()), onclick: () => { this.setBar(k); changed?.(); } }, this.barPic(doc, k), E("span", {}, E("b", { text: name }), E("small", { text: about })))));
-    return [E("h4", { text: "论文上的浮窗" }), box, this.capsRow(doc, changed)];
+  barForm(doc) {
+    const E = (...a) => RCView.el(doc, ...a), box = E("div", { class: "rl-bars", role: "radiogroup", "aria-label": "浮窗的样子" }, ...Object.entries(this.BARKINDS).map(([k, [name, about]]) => E("button", { type: "button", class: "rl-barkind", role: "radio", "data-k": k, "aria-checked": String(k === this.barKind()), onclick: () => this.setBar(k) }, this.barPic(doc, k), E("span", {}, E("b", { text: name }), E("small", { text: about })))));
+    return [E("h4", { text: "论文上的浮窗" }), box, this.capsRow(doc)];
   },
   // 小图：一页论文，下面浮着那一条。颜色跟着现在这一套
   barPic(doc, k) {
@@ -159,18 +169,18 @@ Object.assign(RCListen, {
   // 1.9.5 试用版的开关存的是 1 和 0。那时的“开着”就是现在的“收起侧栏时”，所以“一直有”另用一个记号
   capNow() { const v = String(this.pref("caption") ?? ""); return v === "all" ? "all" : v === "0" || v === "false" ? "0" : ""; },
   capWay() { return this.CAPS[this.capNow()]; },
-  capsRow(doc, changed) {
-    const E = (...a) => RCView.el(doc, ...a), seg = E("div", { class: "rc-seg2 rl-caps", role: "radiogroup", "aria-label": "浮窗什么时候出来" }, ...["", "all", "0"].map((k) => E("button", { type: "button", class: "rc-seg2-b", role: "radio", "data-k": k, text: this.CAPS[k][0], title: this.CAPS[k][1] || null, onclick: () => { ReadingCard.setPref("listen.caption", k); this._capOff = 0; row.paint(); this.lit(); changed?.(); } }))), row = this.formRow(doc, "什么时候出来", seg);
+  capsRow(doc) {
+    const E = (...a) => RCView.el(doc, ...a), seg = E("div", { class: "rc-seg2 rl-caps", role: "radiogroup", "aria-label": "浮窗什么时候出来" }, ...["", "all", "0"].map((k) => E("button", { type: "button", class: "rc-seg2-b", role: "radio", "data-k": k, text: this.CAPS[k][0], title: this.CAPS[k][1] || null, onclick: () => { ReadingCard.setPref("listen.caption", k); this._capOff = 0; this.barOn(); this.lit(); } }))), row = this.formRow(doc, "什么时候出来", seg);
     row.paint = () => { const cap = this.capNow(); for (const b of seg.querySelectorAll(".rc-seg2-b")) { const on = b.dataset.k === cap; RCView.attr(b, "aria-checked", String(on)); if (on) RCMotion.segment(seg, b); } };
     row.paint();
     return row;
   },
-  lookForm(doc, changed) {
+  lookForm(doc) {
     const E = (...a) => RCView.el(doc, ...a), box = E("div", { class: "rl-looks", role: "radiogroup", "aria-label": "样子" });
     for (const k of this.ORDER) {
       const L = this.LOOKS[k];
       if (!L) continue;
-      const face = E("span", { class: "rl-look-f", "aria-hidden": "true", "data-look": k, "data-dark": L.dark ? "" : null }), b = E("button", { type: "button", class: "rl-look", role: "radio", "data-k": k, title: L.about, onclick: () => { this.setLook(k); this.lookOn(doc); changed?.(); } }, face, E("span", { text: L.name }));
+      const face = E("span", { class: "rl-look-f", "aria-hidden": "true", "data-look": k, "data-dark": L.dark ? "" : null }), b = E("button", { type: "button", class: "rl-look", role: "radio", "data-k": k, title: L.about, onclick: () => this.setLook(k) }, face, E("span", { text: L.name }));
       box.append(b);
       const win = doc.defaultView, draw = () => { try { if (!this.gone) this.lookPic(face, b, k); } catch (e) { Zotero.logError(e); } };
       win.setTimeout(() => {
@@ -181,7 +191,7 @@ Object.assign(RCListen, {
         eye.observe(face);
       }, 60);
     }
-    const now = E("output", {}), dust = E("input", { type: "range", class: "rl-vol", min: "70", max: "160", step: "5", "aria-label": "飞点的快慢", oninput: () => { ReadingCard.setPref("listen.dust", String(Number(dust.value) / 100)); now.textContent = dust.value + "%"; for (const r of doc.querySelectorAll(".rl-dust-row")) if (r !== row) r._put?.(); /* 别的标签页里也开着的 */ } });
+    const now = E("output", {}), dust = E("input", { type: "range", class: "rl-vol", min: "70", max: "160", step: "5", "aria-label": "飞点的快慢", oninput: () => { ReadingCard.setPref("listen.dust", String(Number(dust.value) / 100)); now.textContent = dust.value + "%"; for (const d of this.setDocs().add(doc)) for (const r of d.querySelectorAll(".rl-dust-row")) if (r !== row) r._put?.(); } });
     const row = this.formRow(doc, "飞点快慢", E("div", { class: "rl-dust" }, dust, now));
     row._put = () => { dust.value = String(Math.round(this.dust() * 100)); now.textContent = dust.value + "%"; };
     row._put();
@@ -194,7 +204,7 @@ Object.assign(RCListen, {
   dust() { const v = Number(this.pref("dust")); return v >= 0.5 && v <= 2 ? v : 1; },
   // 系统开了“减少动态效果”没有：开了，画面就停住
   calm: (win) => win.matchMedia?.("(prefers-reduced-motion: reduce)") || {},
-  lookOn(doc, list = [doc.documentElement]) {
+  lookOn(doc, list = [doc]) {
     const k = this.lookKey(), find = (q) => list.flatMap((n) => [...(n.matches?.(q) ? [n] : []), ...n.querySelectorAll(q)]);
     for (const b of find(".rl-look")) b.setAttribute("aria-checked", String(b.dataset.k === k));
     for (const r of find(".rl-dust-row")) { r.hidden = !this.LOOKS[k]?.flight; r._put?.(); }
@@ -214,20 +224,21 @@ Object.assign(RCListen, {
     cv.width = Math.round(w * k1);
     cv.height = Math.round(h * k1);
     const f = { t: 1000, dt: 16, bands: new Float32Array(16), cuts: [0.2, 0.46, 0.78], peaks: Float32Array.from({ length: 120 }, (_, i) => 0.25 + 0.75 * Math.abs(Math.sin(i * 0.31) * Math.sin(i * 0.083 + 1))), kind: "play", who: "", going: true, busy: true, rich: true, still: false, gain: 1, over: -1, drag: -1, long: 4200, done: 0, whole: 0.4, at: 0.3 }, l = { k: k1, ink: this.inkOf(win, cv), words: () => (l.at ||= this.wordBoxes(V, face)) };
-    const paint = (dt) => {
+    const paint = (dt, warm) => {
       f.t += dt;
       f.dt = dt;
       f.at = 0.42 + 0.3 * Math.sin(f.t / 1900);
       f.level = Math.min(1, 0.3 + 0.75 * Math.abs(Math.sin(f.t / 173) * Math.sin(f.t / 611 + 1)));
       this.guessBands(f, f.t);
       V?.run(f.at);
+      if (warm) return pen(null, w, h, f, l); // 摆好以前的那些帧没人看：只往前走，不画
       g.setTransform(k1, 0, 0, k1, 0, 0);
       g.globalAlpha = 1;
       g.globalCompositeOperation = "source-over";
       g.clearRect(0, 0, w, h);
       pen(g, w, h, f, l);
     };
-    const settle = () => { for (let i = 0; i < 46; i++) paint(28); };
+    const settle = () => { for (let i = 0; i < 46; i++) paint(28, i < 45); };
     settle();
     // 小图的宽度带小数，照整数画会被缩放一次，细点就虚了：量出它占屏幕多少个像素，照着再画一遍
     let wait = 0;
@@ -239,9 +250,11 @@ Object.assign(RCListen, {
       wait = win.setTimeout(() => { if (this.gone || !cv.isConnected) return; l.k = k1 = dpr = now; cv.width = b[0]; cv.height = b[1]; w = cv.width / dpr; h = cv.height / dpr; l.at = null; settle(); }, 60);
     });
     size?.observe(cv, { box: "device-pixel-content-box" });
-    let raf = 0, last = 0;
-    const go = (t) => { raf = 0; if (!cv.isConnected || !key.matches(":hover, :focus-visible")) return; paint(Math.min(50, last ? t - last : 16)); last = t; raf = win.requestAnimationFrame(go); };
-    const start = () => { if (raf || this.calm(win).matches || face.closest(".rc")?.getAttribute("data-rc-motion") === "off") return; last = 0; raf = win.requestAnimationFrame(go); };
+    let raf = 0, last = 0, seen = true;
+    const calm = this.calm(win), live = () => seen && cv.isConnected && !calm.matches && key.matches(":hover, :focus-visible") && face.closest(".rc")?.getAttribute("data-rc-motion") !== "off";
+    const go = (t) => { raf = 0; if (!live()) return; paint(Math.min(50, last ? t - last : 16)); last = t; raf = win.requestAnimationFrame(go); };
+    const start = () => { if (raf || !live()) return; last = 0; raf = win.requestAnimationFrame(go); };
+    new win.IntersectionObserver((list) => { seen = list.at(-1).isIntersecting; start(); }).observe(face); // 滚走了就停，滚回来接着动
     key.addEventListener("pointerenter", start);
     key.addEventListener("focus", start);
   },
@@ -534,17 +547,17 @@ Object.assign(RCListen, {
   /* ---- 跟着声音亮的字 ---- */
   // 屏幕上的一句：正文，和拿到句尾的小注。〔noise｜噪声〕这样的记号从正文里拿出来，和念的顺序一样
   wording(d, s) {
-    const parts = [], tail = [];
-    let last = 0, late = false;
+    const parts = [];
+    let last = 0, late = false, note = "";
     for (const m of s.matchAll(/〔([^〕]*)〕/g)) {
       const t = m[1], { en, say } = this.termOf(t), zh = d.gloss?.[t] || "", name = en.length < 28 ? en.replace(/ /g, "\u00a0") : en;
-      parts.push({ text: s.slice(last, m.index), wait: zh ? 0 : say.length + 3 }); // 没有中文名的，念的时候当场解释：字先等着
-      tail.push([[zh, name].filter(Boolean).join(" "), say].filter(Boolean).join("："));
+      note += (parts.length ? "；" : "") + [[zh, name].filter(Boolean).join(" "), say].filter(Boolean).join("：");
+      parts.push({ text: s.slice(last, m.index), wait: zh ? 0 : say.length + 3, end: note.length }); // 没有中文名的，念的时候当场解释：字先等着
       late ||= !!zh; // 有中文名的，解释放到整句后面才念
       last = m.index + m[0].length;
     }
     parts.push({ text: s.slice(last), wait: 0 });
-    return { main: parts.map((p) => p.text).join(""), parts: parts.filter((p) => p.text || p.wait), note: tail.join("；"), late };
+    return { main: parts.map((p) => p.text).join(""), parts, note, late };
   },
   // 拆成一个一个的字：中文一字一个，外文一词一个，标点跟着前一个。w 念它多久，gap 后面停多久
   glyphsOf(text) {
@@ -623,16 +636,23 @@ Object.assign(RCListen, {
       });
     };
     if (typeof W === "string") W = { parts: [{ text: W }], note: "" };
-    for (const p of W.parts) { const us = this.glyphsOf(p.text); if (p.wait && us.length) us.at(-1).wait = p.wait; put(box, us); }
+    const notes = this.glyphsOf(W.note);
+    let at = 0, n = 0;
+    for (const p of W.parts) {
+      const us = this.glyphsOf(p.text);
+      if (p.wait && us.length) us.at(-1).wait = p.wait;
+      put(box, us);
+      for (; at < p.end; n++) { at += notes[n].t.length; if (p.wait) notes[n].from = list.at(-1) || { z: 0 }; } // 半句里就解释过的：记着它跟在哪个字后面，点它从那儿念
+    }
     if (W.note) {
       if (list.length) { box.append(E("span", { class: "rl-gap", text: "\u2002" })); list.at(-1).gap = Math.max(list.at(-1).gap, 1.6); }
       const note = E("small", { class: "rl-c-note" + (W.note.length < 26 ? " whole" : "") + (W.late ? " said" : "") }); // said：这段解释也念出来
-      put(note, this.glyphsOf(W.note));
+      put(note, notes);
       box.append(note);
-      if (!W.late) for (const u of list) if (note.contains(u.el)) u.w = 0.001; // 解释已经在半句里念过了，后面的小注只是写着
+      if (!W.late) for (const u of notes) u.w = 0.001; // 解释已经在半句里念过了，后面的小注只是写着
     }
     const L = { el: box, list, at: -2, i: -1 };
-    L.time = (peaks) => { this.pacing(list, peaks); L.timed = !!peaks; };
+    L.time = (peaks) => { this.pacing(list, peaks); L.peaks = peaks; L.timed = !!peaks; };
     L.run = (at) => {
       let i = -1;
       if (at >= 1) i = list.length;
@@ -654,7 +674,7 @@ Object.assign(RCListen, {
     const c = e.target.closest?.(".rl-c") || (this.steady(e) ? e.target.ownerDocument.elementFromPoint?.(e.clientX, e.clientY)?.closest?.(".rl-c") : null), u = c?._u, S = this.sounding(id); // 手抖了一下，按下和松开跨在两个字中间：点到的算外面那层，就照松手的地方找
     if (!u || !(S.loose || (S.a && S.long))) return false;
     const all = S.loose ? [...c.closest(".rl-ly").querySelectorAll(".rl-c")] : [], k = all.indexOf(c);
-    this.seek(id, u.a + 0.001, all.slice(k, k + 8).map((x) => x._u.t).join(""));
+    this.seek(id, (u.from ? u.from.z : u.a) + 0.001, all.slice(k, k + 8).map((x) => x._u.t).join(""));
     return true;
   },
 });

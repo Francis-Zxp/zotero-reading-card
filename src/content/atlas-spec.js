@@ -6,7 +6,16 @@
   const arr = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
   // 去掉网页标签（<b>、</b>、<br/>），留着“p < 0.01，r > 0.77”里的大于小于号
   const str = (v, n) => { let s = v == null || typeof v === "object" ? "" : String(v); s = s.replace(/<\/?[a-z][^<>]*>/gi, "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").trim(); return n && s.length > n ? s.slice(0, n) : s; };
-  const num = (v) => { if (typeof v === "number") return Number.isFinite(v) ? v : NaN; const m = /[-−–]?\s*\d*\.?\d+/.exec(String(v == null ? "" : v).replace(/,(?=\d{3})/g, "")); return m ? parseFloat(m[0].replace(/[−–]/, "-").replace(/\s/g, "")) : NaN; };
+  // 照抄来的写法都认：1,200、−0.5、1e-2、1.2 × 10⁻³、10^-3、10⁻³、10−3（范围只会从小到大写）。“5 × 100”没有指数的记号，还是 5；单独的“10²”“10–30”“−10–3”可能是脚注号、范围，照旧取第一个数
+  const num = (v) => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+    const e = (_, a, b, c) => "e" + (a || b || c.normalize("NFKC").replace("−", "-"));
+    const s = String(v ?? "").replace(/,(?=\d{3})/g, "").replace(/[−‐-―﹣－]/g, "-")
+      .replace(/\s*[×xX*·]\s*10\s*(?:\^\s*\{?\s*([+-]?\d+)|(-\d+)|([⁺⁻]?[⁰¹²³⁴-⁹]+))/g, e)
+      .replace(/(?<![\d.])10\s*(?:\^\s*\{?\s*([+-]?\d+)|(?<!-\s*10\s*)(-[1-9](?!\d|\.\d|[eE][+-]?\d))|(⁻[⁰¹²³⁴-⁹]+))/g, (...m) => "1" + e(...m));
+    const m = /[+-]?\s*(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s);
+    return m ? Number(m[0].replace(/\s/g, "")) : NaN;
+  };
   const nice = (v) => (typeof v === "number" ? String(v) : str(v)).replace(/-(?=[\d.])/g, "−");
   const pageOf = (v) => { const s = arr(v).map((q) => str(q).replace(/^(?:p{1,2}\.?|第)\s*/i, "").replace(/\s*页$/, "").replace(/-/g, "–")).filter(Boolean); return s.join(", "); };
   const PG = (v) => { const s = pageOf(v); return s ? "p." + s : ""; };
@@ -128,7 +137,7 @@
           row = { ...com, k: "range", cells: vs, axis: { min: lo, max: hi, unit: str(ax.unit), ticks: tk.length > 1 ? tk : [lo, hi] }, head: first ? str(ax.t) || " " : "", tones: cols.map((c) => (c.tone === "ink" || c.tone === "grey" ? "teal" : c.tone)), padT: 9, padB: 6 };
         } else if (r.k === "coef" || two.has(r)) {
           const sp = cols.map((_, i) => star(arr(v[i])[0])), cells = sp.map((q) => nice(q[0])); if (!cells.map(num).some(Number.isFinite)) return;
-          row = { ...com, k: "coef", cells, sig: cols.map((_, i) => str(arr(r.sig)[i]) || sp[i][1]), lim: lims("coef") }; const of = G(r.of); if (of && !cols.some((c) => c.g)) { row.tone = of.tone; row.label = hue(row.label || of.name, of); }
+          row = { ...com, k: "coef", cells, at: cols.map((_, i) => (Array.isArray(v[i]) ? ".0" : "")), sig: cols.map((_, i) => str(arr(r.sig)[i]) || sp[i][1]), lim: lims("coef") }; const of = G(r.of); if (of && !cols.some((c) => c.g)) { row.tone = of.tone; row.label = hue(row.label || of.name, of); }
         } else if (r.k === "check") {
           const cells = cols.map((_, i) => (typeof v[i] === "boolean" ? v[i] : /^(true|yes|有|是|✓)$/i.test(str(v[i])) ? true : /^(false|no|无|没有|否|✕|×|-|—)$/i.test(str(v[i])) ? false : md(v[i])));
           if (n > 1 && all.length > 1 && cells.every((q) => q === cells[0])) return; // 每列都一样，说不出差别，不占地方
